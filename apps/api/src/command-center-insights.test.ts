@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { itemLabel, marketplaceOrderList, marketplaceShipState, monthMargin, orderShipState, salesOfTheDay, payerDelays, repurchaseHealth, snoozeUntil, validateGoalUpdate, titleKg, validateTaskKey } from "./command-center-insights";
+import { itemLabel, marketplaceOrderList, marketplaceShipState, monthMargin, monthCostTotals, orderShipState, salesOfTheDay, payerDelays, repurchaseHealth, snoozeUntil, validateGoalUpdate, titleKg, validateTaskKey } from "./command-center-insights";
 
 const now = new Date("2026-11-27T12:00:00Z");
 const d = (iso: string) => new Date(`${iso}T12:00:00Z`);
@@ -109,4 +109,21 @@ test("titleKg lê o peso do título do anúncio", () => {
   assert.equal(titleKg("Kit 3 pacotes Café 250g"), 0.75);
   assert.equal(titleKg("Café 2 x 250 g"), 0.5);
   assert.equal(titleKg("Caneca de cerâmica"), 0);
+});
+
+test("monthCostTotals usa o custo do café torrado + embalagem e ignora item sem custo", () => {
+  const costs = new Map([["cafe-a", { costPerRoastedKg: 40 }], ["cafe-b", { costPerRoastedKg: null }]]);
+  const totals = monthCostTotals(
+    [
+      { coffeeId: "cafe-a", kg: 2, units: 4, revenue: 200 },
+      { coffeeId: "cafe-b", kg: 1, units: 2, revenue: 100 },
+      { coffeeId: null, kg: 0, units: 1, revenue: 50 },
+    ],
+    costs,
+    1.5,
+  );
+  assert.deepEqual(totals, { revenue: 350, costedRevenue: 200, cost: 2 * 40 + 4 * 1.5 });
+  const margin = monthMargin(totals);
+  assert.equal(margin.coveragePercent, 57);
+  assert.equal(margin.marginPercent, 57);
 });

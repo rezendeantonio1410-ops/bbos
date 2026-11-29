@@ -110,6 +110,23 @@ export function validateGoalUpdate(input: { month?: unknown; salesTarget?: unkno
   };
 }
 
+/** Soma receita, receita com custo e custo (café torrado + embalagem) dos itens do mês. */
+export function monthCostTotals(
+  items: Array<{ coffeeId: string | null; kg: number; units: number; revenue: number }>,
+  costs: Map<string, { costPerRoastedKg: number | null }>,
+  packagingPerUnit: number,
+) {
+  let revenue = 0, costedRevenue = 0, cost = 0;
+  for (const item of items) {
+    revenue += item.revenue;
+    const perKg = item.coffeeId ? costs.get(item.coffeeId)?.costPerRoastedKg ?? null : null;
+    if (perKg === null || item.kg <= 0) continue;
+    costedRevenue += item.revenue;
+    cost += item.kg * perKg + item.units * packagingPerUnit;
+  }
+  return { revenue, costedRevenue, cost };
+}
+
 /** Margem do mês só com itens de custo conhecido; diz quanto das vendas tem custo. */
 export function monthMargin(input: { revenue: number; costedRevenue: number; cost: number }) {
   const revenue = Math.max(0, input.revenue);
