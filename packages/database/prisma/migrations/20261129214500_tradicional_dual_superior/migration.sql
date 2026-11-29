@@ -18,3 +18,11 @@ UPDATE "Product" p
    AND s."companyId" = g."companyId" AND s.code = 'SUPERIOR'::"ProductLineCode"
    AND p.code = 'TRADICIONAL_DUAL_1_KG'
    AND NOT EXISTS (SELECT 1 FROM "Product" d WHERE d."productLineId" = s.id AND (d.code = p.code OR d.slug = p.slug));
+
+-- O café de 1 kg da Gourmet (código ESPRESSO_GOURMET_1_KG) passa a se chamar
+-- "Espresso Gourmet". Código, SKU, preço e histórico não mudam.
+UPDATE "Product" p
+   SET name = 'Espresso Gourmet', "updatedAt" = now()
+  FROM "ProductLine" g
+ WHERE p."productLineId" = g.id AND g.code = 'GOURMET'::"ProductLineCode"
+   AND p.code = 'ESPRESSO_GOURMET_1_KG' AND p.name <> 'Espresso Gourmet';
