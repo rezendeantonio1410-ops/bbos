@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { planActualForecast, priceVolumeMix } from "./bi-performance";
+import { monthBottleneck, planActualForecast, priceVolumeMix, unitEconomics } from "./bi-performance";
 
 test("priceVolumeMix: degraus somam exatamente a variação da receita", () => {
   // Valores fictícios: antes só White Label; agora entra Distribuidor mais barato.
@@ -35,4 +35,19 @@ test("planActualForecast: previsão pelo ritmo, falta e status", () => {
   assert.equal(f.status, "ATTENTION");
   assert.equal(f.percent, 76);
   assert.equal(planActualForecast(10, null, 10, 30).status, "NO_TARGET");
+});
+
+test("unitEconomics separa matéria-prima e outros custos por kg", () => {
+  const u = unitEconomics({ kg: 300, pricePerKg: 90, costPerKg: 40, marginPerKg: 50, profit: 15_000, lossPercent: 20, greenCostPerKg: 24 });
+  assert.equal(u.materialPerKg, 30);
+  assert.equal(u.otherPerKg, 10);
+  assert.equal(u.marginPerKg, 50);
+});
+
+test("monthBottleneck escolhe o fator de maior impacto; café verde curto vence", () => {
+  const base = { priceEffect: -5_000, mixEffect: -1_000, volumeGapKg: 50, marginPerKg: 40, lossPercent: 14, lossReference: 17, kg: 300, greenCostPerKg: 25, greenDays: 30 };
+  assert.equal(monthBottleneck(base)!.key, "PRICE");
+  assert.equal(monthBottleneck({ ...base, priceEffect: 0, mixEffect: 0 })!.key, "VOLUME");
+  assert.equal(monthBottleneck({ ...base, greenDays: 10 })!.key, "GREEN");
+  assert.equal(monthBottleneck({ ...base, priceEffect: 100, mixEffect: 0, volumeGapKg: 0 }), null);
 });

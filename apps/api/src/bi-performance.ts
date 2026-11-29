@@ -60,3 +60,38 @@ export function planActualForecast(actual: number, target: number | null, dayOfM
     status,
   };
 }
+
+export type UnitEconomics = { kg: number; pricePerKg: number; costPerKg: number; marginPerKg: number; profit: number; lossPercent: number | null; greenCostPerKg: number };
+
+/** Números por kg (padrão Tesla): quanto cada kg vende, custa e deixa. */
+export function unitEconomics(u: UnitEconomics) {
+  const r2 = (n: number) => Math.round(n * 100) / 100;
+  const loss = u.lossPercent !== null && u.lossPercent > 0 && u.lossPercent < 60 ? u.lossPercent : 15;
+  const material = u.greenCostPerKg > 0 ? u.greenCostPerKg / (1 - loss / 100) : 0;
+  const other = Math.max(0, u.costPerKg - material);
+  return { kg: u.kg, pricePerKg: r2(u.pricePerKg), materialPerKg: r2(material), otherPerKg: r2(other), marginPerKg: r2(u.pricePerKg - material - other), greenCostPerKg: r2(u.greenCostPerKg), lossPercent: loss, profit: Math.round(u.profit) };
+}
+
+export type Bottleneck = { key: string; title: string; impact: number; text: string; action: string; href: string };
+
+/**
+ * Gargalo do mês (padrão Tesla): entre os fatores que limitam o lucro, o de
+ * maior impacto em R$. Volume abaixo da meta vale a margem por kg que falta;
+ * preço/mix vale o que a ponte tirou; perda acima da referência vale o café
+ * perdido; café verde curto é risco de parar a torra.
+ */
+export function monthBottleneck(input: {
+  priceEffect: number; mixEffect: number; volumeGapKg: number | null; marginPerKg: number;
+  lossPercent: number | null; lossReference: number; kg: number; greenCostPerKg: number; greenDays: number | null;
+}): Bottleneck | null {
+  const list: Bottleneck[] = [];
+  const priceMix = input.priceEffect + input.mixEffect;
+  if (priceMix < 0) list.push({ key: "PRICE", title: "Preço por kg", impact: -priceMix, text: `Preço e mix dos clientes tiraram ${Math.round(-priceMix).toLocaleString("pt-BR")} reais da receita em 30 dias, com o mesmo volume.`, action: "Rever preço por grupo", href: "/bi?aba=vendas" });
+  if (input.volumeGapKg && input.volumeGapKg > 0 && input.marginPerKg > 0) list.push({ key: "VOLUME", title: "Volume abaixo da meta", impact: input.volumeGapKg * input.marginPerKg, text: `Faltam ${Math.round(input.volumeGapKg)} kg para a meta do mês; cada kg deixa R$ ${input.marginPerKg.toLocaleString("pt-BR", { maximumFractionDigits: 2 })}.`, action: "Ver clientes para recompra", href: "/bi?aba=clientes" });
+  if (input.lossPercent !== null && input.lossPercent > input.lossReference && input.greenCostPerKg > 0) {
+    const impact = ((input.lossPercent - input.lossReference) / 100) * input.kg * input.greenCostPerKg;
+    list.push({ key: "LOSS", title: "Perda de torra alta", impact, text: `A perda está em ${input.lossPercent}%, acima de ${input.lossReference}%. O café perdido a mais custa cerca de R$ ${Math.round(impact).toLocaleString("pt-BR")} em 30 dias.`, action: "Rever curvas de torra", href: "/producao/visao-geral" });
+  }
+  if (input.greenDays !== null && input.greenDays < 15) list.push({ key: "GREEN", title: "Café verde acabando", impact: Number.MAX_SAFE_INTEGER, text: `O café verde dura cerca de ${input.greenDays} dias. Sem compra, a torra para.`, action: "Registrar nova compra", href: "/cafe-verde/visao-geral" });
+  return list.sort((a, b) => b.impact - a.impact)[0] ?? null;
+}

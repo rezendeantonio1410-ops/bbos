@@ -15,6 +15,8 @@ type BridgeGroup = { group: string; kgBefore: number; kgNow: number; priceBefore
 type Performance = {
   window: { days: number };
   month: { key: string; dayOfMonth: number; daysInMonth: number };
+  unit: { kg: number; pricePerKg: number; materialPerKg: number; otherPerKg: number; marginPerKg: number; greenCostPerKg: number; lossPercent: number; profit: number };
+  bottleneck: { key: string; title: string; impact: number; text: string; action: string; href: string } | null;
   bridge: { start: number; end: number; volume: number; mix: number; price: number; other: number; kgBefore: number; kgNow: number; priceBefore: number; priceNow: number; groups: BridgeGroup[] };
   plan: {
     revenue: Plan; volumeKg: Plan;
@@ -57,6 +59,7 @@ export function BiPerformance() {
 
   return (
     <section className="mt-5 space-y-3">
+      <div className="grid gap-3 xl:grid-cols-[1.3fr_1fr]">
       <div className="rounded-2xl border border-stone-200 bg-white p-5">
         <p className="text-[11.5px] font-extrabold uppercase tracking-[.08em] text-stone-500">Últimos {data.window.days} dias em uma frase</p>
         <h2 className="mt-1.5 text-[21px] font-bold leading-snug tracking-tight">
@@ -68,6 +71,21 @@ export function BiPerformance() {
           {down && <>O que mais segurou: <b>{down.label.toLowerCase()} ({signed(down.value)})</b>. </>}
           {plan.revenue.target ? <>No ritmo atual, {monthName} fecha em <b>{brlK(plan.revenue.forecast)}</b>{plan.revenue.gap ? <>, {brlK(plan.revenue.gap)} abaixo da meta.</> : <> e bate a meta.</>}</> : null}
         </p>
+      </div>
+      {data.bottleneck ? (
+        <div className="rounded-2xl border border-l-[5px] border-stone-200 border-l-amber-600 bg-white p-5">
+          <p className="text-[11.5px] font-extrabold uppercase tracking-[.08em] text-stone-500">Gargalo do mês · o que mais limita o lucro</p>
+          <p className="mt-1 text-[21px] font-bold">{data.bottleneck.title}</p>
+          <p className="mt-1 text-[14px] text-stone-600">{data.bottleneck.text}</p>
+          <Link href={data.bottleneck.href} className="mt-3 inline-flex min-h-10 items-center rounded-xl bg-stone-900 px-4 text-[13px] font-bold text-white">{data.bottleneck.action}</Link>
+        </div>
+      ) : (
+        <div className="rounded-2xl border border-l-[5px] border-stone-200 border-l-[#1f6b4f] bg-white p-5">
+          <p className="text-[11.5px] font-extrabold uppercase tracking-[.08em] text-stone-500">Gargalo do mês</p>
+          <p className="mt-1 text-[19px] font-bold">Nenhum fator segurando o lucro agora</p>
+          <p className="mt-1 text-[14px] text-stone-600">Volume, preço, perda de torra e café verde estão dentro do esperado. Use o simulador para testar o próximo passo.</p>
+        </div>
+      )}
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
@@ -114,6 +132,9 @@ export function BiPerformance() {
           <Link href="/vendas/online" className="mt-3 inline-block text-[13px] font-bold text-[#1f6b4f]">Ver vendas por canal →</Link>
         </div>
       </div>
+
+      <UnitStrip unit={data.unit} gapKg={plan.revenue.gap && data.unit.pricePerKg ? plan.revenue.gap / data.unit.pricePerKg : null} />
+      <Simulator unit={data.unit} target={plan.revenue.target} />
     </section>
   );
 }
@@ -175,6 +196,76 @@ function Waterfall({ start, end, steps, target }: { start: number; end: number; 
         })}
       </svg>
       {tip && <div className="pointer-events-none absolute z-10 -translate-x-1/2 -translate-y-full whitespace-nowrap rounded-lg bg-stone-900 px-2.5 py-1.5 text-[12px] font-bold text-white shadow" style={{ left: tip.x, top: tip.y - 8 }}>{tip.text}</div>}
+    </div>
+  );
+}
+
+function UnitStrip({ unit, gapKg }: { unit: Performance["unit"]; gapKg: number | null }) {
+  const money = (n: number) => `R$ ${n.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const cells: Array<[string, string, string, boolean?]> = [
+    ["Receita por kg", money(unit.pricePerKg), "média dos últimos 30 dias"],
+    ["Matéria-prima por kg", money(unit.materialPerKg), `verde ${money(unit.greenCostPerKg)} ÷ ${100 - unit.lossPercent}% que sobra`],
+    ["Outros custos por kg", money(unit.otherPerKg), "embalagem e demais custos do produto"],
+    ["Margem por kg", money(unit.marginPerKg), "o que cada kg vendido deixa", true],
+    ["Kg para bater a meta", gapKg && gapKg > 0 ? `+${Math.ceil(gapKg)} kg` : "meta no ritmo", gapKg && gapKg > 0 ? "no preço médio atual" : "nada a recuperar"],
+  ];
+  return (
+    <div className="grid overflow-hidden rounded-2xl border border-stone-200 bg-white sm:grid-cols-2 xl:grid-cols-5">
+      {cells.map(([label, value, note, good]) => (
+        <div key={label} className="border-b border-stone-100 p-4 xl:border-b-0 xl:border-r last:border-r-0">
+          <p className="text-[11px] font-extrabold uppercase tracking-[.08em] text-stone-500">{label}</p>
+          <p className={`mt-1 text-[22px] font-extrabold tracking-tight ${good ? "text-[#1f6b4f]" : ""}`}>{value}</p>
+          <p className="text-[12px] text-stone-500">{note}</p>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Simulador "e se?" (SAP/Power BI): lucro de 30 dias = kg × (preço − verde ÷ (1 − perda) − outros). */
+function Simulator({ unit, target }: { unit: Performance["unit"]; target: number | null }) {
+  const [kgV, setKg] = React.useState(Math.round(unit.kg));
+  const [price, setPrice] = React.useState(unit.pricePerKg);
+  const [loss, setLoss] = React.useState(unit.lossPercent);
+  const [green, setGreen] = React.useState(unit.greenCostPerKg);
+  const calc = (k: number, p: number, l: number, g: number) => k * (p - g / (1 - l / 100) - unit.otherPerKg);
+  const base = calc(Math.round(unit.kg), unit.pricePerKg, unit.lossPercent, unit.greenCostPerKg);
+  const profit = calc(kgV, price, loss, green);
+  const revenue = kgV * price;
+  const margin = revenue > 0 ? (profit / revenue) * 100 : 0;
+  const baseMargin = Math.round(unit.kg) * unit.pricePerKg > 0 ? (base / (Math.round(unit.kg) * unit.pricePerKg)) * 100 : 0;
+  const d = profit - base, dm = margin - baseMargin;
+  const reset = () => { setKg(Math.round(unit.kg)); setPrice(unit.pricePerKg); setLoss(unit.lossPercent); setGreen(unit.greenCostPerKg); };
+  const fmt = (n: number, dec = 2) => n.toLocaleString("pt-BR", { minimumFractionDigits: dec, maximumFractionDigits: dec });
+  const sliders: Array<[string, number, (n: number) => void, number, number, number, string]> = [
+    ["Volume vendido (30 dias)", kgV, setKg, Math.max(50, Math.round(unit.kg * 0.4)), Math.round(unit.kg * 2.2) + 50, 1, `${kgV} kg`],
+    ["Preço médio por kg", price, setPrice, Math.max(30, Math.round(unit.pricePerKg * 0.6)), Math.round(unit.pricePerKg * 1.6), 0.1, `R$ ${fmt(price)}`],
+    ["Perda de torra", loss, setLoss, 8, 25, 0.5, `${fmt(loss, 1)}%`],
+    ["Café verde por kg", green, setGreen, Math.max(10, Math.round(unit.greenCostPerKg * 0.6)), Math.round(unit.greenCostPerKg * 1.6), 0.05, `R$ ${fmt(green)}`],
+  ];
+  if (!unit.kg || !unit.pricePerKg) return null;
+  return (
+    <div className="rounded-2xl border border-stone-200 bg-white p-5">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h3 className="text-[17px] font-bold">Simulador · e se?</h3>
+        <button type="button" onClick={reset} className="rounded-lg border border-stone-200 px-3 py-1 text-[12.5px] font-bold text-stone-600">Voltar ao real</button>
+      </div>
+      <p className="text-[12.5px] text-stone-500">Arraste e veja o lucro bruto de 30 dias mudar. Parte do real: {Math.round(unit.kg)} kg × R$ {fmt(unit.pricePerKg)} − matéria-prima − outros R$ {fmt(unit.otherPerKg)}/kg.</p>
+      <div className="mt-3 grid gap-5 lg:grid-cols-[1.3fr_1fr]">
+        <div className="space-y-4">
+          {sliders.map(([label, value, set, min, max, step, shown]) => (
+            <label key={label} className="block">
+              <span className="flex justify-between text-[13.5px] font-semibold"><span>{label}</span><b className="tabular-nums">{shown}</b></span>
+              <input type="range" min={min} max={max} step={step} value={value} onChange={(e) => set(Number(e.target.value))} className="mt-1 w-full accent-[#1f6b4f]" />
+            </label>
+          ))}
+        </div>
+        <div className="grid content-start gap-3">
+          <div className="rounded-2xl bg-stone-50 p-4"><p className="text-[11px] font-extrabold uppercase tracking-[.08em] text-stone-500">Lucro bruto · 30 dias</p><p className="text-[30px] font-extrabold tracking-tight">{brl(profit)}</p><p className={`text-[13px] font-bold ${d >= 0 ? "text-[#1f6b4f]" : "text-red-700"}`}>{Math.abs(d) < 1 ? "igual ao real" : `${d > 0 ? "▲ +" : "▼ −"}${brl(Math.abs(d)).slice(3)} vs real`}</p></div>
+          <div className="rounded-2xl bg-stone-50 p-4"><p className="text-[11px] font-extrabold uppercase tracking-[.08em] text-stone-500">Margem</p><p className="text-[30px] font-extrabold tracking-tight">{Math.round(margin)}%</p><p className={`text-[13px] font-bold ${dm >= 0 ? "text-[#1f6b4f]" : "text-red-700"}`}>{Math.abs(dm) < 0.05 ? "igual ao real" : `${dm > 0 ? "▲ +" : "▼ "}${fmt(dm, 1)} pts`}</p></div>
+          <p className="text-[12.5px] text-stone-600">Receita simulada {brl(revenue)}{target ? (revenue >= target ? " · passa da meta do mês." : ` · ${brl(target - revenue)} abaixo da meta do mês.`) : "."}</p>
+        </div>
+      </div>
     </div>
   );
 }

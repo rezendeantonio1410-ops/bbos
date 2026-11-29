@@ -3,7 +3,7 @@ import { prisma } from "@bbos/database";
 import type { Request } from "express";
 import { AuthService } from "./auth.service";
 import { groupSales, salesGroup } from "./sales-group";
-import { planActualForecast, priceVolumeMix, type GroupSales } from "./bi-performance";
+import { monthBottleneck, planActualForecast, priceVolumeMix, unitEconomics, type GroupSales } from "./bi-performance";
 import { titleKg } from "./command-center-insights";
 import { customerInsights, marginBreakdown, type CoffeeCost } from "./business-intelligence";
 import { loadCostContext, loadCustomerOrders, loadSaleItems, NOT_INTERNAL, type DatedSaleItemRow } from "./bi-data";
@@ -261,6 +261,7 @@ export class BiReadingController {
         green,
         overdue: Math.round(arRows[0]?.overdue ?? 0),
         whatIf: marginWhatIf(cur, greenCostPerKg),
+        greenCostPerKg: Math.round(greenCostPerKg * 100) / 100,
         goal: goalRows[0]?.salesTarget ?? null,
         suggestedGoal: Math.round(fc.likely / 1000) * 1000,
       },
@@ -346,16 +347,25 @@ export class BiReadingController {
     const monthRevenue = monthSales.reduce((t, s) => t + s.revenue, 0);
     const monthKg = monthSales.reduce((t, s) => t + s.kg, 0);
     const goal = goalRows[0] ?? { salesTarget: null, volumeTargetKg: null };
-    const cur = reading.current as { marginPercent: number | null; lossPercent: number | null };
-    const prev = reading.previous as { marginPercent: number | null; lossPercent: number | null };
+    const cur = reading.current;
+    const prev = reading.previous;
+    const bridge = priceVolumeMix(byGroup(d60, d30), byGroup(d30, new Date(now.getTime() + DAY)));
+    const unit = unitEconomics({ kg: cur.kg, pricePerKg: cur.pricePerKg, costPerKg: cur.costPerKg, marginPerKg: cur.marginPerKg, profit: cur.profit, lossPercent: cur.lossPercent, greenCostPerKg: reading.ahead.greenCostPerKg });
+    const volumePlan = planActualForecast(monthKg, goal.volumeTargetKg, dayOfMonth, daysInMonth);
+    const bottleneck = monthBottleneck({
+      priceEffect: bridge.price, mixEffect: bridge.mix, volumeGapKg: volumePlan.gap, marginPerKg: unit.marginPerKg,
+      lossPercent: cur.lossPercent, lossReference: 17, kg: cur.kg, greenCostPerKg: unit.greenCostPerKg, greenDays: reading.ahead.green.days,
+    });
     return {
       generatedAt: now.toISOString(),
       window: { days: 30, from: d30.toISOString(), previousFrom: d60.toISOString() },
-      bridge: priceVolumeMix(byGroup(d60, d30), byGroup(d30, new Date(now.getTime() + DAY))),
+      bridge,
+      unit,
+      bottleneck,
       month: { key: month, dayOfMonth, daysInMonth },
       plan: {
         revenue: planActualForecast(monthRevenue, goal.salesTarget, dayOfMonth, daysInMonth),
-        volumeKg: planActualForecast(monthKg, goal.volumeTargetKg, dayOfMonth, daysInMonth),
+        volumeKg: volumePlan,
         marginPercent: { actual: cur.marginPercent, previous: prev.marginPercent, target: null },
         lossPercent: { actual: cur.lossPercent, previous: prev.lossPercent, reference: 17 },
         green: { days: reading.ahead.green.days, runOutAt: reading.ahead.green.runOutAt, buyBy: reading.ahead.green.buyBy, availableKg: reading.ahead.green.availableKg, healthyDays: 45 },
