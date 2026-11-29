@@ -3,8 +3,9 @@ import { prisma } from "@bbos/database";
 import type { Request } from "express";
 import { AuthService } from "./auth.service";
 import { groupSales, salesGroup } from "./sales-group";
-import { monthBottleneck, planActualForecast, priceVolumeMix, unitEconomics, type GroupSales } from "./bi-performance";
+import { applyFilters, facets, monthBottleneck, planActualForecast, priceVolumeMix, unitEconomics, type Filters, type GroupSales, type SaleFact } from "./bi-performance";
 import { titleKg } from "./command-center-insights";
+import { shortItem } from "./performance-overview";
 import { customerInsights, marginBreakdown, type CoffeeCost } from "./business-intelligence";
 import { loadCostContext, loadCustomerOrders, loadSaleItems, NOT_INTERNAL, type DatedSaleItemRow } from "./bi-data";
 import {
@@ -288,20 +289,27 @@ export class BiReadingController {
    */
   @Get("performance")
   @Header("Cache-Control", "private, no-store")
-  async performance(@Req() req: Request, @Query("grupo") grupoParam?: string) {
+  async performance(
+    @Req() req: Request,
+    @Query("grupo") grupoParam?: string,
+    @Query("cidade") cidadeParam?: string,
+    @Query("produto") produtoParam?: string,
+    @Query("periodo") periodoParam?: string,
+  ) {
     const { companyId } = await this.actor(req);
     const db = this.database;
     const now = new Date();
-    const d30 = new Date(now.getTime() - 30 * DAY);
-    const d60 = new Date(now.getTime() - 60 * DAY);
+    const windowDays = [30, 90, 365].includes(Number(periodoParam)) ? Number(periodoParam) : 30;
+    const d30 = new Date(now.getTime() - windowDays * DAY);
+    const d60 = new Date(now.getTime() - 2 * windowDays * DAY);
     const local = new Date(now.getTime() - 3 * 3_600_000);
     const monthStart = new Date(Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), 1, 3, 0, 0));
     const dayOfMonth = local.getUTCDate();
     const daysInMonth = new Date(Date.UTC(local.getUTCFullYear(), local.getUTCMonth() + 1, 0)).getUTCDate();
     const month = monthKey(now);
     const [orderRows, inboxRows, goalRows, reading] = await Promise.all([
-      db.$queryRawUnsafe<Array<{ at: Date; segment: string | null; partner: boolean; web: boolean; kg: number; revenue: number }>>(
-        `SELECT o."orderedAt" AS at,c.segment,
+      db.$queryRawUnsafe<Array<{ at: Date; segment: string | null; partner: boolean; web: boolean; kg: number; revenue: number; city: string | null; product: string | null }>>(
+        `SELECT o."orderedAt" AS at,c.segment,NULLIF(TRIM(c.city),'') AS city,COALESCE(bp.name,i."productName") AS product,
                 (EXISTS (SELECT 1 FROM "StorefrontPartnerCustomer" l JOIN "User" pu ON pu."storefrontPartnerId"=l."partnerId"
                           WHERE l."customerId"=o."customerId" AND pu.role::text='PARTNER')
                  OR EXISTS (SELECT 1 FROM "User" pu WHERE pu."storefrontPartnerId"=o."createdByStorefrontPartnerId" AND pu.role::text='PARTNER')) AS partner,
@@ -309,12 +317,15 @@ export class BiReadingController {
                 (i.quantity*COALESCE(v."netWeightGrams",0)/1000.0)::float AS kg,i."totalAmount"::float AS revenue
            FROM "SalesOrderItem" i JOIN "SalesOrder" o ON o.id=i."salesOrderId" JOIN "Customer" c ON c.id=o."customerId"
            LEFT JOIN "ProductVariant" v ON v.id=i."productVariantId"
+           LEFT JOIN "Product" p ON p.id=v."productId"
+           LEFT JOIN "Product" bp ON bp.id=COALESCE(p."baseCoffeeProductId",p.id)
           WHERE o."companyId"=$1 AND o."orderType"='COMMERCIAL' AND o.status::text<>'CANCELLED'
             AND o."orderedAt">=$2 AND ${NOT_INTERNAL}`,
         companyId, new Date(Math.min(d60.getTime(), monthStart.getTime())),
       ),
-      db.$queryRawUnsafe<Array<{ at: Date; title: string | null; quantity: number; gross: number; first: boolean }>>(
-        `SELECT COALESCE(moi."orderedAt",moi."firstSeenAt") AS at,oi->'item'->>'title' AS title,COALESCE((oi->>'quantity')::numeric,1)::float AS quantity,
+      db.$queryRawUnsafe<Array<{ at: Date; title: string | null; quantity: number; gross: number; first: boolean; city: string | null }>>(
+        `SELECT COALESCE(moi."orderedAt",moi."firstSeenAt") AS at,oi->'item'->>'title' AS title,
+                (SELECT d.city FROM "MarketplaceOrderDestination" d WHERE d."inboxId"=moi.id) AS city,COALESCE((oi->>'quantity')::numeric,1)::float AS quantity,
                 COALESCE(moi."grossAmount",0)::float AS gross,(ordinality=1) AS first
            FROM "MarketplaceOrderInbox" moi,
                 jsonb_array_elements(CASE WHEN jsonb_typeof(moi.payload->'order_items')='array' THEN moi.payload->'order_items' ELSE '[]'::jsonb END) WITH ORDINALITY AS t(oi,ordinality)
@@ -329,13 +340,17 @@ export class BiReadingController {
       ).catch(() => []),
       this.reading(req),
     ]);
-    const sales = [
-      ...orderRows.map((r) => ({ at: new Date(r.at), group: salesGroup({ partnerB2B: r.partner, webStore: r.web, segment: r.segment }) as string, kg: r.kg, revenue: r.revenue })),
-      ...inboxRows.map((r) => ({ at: new Date(r.at), group: "Mercado Livre", kg: titleKg(r.title, r.quantity), revenue: r.first ? r.gross : 0 })),
+    const titleCase = (v: string | null) => (v ? v.trim().toLocaleLowerCase("pt-BR").replace(/(^|\s)\S/g, (m) => m.toLocaleUpperCase("pt-BR")) : null);
+    const sales: SaleFact[] = [
+      ...orderRows.map((r) => ({ at: new Date(r.at), group: salesGroup({ partnerB2B: r.partner, webStore: r.web, segment: r.segment }) as string, city: titleCase(r.city), product: r.product, kg: r.kg, revenue: r.revenue })),
+      ...inboxRows.map((r) => ({ at: new Date(r.at), group: "Mercado Livre", city: titleCase(r.city), product: shortItem(r.title, 1).replace(/^1× /, ""), kg: titleKg(r.title, r.quantity), revenue: r.first ? r.gross : 0 })),
     ];
     const groupNames = [...new Set(sales.map((x) => x.group))].sort();
     const grupo = grupoParam && groupNames.includes(grupoParam) ? grupoParam : null;
-    const scoped = grupo ? sales.filter((x) => x.group === grupo) : sales;
+    const filters: Filters = { group: grupo, city: cidadeParam?.trim() || null, product: produtoParam?.trim() || null };
+    const filtered = Boolean(filters.group || filters.city || filters.product);
+    const scoped = applyFilters(sales, filters);
+    const facetList = facets(sales.filter((x) => x.at >= d30), filters);
     const byGroup = (from: Date, to: Date): GroupSales[] => {
       const map = new Map<string, GroupSales>();
       for (const s of scoped) {
@@ -350,7 +365,7 @@ export class BiReadingController {
     const monthRevenue = monthSales.reduce((t, s) => t + s.revenue, 0);
     const monthKg = monthSales.reduce((t, s) => t + s.kg, 0);
     // A meta é da empresa toda; com um grupo escolhido, não há meta para comparar.
-    const goal = grupo ? { salesTarget: null, volumeTargetKg: null } : goalRows[0] ?? { salesTarget: null, volumeTargetKg: null };
+    const goal = filtered ? { salesTarget: null, volumeTargetKg: null } : goalRows[0] ?? { salesTarget: null, volumeTargetKg: null };
     const cur = reading.current;
     const prev = reading.previous;
     const bridge = priceVolumeMix(byGroup(d60, d30), byGroup(d30, new Date(now.getTime() + DAY)));
@@ -362,11 +377,11 @@ export class BiReadingController {
     });
     return {
       generatedAt: now.toISOString(),
-      window: { days: 30, from: d30.toISOString(), previousFrom: d60.toISOString() },
-      filter: { group: grupo, groups: groupNames },
+      window: { days: windowDays, from: d30.toISOString(), previousFrom: d60.toISOString() },
+      filter: { group: grupo, city: filters.city, product: filters.product, groups: groupNames, facets: facetList },
       bridge,
       unit,
-      bottleneck: grupo ? null : bottleneck,
+      bottleneck: filtered ? null : bottleneck,
       actions: (reading.actions as Array<{ key: string; title: string; why: string; how: string; who: string; when: string; impact: number | null; impactLabel: string; link: string; status: string }>).slice(0, 6),
       month: { key: month, dayOfMonth, daysInMonth },
       plan: {

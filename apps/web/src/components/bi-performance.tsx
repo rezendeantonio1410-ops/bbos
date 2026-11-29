@@ -10,6 +10,8 @@ import { getApiBaseUrl } from "@/lib/api-url";
  * real × meta × previsão em cada indicador do mês e a ponte da receita
  * (volume, mix de grupos e preço por kg), com valor ao passar o mouse.
  */
+type Facet = { value: string; revenue: number; kg: number; available: boolean; selected: boolean };
+type Sel = { grupo: string | null; cidade: string | null; produto: string | null; periodo: 30 | 90 | 365 };
 type Plan = { actual: number; target: number | null; forecast: number; expectedToday: number | null; gap: number | null; percent: number | null; status: "OK" | "ATTENTION" | "NO_TARGET" };
 type BridgeGroup = { group: string; kgBefore: number; kgNow: number; priceBefore: number | null; priceNow: number | null; mix: number; price: number };
 type Performance = {
@@ -17,7 +19,7 @@ type Performance = {
   month: { key: string; dayOfMonth: number; daysInMonth: number };
   unit: { kg: number; pricePerKg: number; materialPerKg: number; otherPerKg: number; marginPerKg: number; greenCostPerKg: number; lossPercent: number; profit: number };
   bottleneck: { key: string; title: string; impact: number; text: string; action: string; href: string } | null;
-  filter: { group: string | null; groups: string[] };
+  filter: { group: string | null; city: string | null; product: string | null; groups: string[]; facets: Record<"group" | "city" | "product", Facet[]> };
   actions: Array<{ key: string; title: string; why: string; how: string; who: string; when: string; impact: number | null; impactLabel: string; link: string; status: string }>;
   bridge: { start: number; end: number; volume: number; mix: number; price: number; other: number; kgBefore: number; kgNow: number; priceBefore: number; priceNow: number; groups: BridgeGroup[] };
   plan: {
@@ -38,13 +40,20 @@ const signed = (n: number) => `${n >= 0 ? "+" : "−"}${brlK(Math.abs(n))}`;
 export function BiPerformance() {
   const [data, setData] = React.useState<Performance | null>(null);
   const [error, setError] = React.useState("");
-  const [group, setGroup] = React.useState<string | null>(null);
+  const [sel, setSel] = React.useState<Sel>({ grupo: null, cidade: null, produto: null, periodo: 30 });
+  const group = sel.grupo;
+  const setGroup = (g: string | null) => setSel((x) => ({ ...x, grupo: g }));
   React.useEffect(() => {
-    const q = group ? `?grupo=${encodeURIComponent(group)}` : "";
+    const params = new URLSearchParams();
+    if (sel.grupo) params.set("grupo", sel.grupo);
+    if (sel.cidade) params.set("cidade", sel.cidade);
+    if (sel.produto) params.set("produto", sel.produto);
+    if (sel.periodo !== 30) params.set("periodo", String(sel.periodo));
+    const q = params.toString() ? `?${params}` : "";
     void fetch(`${getApiBaseUrl()}/bi/performance${q}`, { credentials: "include", cache: "no-store" })
       .then(async (r) => { if (!r.ok) throw new Error(); setData((await r.json()) as Performance); })
       .catch(() => setError("Não foi possível carregar a performance agora."));
-  }, [group]);
+  }, [sel]);
   if (error) return <p role="alert" className="mt-5 rounded-xl bg-red-50 p-4 text-sm text-red-700">{error}</p>;
   if (!data) return <p className="mt-6 flex items-center gap-2 text-sm text-stone-500"><RefreshCw size={15} className="animate-spin" /> Calculando a performance…</p>;
 
@@ -63,16 +72,10 @@ export function BiPerformance() {
 
   return (
     <section className="mt-5 space-y-3">
-      <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filtrar por grupo">
-        <span className="text-[12px] font-bold text-stone-500">Ver:</span>
-        {[null, ...data.filter.groups].map((g) => (
-          <button key={g ?? "todos"} type="button" aria-pressed={group === g} onClick={() => setGroup(g)} className={`rounded-full border px-3 py-1.5 text-[12.5px] font-bold ${group === g ? "border-stone-900 bg-stone-900 text-white" : "border-stone-200 bg-white text-stone-600 hover:border-stone-300"}`}>{g ?? "Todos os grupos"}</button>
-        ))}
-        {group && <span className="text-[12px] text-stone-500">Ponte, faturamento e volume só de <b>{group}</b>. Margem, perda e café verde são da empresa toda.</span>}
-      </div>
+      <FilterBar data={data} sel={sel} setSel={setSel} />
       <div className="grid gap-3 xl:grid-cols-[1.3fr_1fr]">
       <div className="rounded-2xl border border-stone-200 bg-white p-5">
-        <div className="flex items-start justify-between gap-2"><p className="text-[11.5px] font-extrabold uppercase tracking-[.08em] text-stone-500">Últimos {data.window.days} dias em uma frase</p><Why q={`Por que a receita${group ? ` de ${group}` : ""} mudou nos últimos 30 dias? Explique volume, mix e preço por kg e o que fazer.`} /></div>
+        <div className="flex items-start justify-between gap-2"><p className="text-[11.5px] font-extrabold uppercase tracking-[.08em] text-stone-500">Últimos {data.window.days} dias em uma frase</p><Why q={`Por que a receita${describe(sel)} mudou nos últimos ${data.window.days} dias? Explique volume, mix e preço por kg e o que fazer.`} /></div>
         <h2 className="mt-1.5 text-[21px] font-bold leading-snug tracking-tight">
           {growth && growth >= 1.1 ? `Vendemos ${growth.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}× mais café que nos 30 dias anteriores` : growth && growth < 0.9 ? `Vendemos ${Math.round((1 - growth) * 100)}% menos café que nos 30 dias anteriores` : "O volume ficou parecido com os 30 dias anteriores"}
           {priceChange !== null && Math.abs(priceChange) >= 3 ? `, e cada kg saiu ${Math.abs(priceChange)}% ${priceChange < 0 ? "mais barato" : "mais caro"}.` : "."}
@@ -120,8 +123,8 @@ export function BiPerformance() {
 
       <div className="grid gap-3 xl:grid-cols-[1.4fr_1fr]">
         <div className="rounded-2xl border border-stone-200 bg-white p-5">
-          <div className="flex items-start justify-between gap-2"><h3 className="text-[17px] font-bold">Ponte do resultado · receita</h3><Why q={`Explique a ponte da receita${group ? ` de ${group}` : ""}: quanto veio de volume, de mix de clientes e de preço por kg, e quais clientes puxaram cada efeito.`} /></div>
-          <p className="text-[12.5px] text-stone-500">Últimos 30 dias contra os 30 anteriores, com Mercado Livre. Cada degrau é quanto aquele fator somou ou tirou. Passe o mouse.</p>
+          <div className="flex items-start justify-between gap-2"><h3 className="text-[17px] font-bold">Ponte do resultado · receita</h3><Why q={`Explique a ponte da receita${describe(sel)} nos últimos ${data.window.days} dias: quanto veio de volume, de mix de clientes e de preço por kg, e quais clientes puxaram cada efeito.`} /></div>
+          <p className="text-[12.5px] text-stone-500">Últimos {data.window.days} dias contra os {data.window.days} anteriores, com Mercado Livre. Cada degrau é quanto aquele fator somou ou tirou. Passe o mouse.</p>
           <Waterfall start={bridge.start} end={bridge.end} steps={steps} target={plan.revenue.target} />
         </div>
         <div className="rounded-2xl border border-stone-200 bg-white p-5">
@@ -174,7 +177,7 @@ function Bullet({ title, value, sub, fill, today, forecast, left, chip, href, to
 
 function Waterfall({ start, end, steps, target }: { start: number; end: number; steps: Array<{ key: string; label: string; value: number; note: string }>; target: number | null }) {
   const [tip, setTip] = React.useState<{ x: number; y: number; text: string } | null>(null);
-  const bars = [{ key: "start", label: "30 dias antes", value: start, note: "", base: true }, ...steps.map((s) => ({ ...s, base: false })), { key: "end", label: "Últimos 30 dias", value: end, note: "", base: true }];
+  const bars = [{ key: "start", label: "Período anterior", value: start, note: "", base: true }, ...steps.map((s) => ({ ...s, base: false })), { key: "end", label: "Período atual", value: end, note: "", base: true }];
   let acc = 0;
   const geo = bars.map((b) => {
     let from = 0, to = b.value;
@@ -313,6 +316,72 @@ function Actions({ actions }: { actions: Performance["actions"] }) {
           </li>
         ))}
       </ul>
+    </div>
+  );
+}
+
+const describe = (s: Sel) => [s.grupo && ` de ${s.grupo}`, s.cidade && ` em ${s.cidade}`, s.produto && ` do ${s.produto}`].filter(Boolean).join("") || "";
+
+/**
+ * Barra de filtros associativa (padrão Qlik): período, grupo, cidade e produto.
+ * Em cada lista, o que não tem venda com os outros filtros aparece apagado.
+ */
+function FilterBar({ data, sel, setSel }: { data: Performance; sel: Sel; setSel: React.Dispatch<React.SetStateAction<Sel>> }) {
+  const f = data.filter.facets;
+  const active = [sel.grupo && ["grupo", sel.grupo], sel.cidade && ["cidade", sel.cidade], sel.produto && ["produto", sel.produto]].filter(Boolean) as Array<[keyof Sel, string]>;
+  const pick = (key: keyof Sel, list: Facet[], label: string) => (
+    <label className="flex flex-col gap-0.5 text-[11px] font-bold text-stone-500">
+      {label}
+      <select value={(sel[key] as string | null) ?? ""} onChange={(e) => setSel((x) => ({ ...x, [key]: e.target.value || null }))}
+        className={`min-w-[170px] rounded-lg border px-2.5 py-1.5 text-[13px] font-semibold ${sel[key] ? "border-stone-900 bg-stone-900 text-white" : "border-stone-300 bg-white text-stone-800"}`}>
+        <option value="">Todos</option>
+        {list.map((o) => <option key={o.value} value={o.value} disabled={!o.available && !o.selected} style={{ color: o.available ? undefined : "#a8adab" }}>{o.value}{o.available ? ` · ${brlK(o.revenue)}` : " · sem venda"}</option>)}
+      </select>
+    </label>
+  );
+  return (
+    <div className="rounded-2xl border border-stone-200 bg-white p-3.5">
+      <div className="flex flex-wrap items-end gap-3">
+        <div className="flex flex-col gap-0.5 text-[11px] font-bold text-stone-500">
+          Período
+          <div className="inline-flex rounded-lg bg-stone-100 p-[3px]" role="group" aria-label="Período">
+            {([30, 90, 365] as const).map((d) => <button key={d} type="button" aria-pressed={sel.periodo === d} onClick={() => setSel((x) => ({ ...x, periodo: d }))} className={`rounded-md px-3 py-1 text-[12.5px] font-bold ${sel.periodo === d ? "bg-white text-stone-900 shadow-sm" : "text-stone-500"}`}>{d === 365 ? "Ano" : `${d} dias`}</button>)}
+          </div>
+        </div>
+        {pick("grupo", f.group, "Grupo")}
+        {pick("cidade", f.city, "Cidade")}
+        {pick("produto", f.product, "Produto")}
+        {active.length > 0 && <button type="button" onClick={() => setSel((x) => ({ ...x, grupo: null, cidade: null, produto: null }))} className="mb-0.5 text-[12.5px] font-bold text-[#1f6b4f]">Limpar tudo</button>}
+      </div>
+      {active.length > 0 && (
+        <div className="mt-2.5 flex flex-wrap items-center gap-2">
+          {active.map(([k, v]) => <button key={k} type="button" onClick={() => setSel((x) => ({ ...x, [k]: null }))} className="inline-flex items-center gap-1.5 rounded-full bg-[#e5f2eb] px-3 py-1 text-[12.5px] font-bold text-[#1f6b4f]">{v} <span aria-hidden>×</span><span className="sr-only">remover filtro</span></button>)}
+          <span className="text-[12px] text-stone-500">Ponte, faturamento, volume e as listas seguem o filtro. Margem, perda, café verde, números por kg e simulador são da empresa toda nos últimos 30 dias.</span>
+        </div>
+      )}
+      <div className="mt-3 grid gap-2 md:grid-cols-2">
+        <QuickList title="Cidades" items={f.city} onPick={(v) => setSel((x) => ({ ...x, cidade: x.cidade === v ? null : v }))} />
+        <QuickList title="Produtos" items={f.product} onPick={(v) => setSel((x) => ({ ...x, produto: x.produto === v ? null : v }))} />
+      </div>
+    </div>
+  );
+}
+
+/** Lista clicável (padrão Qlik): clicar filtra a página; o que não tem venda fica apagado. */
+function QuickList({ title, items, onPick }: { title: string; items: Facet[]; onPick: (v: string) => void }) {
+  const max = Math.max(...items.map((i) => i.revenue), 1);
+  return (
+    <div>
+      <p className="text-[11px] font-extrabold uppercase tracking-[.08em] text-stone-500">{title} · clique para filtrar</p>
+      <div className="mt-1 flex max-h-[132px] flex-wrap gap-1.5 overflow-y-auto">
+        {items.slice(0, 16).map((i) => (
+          <button key={i.value} type="button" onClick={() => onPick(i.value)} disabled={!i.available && !i.selected} title={i.available ? brl(i.revenue) : "sem venda com os filtros atuais"}
+            className={`relative overflow-hidden rounded-lg border px-2.5 py-1 text-[12px] font-semibold ${i.selected ? "border-stone-900 bg-stone-900 text-white" : i.available ? "border-stone-200 bg-white text-stone-800 hover:border-stone-400" : "border-stone-100 bg-stone-50 text-stone-300"}`}>
+            {!i.selected && i.available && <i className="absolute inset-y-0 left-0 bg-[#e5f2eb]" style={{ width: `${(i.revenue / max) * 100}%` }} />}
+            <span className="relative">{i.value}</span>
+          </button>
+        ))}
+      </div>
     </div>
   );
 }
