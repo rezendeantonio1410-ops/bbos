@@ -96,7 +96,7 @@ export function monthBottleneck(input: {
   return list.sort((a, b) => b.impact - a.impact)[0] ?? null;
 }
 
-export type SaleFact = { at: Date; group: string; city: string | null; product: string | null; kg: number; revenue: number };
+export type SaleFact = { at: Date; group: string; city: string | null; product: string | null; kg: number; revenue: number; orderId?: string; customer?: string | null };
 export type Filters = { group?: string | null; city?: string | null; product?: string | null };
 const DIMENSIONS = ["group", "city", "product"] as const;
 type Dim = (typeof DIMENSIONS)[number];
