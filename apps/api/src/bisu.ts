@@ -47,7 +47,9 @@ const BBOS_GUIDE = `Como o BBOS funciona (use para explicar o sistema; se não s
 - Café verde · visão geral (/cafe-verde/visao-geral): estoque livre por lote, cobertura em dias, compras por situação, custo médio por kg e por saca, parcelas a fornecedores, qualidade dos lotes, consumo e rendimento na torra; cada cartão traz a próxima ação.
 - Todas as visões gerais terminam cada cartão com "Próxima ação": o desafio e o botão que resolve.
 - Torra (/producao): programar e registrar torras; perda média de verde para torrado. Estoque (/estoque): café verde por lote e produto acabado. Compras de café verde e recebimento de lotes. Qualidade: laboratório e prova (cupping).
-- Exportações (/exportacoes): clientes no exterior, amostras com rastreio da transportadora (FedEx, DHL), contratos.
+- Exportações (/exportacoes): visão geral com mapa, para resolver agora, amostras a caminho com rastreio (FedEx, DHL), caminho da exportação, resposta dos compradores, café verde contratado, carteira por moeda e clientes por país.
+- Portal da Signa (/parceiro): a Signa vê a própria visão geral (compras e volume por mês, pedidos por etapa, pagamentos, quem mais compra e notas fiscais).
+- BISU integrada: ela lê vendas, canais e envios, café verde, torra, indústria e estoque, painel executivo, exportações, caixa e títulos, e sabe em qual tela a pessoa está. Só lê; nunca altera nada no sistema.
 - Prospecção e Campo: o vendedor (Maikon) usa o app BBOS Campo no tablet: "Hoje", "Meu dia" com rota e GPS, "Como foi?" após a visita, "Minha BI". Vendas e clientes ficam atribuídos a ele.
 - Análises (/bi): leitura de BI, margem, lucro, impostos e ROI.
 - Mercado Livre: os pedidos chegam numa caixa de entrada e entram nas vendas do dia.`;

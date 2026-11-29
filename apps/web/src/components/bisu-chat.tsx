@@ -44,7 +44,7 @@ export function useBisuStatus(url: string, active = true) {
  * Botão e painel da BISU (só leitura). Usado no BBOS (diretoria) e no portal do
  * parceiro; quem chama decide o endereço e, assim, quais dados ela pode ler.
  */
-export function BisuFloating({ chatUrl, prompts, subtitle, greeting }: { chatUrl: string; prompts: string[]; subtitle: string; greeting: string }) {
+export function BisuFloating({ chatUrl, prompts, subtitle, greeting, screen }: { chatUrl: string; prompts: string[]; subtitle: string; greeting: string; screen?: string }) {
   const [open, setOpen] = React.useState(false);
   useBackToClose(open, () => setOpen(false));
   const [input, setInput] = React.useState("");
@@ -70,7 +70,7 @@ export function BisuFloating({ chatUrl, prompts, subtitle, greeting }: { chatUrl
     setError("");
     setSending(true);
     try {
-      const r = await fetch(chatUrl, { method: "POST", credentials: "include", headers: { "content-type": "application/json" }, body: JSON.stringify({ messages: next }) });
+      const r = await fetch(chatUrl, { method: "POST", credentials: "include", headers: { "content-type": "application/json" }, body: JSON.stringify({ messages: next, ...(screen ? { screen } : {}) }) });
       const body = (await r.json().catch(() => ({}))) as { answer?: string; message?: string };
       if (!r.ok || !body.answer) throw new Error(body.message ?? "A BISU não conseguiu responder agora.");
       setTurns([...next, { role: "assistant", content: body.answer }]);
