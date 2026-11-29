@@ -95,3 +95,37 @@ export function monthBottleneck(input: {
   if (input.greenDays !== null && input.greenDays < 15) list.push({ key: "GREEN", title: "Café verde acabando", impact: Number.MAX_SAFE_INTEGER, text: `O café verde dura cerca de ${input.greenDays} dias. Sem compra, a torra para.`, action: "Registrar nova compra", href: "/cafe-verde/visao-geral" });
   return list.sort((a, b) => b.impact - a.impact)[0] ?? null;
 }
+
+export type SaleFact = { at: Date; group: string; city: string | null; product: string | null; kg: number; revenue: number };
+export type Filters = { group?: string | null; city?: string | null; product?: string | null };
+const DIMENSIONS = ["group", "city", "product"] as const;
+type Dim = (typeof DIMENSIONS)[number];
+
+/** Aplica os filtros (todos ou todos menos um). */
+export function applyFilters(rows: SaleFact[], f: Filters, except?: Dim) {
+  return rows.filter((r) => DIMENSIONS.every((d) => d === except || !f[d] || (r[d] ?? "") === f[d]));
+}
+
+/**
+ * Listas de filtro associativas (padrão Qlik): para cada dimensão, os valores
+ * com a receita que teriam somando os OUTROS filtros; quem fica com zero aparece
+ * apagado (available=false), mas continua na lista.
+ */
+export function facets(rows: SaleFact[], f: Filters, limit = 40) {
+  const out = {} as Record<Dim, Array<{ value: string; revenue: number; kg: number; available: boolean; selected: boolean }>>;
+  for (const d of DIMENSIONS) {
+    const all = new Map<string, number>();
+    for (const r of rows) { const v = r[d]; if (v) all.set(v, (all.get(v) ?? 0) + r.revenue); }
+    const scoped = new Map<string, { revenue: number; kg: number }>();
+    for (const r of applyFilters(rows, f, d)) {
+      const v = r[d]; if (!v) continue;
+      const cur = scoped.get(v) ?? { revenue: 0, kg: 0 };
+      scoped.set(v, { revenue: cur.revenue + r.revenue, kg: cur.kg + r.kg });
+    }
+    out[d] = [...all.keys()]
+      .map((value) => ({ value, revenue: Math.round(scoped.get(value)?.revenue ?? 0), kg: Math.round((scoped.get(value)?.kg ?? 0) * 10) / 10, available: (scoped.get(value)?.revenue ?? 0) > 0 || (scoped.get(value)?.kg ?? 0) > 0, selected: f[d] === value }))
+      .sort((a, b) => Number(b.selected) - Number(a.selected) || Number(b.available) - Number(a.available) || b.revenue - a.revenue)
+      .slice(0, limit);
+  }
+  return out;
+}
