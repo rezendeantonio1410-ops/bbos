@@ -28,11 +28,11 @@ export function BisuText({ text }: { text: string }) {
 }
 
 export function useBisuStatus(url: string, active = true) {
-  const [status, setStatus] = React.useState<{ enabled: boolean; allowed: boolean } | null>(null);
+  const [status, setStatus] = React.useState<{ enabled: boolean; allowed: boolean; scope?: "bispo" | "seller" } | null>(null);
   React.useEffect(() => {
     if (!active) return;
     void fetch(url, { credentials: "include", cache: "no-store" })
-      .then(async (r) => (r.ok ? ((await r.json()) as { enabled: boolean; allowed: boolean }) : null))
+      .then(async (r) => (r.ok ? ((await r.json()) as { enabled: boolean; allowed: boolean; scope?: "bispo" | "seller" }) : null))
       .then(setStatus)
       .catch(() => setStatus(null));
   }, [url, active]);

@@ -61,3 +61,11 @@ test("ferramenta com erro vira resultado com is_error; recusa vira resposta educ
   const out = await bisu.chat({ history: [{ role: "user", content: "?" }], tools: [{ name: "x", description: "x", link: "/", run: async () => { throw new Error("falhou"); } }], system: "s", userKey: "u2", today: "hoje" });
   assert.match(out.answer, /Não posso responder/);
 });
+
+test("BISU do vendedor: só a carteira dele, sem o guia da diretoria", () => {
+  const s = bisuSystem("seller", "Vendedor");
+  assert.match(s, /Fale só da carteira dele/);
+  assert.match(s, /Nunca fale de outros vendedores, do caixa da Bispo/);
+  assert.match(s, /Campo \(\/campo\)/);
+  assert.doesNotMatch(s, /Financeiro · visão geral/);
+});

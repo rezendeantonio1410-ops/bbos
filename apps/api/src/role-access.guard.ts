@@ -140,7 +140,7 @@ export const CONTROLLER_ROLE_POLICY: Readonly<
 const HANDLER_ROLE_POLICY: Readonly<
   Record<string, Readonly<Record<string, readonly BbosRole[]>>>
 > = {
-  BisuController: { chat: LEADERSHIP },
+  BisuController: { chat: [...LEADERSHIP, "SALES"] },
   DashboardController: {
     home: [...CORE, "ACCOUNTANT"],
     executive: LEADERSHIP,

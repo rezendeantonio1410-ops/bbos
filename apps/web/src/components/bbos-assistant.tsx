@@ -51,7 +51,7 @@ export function BbosAssistant() {
   const [input, setInput] = React.useState("");
   const [messages, setMessages] = React.useState<Message[]>([]);
   const [sending, setSending] = React.useState(false);
-  const isSystem = pathname === "/home" || pathname === "/dashboard" || pathname === "/dashboard-industrial" || pathname.startsWith("/cafe-verde") || pathname.startsWith("/producao") || pathname.startsWith("/clientes") || pathname.startsWith("/atendimento") || pathname.startsWith("/pedidos") || pathname.startsWith("/vendas") || pathname.startsWith("/commerce") || pathname.startsWith("/financeiro") || pathname.startsWith("/produtos") || pathname.startsWith("/blends") || pathname.startsWith("/laboratorio") || pathname.startsWith("/custos") || pathname.startsWith("/exportacoes") || pathname.startsWith("/bi");
+  const isSystem = pathname === "/home" || pathname === "/dashboard" || pathname === "/dashboard-industrial" || pathname.startsWith("/cafe-verde") || pathname.startsWith("/producao") || pathname.startsWith("/clientes") || pathname.startsWith("/atendimento") || pathname.startsWith("/pedidos") || pathname.startsWith("/vendas") || pathname.startsWith("/commerce") || pathname.startsWith("/financeiro") || pathname.startsWith("/produtos") || pathname.startsWith("/blends") || pathname.startsWith("/laboratorio") || pathname.startsWith("/custos") || pathname.startsWith("/exportacoes") || pathname.startsWith("/bi") || pathname.startsWith("/campo") || pathname.startsWith("/por-perto") || pathname.startsWith("/prospeccao") || pathname.startsWith("/minha-bi") || pathname.startsWith("/aplicativo");
 
   // BISU: quando ativa e liberada para este perfil (diretoria), assume o botão.
   const bisu = useBisuStatus(`${getApiBaseUrl()}/bisu/status`);
@@ -96,9 +96,13 @@ export function BbosAssistant() {
     return (
       <BisuFloating
         chatUrl={`${getApiBaseUrl()}/bisu/chat`}
-        subtitle={`Inteligência da Bispo · ${context.title}`}
-        greeting={"Oi! Sou a **BISU**. Respondo com os números do BBOS e explico como o sistema funciona. Pergunte do jeito que falaria com alguém da equipe."}
-        prompts={["Como estão os negócios hoje?", "Como está o caixa nas próximas semanas?", "De onde veio o faturamento do mês?", "Como faço para remarcar uma entrega?"]}
+        subtitle={bisu?.scope === "seller" ? "Inteligência da Bispo · sua carteira" : `Inteligência da Bispo · ${context.title}`}
+        greeting={bisu?.scope === "seller"
+          ? "Oi! Sou a **BISU**. Ajudo você no campo com os números da **sua carteira** (seus clientes, pedidos, visitas e meta) e explico como o BBOS funciona."
+          : "Oi! Sou a **BISU**. Respondo com os números do BBOS e explico como o sistema funciona. Pergunte do jeito que falaria com alguém da equipe."}
+        prompts={bisu?.scope === "seller"
+          ? ["Quem da minha carteira está sem comprar há mais de 30 dias?", "Como estou na meta do mês?", "Quem eu devo visitar hoje?", "Como registro uma visita?"]
+          : ["Como estão os negócios hoje?", "Como está o caixa nas próximas semanas?", "De onde veio o faturamento do mês?", "Como faço para remarcar uma entrega?"]}
       />
     );
   }

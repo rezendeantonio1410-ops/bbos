@@ -40,7 +40,7 @@ Regra de grupos de venda (fonte única): `apps/api/src/sales-group.ts`. A Signa 
 |---|---|---|
 | 1. Conversa (só leitura) | Painel da BISU no lugar do botão ✨ das telas. Perguntas como "Como estão os negócios hoje?" respondidas com números reais e links. | José e Suzi |
 | 2. Especialistas | Os especialistas da tabela acima, cada um com as suas consultas e regras. | Diretoria |
-| 3. Equipe | Acesso por perfil. Primeira tela com 6 atalhos: Minha empresa hoje · Análise financeira · Performance comercial · Planejar produção · Minhas prioridades · Novas oportunidades. | Todos |
+| 3. Equipe | **Já no ar para o vendedor (29/11):** BISU do vendedor lê só a própria carteira (Minha carteira, Meu dia e Minha BI do Campo); não vê caixa, faturamento geral, margem nem outros vendedores. Aparece também em Campo, Por perto, Prospecção e Minha BI. Próximo: acesso por perfil. Primeira tela com 6 atalhos: Minha empresa hoje · Análise financeira · Performance comercial · Planejar produção · Minhas prioridades · Novas oportunidades. | Todos |
 | 4. Ações com confirmação | Lembrete de cobrança no WhatsApp, rascunho de pedido, programação de torra — sempre aprovados por alguém. | Todos |
 | 5. Voz e celular | "Olá, BISU!" no app (Capacitor em `mobile/campo`) e no tablet. | Todos |
 
