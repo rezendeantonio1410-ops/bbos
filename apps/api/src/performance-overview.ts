@@ -156,3 +156,35 @@ export function lineCosts(
   const unclassified = usable.filter((l) => !(l.lines ?? []).length);
   return { lines, unclassified: { lots: unclassified.length, kg: Math.round(unclassified.reduce((s, l) => s + (l.current - l.reserved), 0) * 10) / 10 } };
 }
+
+export type LineMismatch = { lotCode: string; lotLines: string[]; productLine: string; lotCostPerKg: number | null; lineCostPerKg: number | null; impact: "PROFIT" | "QUALITY" | "UNKNOWN"; message: string };
+const LABEL: Record<string, string> = { GOURMET: "Gourmet", CLASSICOS: "Clássicos", EPICOS: "Épicos", RAROS: "Raros" };
+const brl2 = (n: number) => `R$ ${n.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+/**
+ * Lotes classificados em outra linha que vão para um produto da linha X.
+ * Lote sem linha não é bloqueado. O impacto compara o R$/kg do lote com o
+ * R$/kg médio dos lotes da linha do produto: mais caro = prejuízo na margem;
+ * mais barato = risco de qualidade abaixo do que a linha promete.
+ */
+export function lineMismatches(
+  productLine: string,
+  lots: Array<{ code: string; lines: string[] | null; costPerKg: number | null }>,
+  lineCostPerKg: number | null,
+): LineMismatch[] {
+  const target = LABEL[productLine] ?? productLine;
+  return lots
+    .filter((l) => (l.lines ?? []).length > 0 && !(l.lines ?? []).includes(productLine))
+    .map((l) => {
+      const from = (l.lines ?? []).map((x) => LABEL[x] ?? x).join(", ");
+      const cost = l.costPerKg && l.costPerKg > 0 ? l.costPerKg : null;
+      const diff = cost !== null && lineCostPerKg ? cost - lineCostPerKg : null;
+      const impact: LineMismatch["impact"] = diff === null ? "UNKNOWN" : diff > 0.005 ? "PROFIT" : "QUALITY";
+      const message = impact === "PROFIT"
+        ? `O lote ${l.code} é da linha ${from} e custa ${brl2(cost!)}/kg, ${brl2(diff!)}/kg acima do café verde da linha ${target}. Usar aqui gera prejuízo: a margem do ${target} cai, porque o preço de venda não muda.`
+        : impact === "QUALITY"
+          ? `O lote ${l.code} é da linha ${from}, abaixo do padrão da linha ${target} (custa ${brl2(cost!)}/kg contra ${brl2(lineCostPerKg!)}/kg). Usar aqui pode baixar a qualidade que o cliente do ${target} espera.`
+          : `O lote ${l.code} é da linha ${from} e este produto é da linha ${target}. Sem custo de referência para comparar, confira o impacto na margem e na qualidade antes de seguir.`;
+      return { lotCode: l.code, lotLines: l.lines ?? [], productLine, lotCostPerKg: cost, lineCostPerKg, impact, message };
+    });
+}

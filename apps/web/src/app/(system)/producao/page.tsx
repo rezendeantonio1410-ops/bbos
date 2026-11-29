@@ -2430,6 +2430,7 @@ function OrderDrawer({
 export default function ProductionPage() {
   const [orders, setOrders] = useState<ProductionOrderView[]>([]);
   const [wizard, setWizard] = useState(false);
+  const [lineAsk, setLineAsk] = useState<{ mismatches: LineMismatchView[]; canOverride: boolean; resolve: (go: boolean) => void } | null>(null);
   const [selected, setSelected] = useState<ProductionOrderView | null>(null);
   const [message, setMessage] = useState("");
   const summary = useMemo(() => {
@@ -2570,7 +2571,7 @@ export default function ProductionPage() {
   };
   const create = async (order: ProductionOrderView) => {
     setMessage("");
-    const response = await fetch(`${getApiBaseUrl()}/production/orders`, {
+    const send = (confirmLineOverride: boolean) => fetch(`${getApiBaseUrl()}/production/orders`, {
       method: "POST",
       credentials: "include",
       headers: { "content-type": "application/json" },
@@ -2584,6 +2585,7 @@ export default function ProductionPage() {
         plannedAt: order.plannedAt,
         responsible: order.responsible,
         blendId: undefined,
+        confirmLineOverride,
         allocations: order.allocations.map((item) => ({
           coffeeLotId: item.lotId,
           reservedKg: item.reservedKg,
@@ -2591,6 +2593,16 @@ export default function ProductionPage() {
         })),
       }),
     });
+    let response = await send(false);
+    if (response.status === 409) {
+      const payload = (await response.clone().json().catch(() => ({}))) as { code?: string; mismatches?: LineMismatchView[]; canOverride?: boolean };
+      if (payload.code === "LINE_MISMATCH") {
+        const go = await new Promise<boolean>((resolve) => setLineAsk({ mismatches: payload.mismatches ?? [], canOverride: Boolean(payload.canOverride), resolve }));
+        setLineAsk(null);
+        if (!go) throw new Error("Ordem não criada: troque o lote por um da linha do produto ou peça para José ou Suzi aprovarem.");
+        response = await send(true);
+      }
+    }
     if (!response.ok) {
       throw new Error(
         await readApiError(
@@ -2821,6 +2833,9 @@ export default function ProductionPage() {
       </section>
       {wizard && (
         <NewOrderWizard onClose={() => setWizard(false)} onCreate={create} />
+      )}
+      {lineAsk && (
+        <LineMismatchDialog mismatches={lineAsk.mismatches} canOverride={lineAsk.canOverride} onAnswer={lineAsk.resolve} />
       )}{" "}
       {selected && (
         <OrderDrawer
@@ -2832,6 +2847,29 @@ export default function ProductionPage() {
           }}
         />
       )}
+    </div>
+  );
+}
+
+type LineMismatchView = { lotCode: string; productLine: string; impact: "PROFIT" | "QUALITY" | "UNKNOWN"; message: string };
+
+/** "Tem certeza?" ao usar lote de outra linha: mostra o impacto; só a diretoria confirma. */
+function LineMismatchDialog({ mismatches, canOverride, onAnswer }: { mismatches: LineMismatchView[]; canOverride: boolean; onAnswer: (go: boolean) => void }) {
+  const profit = mismatches.some((m) => m.impact === "PROFIT");
+  return (
+    <div className="fixed inset-0 z-[300] grid place-items-center bg-black/40 p-4" role="alertdialog" aria-modal="true" aria-labelledby="line-ask-title">
+      <div className="w-full max-w-[520px] rounded-2xl bg-white p-5 shadow-2xl">
+        <p className={`text-[12px] font-extrabold uppercase tracking-[.08em] ${profit ? "text-red-700" : "text-amber-700"}`}>{profit ? "Atenção · prejuízo na margem" : "Atenção · impacto na qualidade"}</p>
+        <h2 id="line-ask-title" className="mt-1 text-[19px] font-bold">Lote de outra linha nesta ordem. Tem certeza?</h2>
+        <ul className="mt-3 space-y-2">
+          {mismatches.map((m) => <li key={m.lotCode} className={`rounded-xl px-3 py-2.5 text-[13.5px] leading-snug ${m.impact === "PROFIT" ? "bg-red-50 text-red-900" : "bg-amber-50 text-amber-900"}`}>{m.message}</li>)}
+        </ul>
+        <p className="mt-3 text-[12.5px] text-stone-500">{canOverride ? "Só a diretoria (José e Suzi) pode aplicar um lote de outra linha. A decisão fica registrada." : "Só a diretoria (José e Suzi) pode aplicar um lote de outra linha. Troque o lote por um da linha do produto ou peça a aprovação deles."}</p>
+        <div className="mt-4 flex flex-wrap justify-end gap-2">
+          <button type="button" autoFocus onClick={() => onAnswer(false)} className="min-h-11 rounded-xl border border-stone-300 bg-white px-4 text-sm font-bold">Não, trocar o lote</button>
+          {canOverride && <button type="button" onClick={() => onAnswer(true)} className="min-h-11 rounded-xl bg-red-700 px-4 text-sm font-bold text-white">Sim, aplicar mesmo assim</button>}
+        </div>
+      </div>
     </div>
   );
 }

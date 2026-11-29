@@ -1,8 +1,11 @@
 import {
   BadRequestException,
   Body,
+  ConflictException,
   Controller,
+  ForbiddenException,
   Get,
+  Logger,
   NotFoundException,
   Param,
   Post,
@@ -31,6 +34,7 @@ import { ProductionService } from "./production.service";
 import { greenConsumptionPortions } from "./production-consumption";
 import { AuthService } from "./auth.service";
 import { requireSession } from "./auth-context";
+import { lineMismatches } from "./performance-overview";
 import {
   calculateRoastCycleCount,
   calculateRoastMetrics,
@@ -50,6 +54,8 @@ type CreateOrderBody = {
   responsible: string;
   priority?: ProductionPriority;
   blendId?: string;
+  /** Diretoria confirma usar lote classificado em outra linha. */
+  confirmLineOverride?: boolean;
   allocations: Array<{
     coffeeLotId: string;
     reservedKg: number;
@@ -103,6 +109,7 @@ type CalculateV2Body = RealProductionCostInput & {
 
 @Controller("production")
 export class ProductionController {
+  private readonly logger = new Logger("ProductionLineOverride");
   constructor(
     private readonly production: ProductionService,
     private readonly auth: AuthService,
@@ -715,6 +722,34 @@ export class ProductionController {
             throw new BadRequestException(
               `Saldo insuficiente no lote ${lot.code}.`,
             );
+        }
+        // Lote de outra linha (ex.: Raros num produto Gourmet): avisa o impacto
+        // e só a diretoria (José e Suzi) pode confirmar.
+        const productLine = String((variant.product as { productLine?: { code?: string } }).productLine?.code ?? "");
+        if (productLine) {
+          const sameLine = await transaction.$queryRawUnsafe<Array<{ perKg: number | null }>>(
+            `SELECT (SUM(COALESCE(NULLIF("landedCost",0),"purchaseCost"))/NULLIF(SUM("initialWeightKg"),0))::float AS "perKg"
+               FROM "CoffeeLot" WHERE "companyId"=$1 AND status::text='APPROVED' AND $2=ANY("intendedLines")
+                AND COALESCE(NULLIF("landedCost",0),"purchaseCost")>0`, companyId, productLine,
+          );
+          const mismatches = lineMismatches(productLine, lots.map((l) => ({
+            code: l.code,
+            lines: l.intendedLines,
+            costPerKg: Number(l.initialWeightKg) > 0 ? Number(Number(l.landedCost) > 0 ? l.landedCost : l.purchaseCost) / Number(l.initialWeightKg) : null,
+          })), sameLine[0]?.perKg ?? null);
+          if (mismatches.length) {
+            const leadership = ["ADMIN", "EXECUTIVE"].includes(String(actor.role));
+            if (!body.confirmLineOverride)
+              throw new ConflictException({
+                code: "LINE_MISMATCH",
+                message: "Lote de outra linha nesta ordem. Confirme o impacto antes de seguir.",
+                mismatches,
+                canOverride: leadership,
+              });
+            if (!leadership)
+              throw new ForbiddenException("Só a diretoria (José e Suzi) pode usar lote de outra linha.");
+            this.logger.warn(`Lote de outra linha confirmado por ${actor.name ?? actor.id}: ${mismatches.map((m) => `${m.lotCode} → ${m.productLine} (${m.impact})`).join("; ")}`);
+          }
         }
         const order = await transaction.productionOrder.create({
           data: {
