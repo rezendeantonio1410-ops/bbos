@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { useBackToClose } from "@/lib/use-back-to-close";
 import { ArrowRight, Send, X } from "lucide-react";
 
 export type BisuTurn = { role: "user" | "assistant"; content: string };
@@ -45,6 +46,7 @@ export function useBisuStatus(url: string, active = true) {
  */
 export function BisuFloating({ chatUrl, prompts, subtitle, greeting }: { chatUrl: string; prompts: string[]; subtitle: string; greeting: string }) {
   const [open, setOpen] = React.useState(false);
+  useBackToClose(open, () => setOpen(false));
   const [input, setInput] = React.useState("");
   const [turns, setTurns] = React.useState<BisuTurn[]>([]);
   const [sending, setSending] = React.useState(false);
@@ -94,7 +96,7 @@ export function BisuFloating({ chatUrl, prompts, subtitle, greeting }: { chatUrl
                 <p className="text-[16px] font-extrabold tracking-[.18em]">BISU</p>
                 <p className="truncate text-[12px] text-stone-500">{subtitle}</p>
               </div>
-              <button type="button" onClick={() => setOpen(false)} aria-label="Fechar" className="grid size-9 place-items-center rounded-xl bg-stone-100"><X size={17} /></button>
+              <button type="button" onClick={() => setOpen(false)} aria-label="Fechar a BISU" className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-stone-200 bg-white px-3 text-[13px] font-bold text-stone-800"><X size={17} />Fechar</button>
             </header>
             <div className="flex-1 space-y-3 overflow-y-auto px-4 py-4 text-[14px] leading-relaxed" aria-live="polite">
               <div className="rounded-2xl bg-stone-50 px-3.5 py-3 text-stone-700"><BisuText text={greeting} /></div>
