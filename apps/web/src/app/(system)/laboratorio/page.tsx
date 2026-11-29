@@ -152,6 +152,7 @@ function SampleDrawer({
   const [score, setScore] = useState(sample.measured.score?.toString() ?? "");
   const [notes, setNotes] = useState(sample.receipt.qualityNotes ?? "");
   const [recommendedLines, setRecommendedLines] = useState<string[]>([]);
+  const [divergence, setDivergence] = useState<{ message: string; canApprove: boolean } | null>(null);
   const [recommendedLineNotes, setRecommendedLineNotes] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -159,10 +160,12 @@ function SampleDrawer({
     setBusy(true);
     setError("");
     try {
-      await request(`${api}/lab-samples/${sample.id}/analysis`, {
+      const response = await fetch(`${api}/lab-samples/${sample.id}/analysis`, {
         method: "PATCH",
+        credentials: "include",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          approveDivergence: divergence?.canApprove ? true : undefined,
           qualityStatus,
           moisturePercent: moisturePercent
             ? Number(moisturePercent)
@@ -175,6 +178,12 @@ function SampleDrawer({
           recommendedLineNotes: recommendedLineNotes || undefined,
         }),
       });
+      const payload = (await response.json().catch(() => ({}))) as { code?: string; message?: string; canApprove?: boolean };
+      if (response.status === 409 && payload.code === "DIVERGENCE_PENDING") {
+        setDivergence({ message: payload.message ?? "Divergência no recebimento.", canApprove: Boolean(payload.canApprove) });
+        return;
+      }
+      if (!response.ok) throw new Error(payload.message ?? "Não foi possível salvar a análise.");
       reload();
       close();
     } catch (e) {
@@ -395,6 +404,16 @@ function SampleDrawer({
               />
             </label>
           </div>
+          {divergence && (
+            <div role="alert" className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+              <p className="font-semibold">{divergence.message}</p>
+              <p className="mt-1 text-xs">
+                {divergence.canApprove
+                  ? "Clique em Salvar de novo para aprovar a divergência e liberar o lote. Fica registrado com seu nome."
+                  : "Peça para a diretoria abrir esta análise e salvar."}
+              </p>
+            </div>
+          )}
           {error && (
             <p className="mt-4 rounded-xl bg-red-50 p-3 text-sm text-red-700">
               {error}

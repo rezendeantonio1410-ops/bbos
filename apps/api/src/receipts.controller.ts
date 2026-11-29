@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   Body,
   Controller,
   Get,
@@ -114,7 +115,7 @@ export class ReceiptsController {
   @Patch("lab-samples/:id/analysis")
   async completeLabAnalysis(
     @Param("id") id: string,
-    @Body() body: { qualityStatus: GreenCoffeeQualityStatus; moisturePercent?: number; defects?: number; screen?: string; score?: number; notes?: string; recommendedLine?: string; recommendedLines?: string[]; recommendedLineNotes?: string },
+    @Body() body: { qualityStatus: GreenCoffeeQualityStatus; moisturePercent?: number; defects?: number; screen?: string; score?: number; notes?: string; recommendedLine?: string; recommendedLines?: string[]; recommendedLineNotes?: string; approveDivergence?: boolean },
     @Req() req: Request,
   ) {
     const actor = await requireSession(req, this.auth);
@@ -133,8 +134,34 @@ export class ReceiptsController {
       if (
         sample.receipt.approvalStatus === "PENDING" &&
         (body.qualityStatus === GreenCoffeeQualityStatus.APPROVED || body.qualityStatus === GreenCoffeeQualityStatus.APPROVED_WITH_RESTRICTION)
-      )
-        throw new BadRequestException("A divergência precisa ser aprovada antes da liberação do lote.");
+      ) {
+        // Divergência do recebimento: dado preenchido onde a compra estava em
+        // branco não conta; divergência real só a diretoria aprova, aqui mesmo.
+        const pending = await transaction.greenCoffeeApprovalRequest.findMany({ where: { receiptId: sample.receiptId, status: "PENDING" } });
+        const real = pending.flatMap((request) => (Array.isArray(request.differences) ? (request.differences as Array<Record<string, unknown>>) : []))
+          .filter((d) => String(d.contracted ?? "").trim() !== "");
+        const leadership = ["ADMIN", "EXECUTIVE"].includes(String(actor.role));
+        const FIELD: Record<string, string> = { weightKg: "Peso", species: "Espécie", origin: "Origem", moisturePercent: "Umidade" };
+        const details = real.map((d) => `${FIELD[String(d.field)] ?? String(d.field)}: compra ${String(d.contracted)} → recebido ${String(d.received)}`);
+        if (real.length && !(body.approveDivergence && leadership))
+          throw new ConflictException({
+            code: "DIVERGENCE_PENDING",
+            message: leadership
+              ? `Divergência no recebimento: ${details.join("; ")}. Confirme para aprovar junto com a análise.`
+              : `Divergência no recebimento: ${details.join("; ")}. Só a diretoria (José e Suzi) pode aprovar.`,
+            details,
+            canApprove: leadership,
+          });
+        const justification = real.length
+          ? `Aprovada pela diretoria junto com a análise de qualidade: ${details.join("; ")}.`
+          : "Dado preenchido no recebimento onde a compra estava em branco; não é divergência.";
+        for (const request of pending)
+          await transaction.greenCoffeeApprovalRequest.update({
+            where: { id: request.id },
+            data: { status: "APPROVED_EXCEPTION", decidedById: actor.id, decidedByName: actor.name, justification, decidedAt: new Date() },
+          });
+        await transaction.greenCoffeeReceipt.update({ where: { id: sample.receiptId }, data: { approvalStatus: "APPROVED_EXCEPTION" } });
+      }
       // Uma ou mais linhas (até 3); o formato antigo de uma linha só continua aceito.
       let recommendedLines: string[];
       try {
@@ -398,14 +425,17 @@ export class ReceiptsController {
             received: body.netWeightKg,
             critical: true,
           });
-        if (body.species !== purchase.species)
+        // Preencher no recebimento um dado que a compra não tinha não é divergência.
+        const filled = (contracted: string | null | undefined) => Boolean(String(contracted ?? "").trim());
+        const same = (a: string | null | undefined, b: string | null | undefined) => String(a ?? "").trim().toLocaleLowerCase("pt-BR") === String(b ?? "").trim().toLocaleLowerCase("pt-BR");
+        if (filled(purchase.species) && !same(body.species, purchase.species))
           differences.push({
             field: "species",
             contracted: purchase.species,
             received: body.species,
             critical: true,
           });
-        if (body.origin !== purchase.originRegion)
+        if (filled(purchase.originRegion) && !same(body.origin, purchase.originRegion))
           differences.push({
             field: "origin",
             contracted: purchase.originRegion,
