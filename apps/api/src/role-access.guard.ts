@@ -265,6 +265,8 @@ const HANDLER_ROLE_POLICY: Readonly<
     insights: CORE,
     today: CORE,
     marketplaceOrders: CORE,
+    roastOverview: CORE,
+    onlineOverview: CORE,
     saveGoal: LEADERSHIP,
     snooze: CORE,
     unsnooze: CORE,

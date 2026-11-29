@@ -68,21 +68,47 @@ export function OverviewRows({ rows, max }: { rows: Array<{ key: string; label: 
   );
 }
 
-export function MiniBars({ values, labels, highlight, goal }: { values: number[]; labels: string[]; highlight: number; goal?: number | null }) {
-  const W = 260, H = 112, max = Math.max(...values, goal ?? 0, 1) * 1.15, bw = W / values.length;
+/**
+ * Mini gráfico de barras interativo: ao passar o mouse (ou tocar) mostra o
+ * valor da barra; `trend` desenha a reta de tendência; `onSelect` torna a
+ * barra clicável (leva ao detalhe daquele período).
+ */
+export function MiniBars({ values, labels, highlight, goal, fmt, titles, trend, onSelect, wide }: {
+  values: number[]; labels: string[]; highlight: number; goal?: number | null;
+  fmt?: (v: number) => string; titles?: string[]; trend?: boolean; onSelect?: (i: number) => void; wide?: boolean;
+}) {
+  const [hover, setHover] = React.useState<number | null>(null);
+  const W = wide ? 640 : 260, H = wide ? 150 : 112, max = Math.max(...values, goal ?? 0, 1) * 1.15, bw = W / Math.max(1, values.length);
   const y = (v: number) => H - 16 - (v / max) * (H - 30);
+  const show = (v: number) => (fmt ? fmt(v) : v >= 1000 ? `${(v / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 1 })}k` : String(Math.round(v)));
+  const n = values.length, xm = (n - 1) / 2, ym = values.reduce((a, v) => a + v, 0) / Math.max(1, n);
+  let num = 0, den = 0;
+  values.forEach((v, i) => { num += (i - xm) * (v - ym); den += (i - xm) ** 2; });
+  const slope = den ? num / den : 0;
+  const at = (i: number) => Math.max(0, ym + slope * (i - xm));
+  const tip = hover !== null ? hover : null;
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} className="block h-auto w-full" role="img" aria-label="Mini gráfico">
-      <line x1="0" x2={W} y1={H - 16} y2={H - 16} stroke="#d7dcda" />
-      {values.map((v, i) => (
-        <g key={i}>
-          <rect x={i * bw + bw * 0.22} y={y(v)} width={bw * 0.56} height={Math.max(1, H - 16 - y(v))} rx="3" fill={i === highlight ? "#1f6b4f" : "#b9cbc2"} />
-          {labels[i] && <text x={i * bw + bw / 2} y={H - 3} textAnchor="middle" fontSize="10" fill="#8a908d">{labels[i]}</text>}
-          {v > 0 && (values.length <= 6 || v === Math.max(...values)) && <text x={i * bw + bw / 2} y={y(v) - 4} textAnchor="middle" fontSize="10" fontWeight="700" fill="#3d4441">{v >= 1000 ? `${(v / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 1 })}k` : Math.round(v)}</text>}
-        </g>
-      ))}
-      {goal ? <line x1="0" x2={W} y1={y(goal)} y2={y(goal)} stroke="#d9a91a" strokeDasharray="3 2" strokeWidth="1.6" /> : null}
-    </svg>
+    <div className="relative">
+      <svg viewBox={`0 0 ${W} ${H}`} className="block h-auto w-full" role="img" aria-label="Mini gráfico" onMouseLeave={() => setHover(null)}>
+        <line x1="0" x2={W} y1={H - 16} y2={H - 16} stroke="#d7dcda" />
+        {values.map((v, i) => (
+          <g key={i} onMouseEnter={() => setHover(i)} onClick={() => (onSelect ? onSelect(i) : setHover(i))} style={{ cursor: onSelect ? "pointer" : "default" }}>
+            <rect x={i * bw} y="0" width={bw} height={H} fill="transparent" />
+            <rect x={i * bw + bw * 0.22} y={y(v)} width={bw * 0.56} height={Math.max(1, H - 16 - y(v))} rx={bw > 10 ? 3 : 1.5} fill={i === tip ? "#14523b" : i === highlight ? "#1f6b4f" : "#b9cbc2"} />
+            {labels[i] && <text x={i === n - 1 ? W : i === 0 ? 0 : i * bw + bw / 2} y={H - 3} textAnchor={i === n - 1 ? "end" : i === 0 ? "start" : "middle"} fontSize="10" fill="#8a908d">{labels[i]}</text>}
+            {tip === null && v > 0 && (values.length <= 6 || v === Math.max(...values)) && <text x={i * bw + bw / 2} y={y(v) - 4} textAnchor="middle" fontSize="10" fontWeight="700" fill="#3d4441">{show(v)}</text>}
+          </g>
+        ))}
+        {trend && n > 2 && <line x1={bw / 2} x2={W - bw / 2} y1={y(at(0))} y2={y(at(n - 1))} stroke="#111413" strokeWidth="1.6" strokeDasharray="4 3" pointerEvents="none" />}
+        {goal ? <line x1="0" x2={W} y1={y(goal)} y2={y(goal)} stroke="#d9a91a" strokeDasharray="3 2" strokeWidth="1.6" pointerEvents="none" /> : null}
+      </svg>
+      {tip !== null && (
+        <div className="pointer-events-none absolute top-0 z-10 -translate-x-1/2 whitespace-nowrap rounded-lg bg-stone-900 px-2 py-1 text-[11.5px] font-bold text-white shadow" style={{ left: `${Math.min(88, Math.max(12, ((tip + 0.5) / n) * 100))}%` }}>
+          {titles?.[tip] ?? labels[tip] ?? ""} · {show(values[tip]!)}
+        </div>
+      )}
+      {trend && n > 2 && <p className="mt-1 text-[11.5px] text-stone-500"><i className="mr-1 inline-block w-4 border-t-2 border-dashed border-stone-900 align-middle" />tendência {slope > 0.005 * Math.max(1, ym) ? "subindo" : slope < -0.005 * Math.max(1, ym) ? "caindo" : "estável"}</p>}
+    </div>
   );
 }
 
