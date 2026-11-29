@@ -230,8 +230,9 @@ export class BiReadingController {
   }
 
   /**
-   * Um mês do plano em detalhe: meta, realizado e de onde veio a receita
-   * (linha, produto, cidade, vendedor e canal), para o clique na barra.
+   * Um mês do plano em detalhe (clique na barra): meta e realizado; de onde
+   * veio a receita por linha, produto, cidade, vendedor e canal, contra o mês
+   * anterior; o ritmo dia a dia; e a tendência de 6 meses de cada categoria.
    */
   @Get("plan/month")
   @Header("Cache-Control", "private, no-store")
@@ -240,14 +241,19 @@ export class BiReadingController {
     const month = String(monthParam ?? "");
     if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw new BadRequestException("Mês inválido (use AAAA-MM).");
     const [y, m] = month.split("-").map(Number) as [number, number];
-    const from = new Date(Date.UTC(y, m - 1, 1, 3));
-    const until = new Date(Date.UTC(y, m, 1, 3));
+    const monthStart = (k: number) => new Date(Date.UTC(y, m - 1 + k, 1, 3));
+    const from = monthStart(-5);
+    const until = monthStart(1);
+    const keyOf = (d: Date) => { const l = new Date(new Date(d).getTime() - 3 * 3_600_000); return `${l.getUTCFullYear()}-${String(l.getUTCMonth() + 1).padStart(2, "0")}`; };
+    const dayOf = (d: Date) => new Date(new Date(d).getTime() - 3 * 3_600_000).getUTCDate();
+    const months6 = Array.from({ length: 6 }, (_, i) => keyOf(new Date(monthStart(i - 5).getTime() + 86_400_000)));
+    const prevKey = months6[4]!;
     const db = this.database;
     const titleCase = (v: string | null) => (v ? v.trim().toLocaleLowerCase("pt-BR").replace(/(^|\s)\S/g, (c) => c.toLocaleUpperCase("pt-BR")) : null);
     const LINE: Record<string, string> = { SUPERIOR: "Superior", GOURMET: "Gourmet", CLASSICOS: "Clássicos", EPICOS: "Épicos", RAROS: "Raros", GREEN_COFFEE: "Café verde" };
     const [items, ml, goalRows] = await Promise.all([
-      db.$queryRawUnsafe<Array<{ orderId: string; revenue: number; kg: number; product: string | null; line: string | null; city: string | null; seller: string | null; segment: string | null; partner: boolean; web: boolean }>>(
-        `SELECT o.id AS "orderId",i."totalAmount"::float AS revenue,(i.quantity*COALESCE(v."netWeightGrams",0)/1000.0)::float AS kg,
+      db.$queryRawUnsafe<Array<{ orderId: string; at: Date; revenue: number; kg: number; product: string | null; line: string | null; city: string | null; seller: string | null; segment: string | null; partner: boolean; web: boolean }>>(
+        `SELECT o.id AS "orderId",o."orderedAt" AS at,i."totalAmount"::float AS revenue,(i.quantity*COALESCE(v."netWeightGrams",0)/1000.0)::float AS kg,
                 COALESCE(bp.name,i."productName") AS product,bl.code::text AS line,NULLIF(TRIM(c.city),'') AS city,c.segment,
                 (SELECT su.name FROM "StorefrontPartnerCustomer" sl JOIN "User" su ON su."storefrontPartnerId"=sl."partnerId"
                   WHERE sl."customerId"=o."customerId" AND su.role::text='SALES' ORDER BY su.name LIMIT 1) AS seller,
@@ -260,8 +266,8 @@ export class BiReadingController {
            LEFT JOIN "Product" bp ON bp.id=COALESCE(p."baseCoffeeProductId",p.id) LEFT JOIN "ProductLine" bl ON bl.id=bp."productLineId"
           WHERE o."companyId"=$1 AND o."orderType"='COMMERCIAL' AND o.status::text<>'CANCELLED'
             AND o."orderedAt">=$2 AND o."orderedAt"<$3 AND ${NOT_INTERNAL}`, companyId, from, until),
-      db.$queryRawUnsafe<Array<{ id: string; title: string | null; quantity: number; gross: number; first: boolean; city: string | null }>>(
-        `SELECT moi.id,oi->'item'->>'title' AS title,COALESCE((oi->>'quantity')::numeric,1)::float AS quantity,
+      db.$queryRawUnsafe<Array<{ id: string; at: Date; title: string | null; quantity: number; gross: number; first: boolean; city: string | null }>>(
+        `SELECT moi.id,COALESCE(moi."orderedAt",moi."firstSeenAt") AS at,oi->'item'->>'title' AS title,COALESCE((oi->>'quantity')::numeric,1)::float AS quantity,
                 COALESCE(moi."grossAmount",0)::float AS gross,(ordinality=1) AS first,
                 (SELECT d.city FROM "MarketplaceOrderDestination" d WHERE d."inboxId"=moi.id) AS city
            FROM "MarketplaceOrderInbox" moi,
@@ -272,45 +278,58 @@ export class BiReadingController {
         `SELECT "salesTarget"::float AS "salesTarget","volumeTargetKg"::float AS "volumeTargetKg","baselineSalesTarget"::float AS "baselineSalesTarget",strategy
            FROM "CommandCenterGoal" WHERE "companyId"=$1 AND month=$2`, companyId, month),
     ]);
-    type Row = { revenue: number; kg: number; orders: Set<string> };
-    const dims = { line: new Map<string, Row>(), product: new Map<string, Row>(), city: new Map<string, Row>(), seller: new Map<string, Row>(), channel: new Map<string, Row>() };
-    const add = (dim: keyof typeof dims, key: string, revenue: number, kg: number, orderId: string) => {
-      const r = dims[dim].get(key) ?? dims[dim].set(key, { revenue: 0, kg: 0, orders: new Set() }).get(key)!;
-      r.revenue += revenue; r.kg += kg; r.orders.add(orderId);
+    type Dim = "line" | "product" | "city" | "seller" | "channel";
+    type Fact = { month: string; day: number; orderId: string; revenue: number; kg: number } & Record<Dim, string>;
+    const facts: Fact[] = [
+      ...items.map((i) => ({
+        month: keyOf(i.at), day: dayOf(i.at), orderId: i.orderId, revenue: i.revenue, kg: i.kg,
+        line: i.line ? LINE[i.line] ?? i.line : "Sem linha",
+        product: i.product ?? "Sem produto",
+        city: titleCase(i.city) ?? "Sem cidade",
+        seller: i.seller ?? (i.web ? "Loja online" : i.partner ? "Parceiro (Signa)" : "Equipe Bispo"),
+        channel: salesGroup({ partnerB2B: i.partner, webStore: i.web, segment: i.segment }) as string,
+      })),
+      ...ml.map((r) => ({
+        month: keyOf(r.at), day: dayOf(r.at), orderId: `ml:${r.id}`, revenue: r.first ? r.gross : 0, kg: titleKg(r.title, r.quantity),
+        line: "Mercado Livre (sem linha)",
+        product: shortItem(r.title, 1).replace(/^1× /, ""),
+        city: titleCase(r.city) ?? "Sem cidade",
+        seller: "Mercado Livre",
+        channel: "Mercado Livre",
+      })),
+    ];
+    const cur = facts.filter((f) => f.month === month);
+    const prev = facts.filter((f) => f.month === prevKey);
+    const r2 = (n: number) => Math.round(n * 100) / 100;
+    const breakdown = (dim: Dim) => {
+      const map = new Map<string, { revenue: number; kg: number; orders: Set<string>; previous: number; trend: number[] }>();
+      const at = (k: string) => map.get(k) ?? map.set(k, { revenue: 0, kg: 0, orders: new Set(), previous: 0, trend: Array(6).fill(0) }).get(k)!;
+      for (const f of cur) { const r = at(f[dim]); r.revenue += f.revenue; r.kg += f.kg; r.orders.add(f.orderId); }
+      for (const f of prev) at(f[dim]).previous += f.revenue;
+      for (const f of facts) { const idx = months6.indexOf(f.month); if (idx >= 0) at(f[dim]).trend[idx]! += f.revenue; }
+      return [...map.entries()]
+        .map(([name, r]) => ({ name, revenue: r2(r.revenue), kg: Math.round(r.kg * 10) / 10, orders: r.orders.size, previous: r2(r.previous), trend: r.trend.map((v) => Math.round(v)) }))
+        .filter((r) => r.revenue > 0 || r.previous > 0)
+        .sort((a, b) => b.revenue - a.revenue || b.previous - a.previous);
     };
-    for (const i of items) {
-      const channel = salesGroup({ partnerB2B: i.partner, webStore: i.web, segment: i.segment }) as string;
-      add("line", i.line ? LINE[i.line] ?? i.line : "Sem linha", i.revenue, i.kg, i.orderId);
-      add("product", i.product ?? "Sem produto", i.revenue, i.kg, i.orderId);
-      add("city", titleCase(i.city) ?? "Sem cidade", i.revenue, i.kg, i.orderId);
-      add("seller", i.seller ?? (i.web ? "Loja online" : i.partner ? "Parceiro (Signa)" : "Equipe Bispo"), i.revenue, i.kg, i.orderId);
-      add("channel", channel, i.revenue, i.kg, i.orderId);
-    }
-    for (const r of ml) {
-      const revenue = r.first ? r.gross : 0;
-      const kg = titleKg(r.title, r.quantity);
-      const id = `ml:${r.id}`;
-      add("line", "Mercado Livre (sem linha)", revenue, kg, id);
-      add("product", shortItem(r.title, 1).replace(/^1× /, ""), revenue, kg, id);
-      add("city", titleCase(r.city) ?? "Sem cidade", revenue, kg, id);
-      add("seller", "Mercado Livre", revenue, kg, id);
-      add("channel", "Mercado Livre", revenue, kg, id);
-    }
-    const list = (map: Map<string, Row>) => [...map.entries()]
-      .map(([name, r]) => ({ name, revenue: Math.round(r.revenue * 100) / 100, kg: Math.round(r.kg * 10) / 10, orders: r.orders.size }))
-      .sort((a, b) => b.revenue - a.revenue);
-    const revenue = items.reduce((s, i) => s + i.revenue, 0) + ml.reduce((s, r) => s + (r.first ? r.gross : 0), 0);
+    const daysInMonth = new Date(Date.UTC(y, m, 0)).getUTCDate();
+    const daily = Array.from({ length: daysInMonth }, (_, i) => r2(cur.filter((f) => f.day === i + 1).reduce((s, f) => s + f.revenue, 0)));
+    const sum = (list: Fact[], k: "revenue" | "kg") => list.reduce((s, f) => s + f[k], 0);
     const goal = goalRows[0];
     return {
       month,
-      revenue: Math.round(revenue * 100) / 100,
-      kg: Math.round((items.reduce((s, i) => s + i.kg, 0) + ml.reduce((s, r) => s + titleKg(r.title, r.quantity), 0)) * 10) / 10,
-      orders: new Set([...items.map((i) => i.orderId), ...ml.map((r) => r.id)]).size,
+      previousMonth: prevKey,
+      months: months6,
+      revenue: r2(sum(cur, "revenue")),
+      kg: Math.round(sum(cur, "kg") * 10) / 10,
+      orders: new Set(cur.map((f) => f.orderId)).size,
+      previousRevenue: r2(sum(prev, "revenue")),
       salesTarget: goal?.salesTarget ?? null,
       baselineSalesTarget: goal?.baselineSalesTarget ?? null,
       volumeTargetKg: goal?.volumeTargetKg ?? null,
       strategy: goal?.strategy ?? null,
-      breakdown: { line: list(dims.line), product: list(dims.product), city: list(dims.city), seller: list(dims.seller), channel: list(dims.channel) },
+      daily,
+      breakdown: { line: breakdown("line"), product: breakdown("product"), city: breakdown("city"), seller: breakdown("seller"), channel: breakdown("channel") },
     };
   }
 

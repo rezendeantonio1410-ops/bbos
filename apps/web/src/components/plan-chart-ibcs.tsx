@@ -72,8 +72,8 @@ export function PlanChart({ data, height = 300 }: { data: PlanData; height?: num
   // Diferença de cada mês fechado (mês a mês) ou acumulada (no acumulado).
   const variance = series.actual.map((a, i) => (a !== null && series.target[i] && (view === "ytd" || isPast(i)) ? a - series.target[i]! : null));
   const vMax = Math.max(1, ...variance.filter((v): v is number => v !== null).map(Math.abs));
-  const vBase = H - 46;
-  const vScale = 26 / vMax;
+  const vBase = H - 60;
+  const vScale = 18 / vMax;
 
   const h = hover;
   return (
@@ -139,7 +139,7 @@ export function PlanChart({ data, height = 300 }: { data: PlanData; height?: num
             );
           })}
           <line x1={L} x2={W - R} y1={vBase} y2={vBase} stroke={GRAY} />
-          <text x={L} y={vBase - 32} fontSize="11" fill="#78716c">{view === "ytd" ? "Diferença acumulada × meta" : "Diferença × meta (meses fechados)"}</text>
+          <text x={L - 8} y={vBase + 4} textAnchor="end" fontSize="10.5" fill="#78716c">{view === "ytd" ? "Δ acum." : "Δ meta"}</text>
         </svg>
         {h !== null && data.months[h] && (
           <div className="pointer-events-none absolute top-2 z-10 rounded-xl border border-stone-200 bg-white px-3 py-2 text-[12.5px] shadow-md" style={{ left: `clamp(0px, calc(${(cx(h) / W) * 100}% - 100px), calc(100% - 220px))` }}>
@@ -172,22 +172,31 @@ function Key({ swatch, text }: { swatch: React.ReactNode; text: string }) {
   return <span className="inline-flex items-center gap-1.5">{swatch}{text}</span>;
 }
 
-type Slice = { name: string; revenue: number; kg: number; orders: number };
+type Slice = { name: string; revenue: number; kg: number; orders: number; previous: number; trend: number[] };
+type DimKey = "line" | "product" | "city" | "seller" | "channel";
 type MonthData = {
-  month: string; revenue: number; kg: number; orders: number;
+  month: string; previousMonth: string; months: string[]; revenue: number; kg: number; orders: number; previousRevenue: number;
   salesTarget: number | null; baselineSalesTarget: number | null; volumeTargetKg: number | null; strategy: string | null;
-  breakdown: Record<"line" | "product" | "city" | "seller" | "channel", Slice[]>;
+  daily: number[];
+  breakdown: Record<DimKey, Slice[]>;
 };
 
-/** Paleta categórica validada (daltonismo e visão normal); "Outros" em cinza. */
+/** Paleta categórica validada (daltonismo e visão normal); "Outros" em cinza. Só na rosca. */
 const PALETTE = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#6a4ce2"];
 const OTHERS = "#a8a29e";
-const DIMS: Array<[keyof MonthData["breakdown"], string]> = [["line", "Linha"], ["product", "Produto"], ["city", "Cidade / região"], ["seller", "Vendedor"], ["channel", "Canal"]];
+const DIMS: Array<[DimKey, string]> = [["line", "Linha"], ["product", "Produto"], ["city", "Cidade / região"], ["seller", "Vendedor"], ["channel", "Canal"]];
+const monthName = (key: string) => `${MONTH_LABEL[Number(key.slice(5)) - 1]}`;
 
+/**
+ * Detalhe de um mês: números do mês, ritmo dia a dia (linhas), quem fez a
+ * receita contra o mês anterior (barras horizontais IBCS, com troca para
+ * rosca de participação), tendência de 6 meses e análise pela BISU.
+ */
 function MonthDetail({ month, year, onClose }: { month: string; year: number; onClose: () => void }) {
   const [data, setData] = React.useState<MonthData | null>(null);
   const [error, setError] = React.useState("");
-  const [dim, setDim] = React.useState<keyof MonthData["breakdown"]>("line");
+  const [dim, setDim] = React.useState<DimKey>("line");
+  const [form, setForm] = React.useState<"bars" | "donut">("bars");
   React.useEffect(() => {
     void fetch(`${getApiBaseUrl()}/bi/plan/month?month=${month}`, { credentials: "include", cache: "no-store" })
       .then(async (r) => { if (!r.ok) throw new Error(); setData((await r.json()) as MonthData); })
@@ -198,16 +207,17 @@ function MonthDetail({ month, year, onClose }: { month: string; year: number; on
     window.addEventListener("keydown", esc);
     return () => window.removeEventListener("keydown", esc);
   }, [onClose]);
-  const label = `${MONTH_LABEL[Number(month.slice(5)) - 1]} ${year}`;
+  const label = `${monthName(month)} ${year}`;
   const ask = () => {
     if (!data) return;
-    const top = (k: keyof MonthData["breakdown"]) => data.breakdown[k].slice(0, 3).map((s) => `${s.name} ${brl0(s.revenue)}`).join(", ");
-    const q = `Analise o desempenho de ${label}: meta ${data.salesTarget ? brl0(data.salesTarget) : "não definida"}, realizado ${brl0(data.revenue)} (${data.kg.toLocaleString("pt-BR")} kg, ${data.orders} pedidos). Linhas: ${top("line")}. Canais: ${top("channel")}. Cidades: ${top("city")}. O que explica o resultado e o que fazer para bater a meta?`;
+    const top = (k: DimKey) => data.breakdown[k].slice(0, 3).map((s) => `${s.name} ${brl0(s.revenue)} (${monthName(data.previousMonth)} ${brl0(s.previous)})`).join(", ");
+    const q = `Analise o desempenho de ${label}: meta ${data.salesTarget ? brl0(data.salesTarget) : "não definida"}, realizado ${brl0(data.revenue)} (${data.kg.toLocaleString("pt-BR")} kg, ${data.orders} pedidos), mês anterior ${brl0(data.previousRevenue)}. Linhas: ${top("line")}. Canais: ${top("channel")}. Cidades: ${top("city")}. Vendedores: ${top("seller")}. O que explica o resultado e o que fazer para bater a meta?`;
     window.dispatchEvent(new CustomEvent("bisu:ask", { detail: q }));
   };
+  const delta = data && data.previousRevenue > 0 ? ((data.revenue - data.previousRevenue) / data.previousRevenue) * 100 : null;
   return (
     <div className="fixed inset-0 z-50 flex justify-end bg-black/30" onClick={onClose}>
-      <section role="dialog" aria-modal="true" aria-label={`Detalhe de ${label}`} onClick={(e) => e.stopPropagation()} className="h-full w-full max-w-xl overflow-y-auto bg-white p-5 shadow-xl">
+      <section role="dialog" aria-modal="true" aria-label={`Detalhe de ${label}`} onClick={(e) => e.stopPropagation()} className="h-full w-full max-w-3xl overflow-y-auto bg-white p-5 shadow-xl">
         <div className="flex items-start justify-between gap-3">
           <div>
             <p className="text-[11px] font-bold uppercase tracking-[.12em] text-[#1f6b4f]">Metas · detalhe do mês</p>
@@ -220,18 +230,36 @@ function MonthDetail({ month, year, onClose }: { month: string; year: number; on
         {!data && !error && <div className="mt-4 h-64 animate-pulse rounded-2xl bg-stone-100" />}
         {data && (
           <>
-            <div className="mt-4 grid grid-cols-3 gap-2 text-[12px]">
-              <div className="rounded-xl border px-3 py-2">Realizado<b className="block text-[17px]">{brl0(data.revenue)}</b></div>
-              <div className="rounded-xl border px-3 py-2">Meta<b className="block text-[17px]">{data.salesTarget ? brl0(data.salesTarget) : "—"}</b>{data.salesTarget ? <span className={data.revenue >= data.salesTarget ? "font-bold text-[#1f6b4f]" : "font-bold text-amber-700"}>{Math.round((data.revenue / data.salesTarget) * 100)}%</span> : null}</div>
-              <div className="rounded-xl border px-3 py-2">Volume<b className="block text-[17px]">{data.kg.toLocaleString("pt-BR")} kg</b>{data.orders} pedidos</div>
+            <div className="mt-4 grid grid-cols-2 gap-2 text-[12px] sm:grid-cols-4">
+              <div className="rounded-xl border px-3 py-2">Realizado<b className="block text-[17px]">{brl0(data.revenue)}</b>
+                {data.salesTarget ? <span className={`font-bold ${data.revenue >= data.salesTarget ? "text-[#1f6b4f]" : "text-[#c2410c]"}`}>{Math.round((data.revenue / data.salesTarget) * 100)}% da meta ({brlK(data.salesTarget)})</span> : <span className="text-stone-500">sem meta</span>}</div>
+              <div className="rounded-xl border px-3 py-2">vs {monthName(data.previousMonth)}<b className={`block text-[17px] ${delta === null ? "" : delta >= 0 ? "text-[#1f6b4f]" : "text-[#c2410c]"}`}>{delta === null ? "—" : `${delta >= 0 ? "+" : "−"}${Math.abs(Math.round(delta))}%`}</b><span className="text-stone-500">{brl0(data.previousRevenue)} em {monthName(data.previousMonth)}</span></div>
+              <div className="rounded-xl border px-3 py-2">Volume<b className="block text-[17px]">{data.kg.toLocaleString("pt-BR")} kg</b><span className="text-stone-500">{data.volumeTargetKg ? `meta ${Math.round(data.volumeTargetKg).toLocaleString("pt-BR")} kg · ${Math.round((data.kg / data.volumeTargetKg) * 100)}%` : "sem meta em kg"}</span></div>
+              <div className="rounded-xl border px-3 py-2">Pedidos<b className="block text-[17px]">{data.orders}</b><span className="text-stone-500">{data.orders ? `ticket ${brl0(data.revenue / data.orders)}` : "—"}</span></div>
             </div>
             <button type="button" onClick={ask} className="mt-3 w-full rounded-xl bg-[#111413] px-4 py-2.5 text-[13.5px] font-bold text-white">Pedir análise à BISU sobre {label}</button>
-            <div className="mt-4 flex flex-wrap gap-1.5" role="tablist" aria-label="Ver desempenho por">
+
+            <h4 className="mt-5 text-[14px] font-bold">Ritmo do mês</h4>
+            <p className="text-[12px] text-stone-500">Realizado acumulado dia a dia × ritmo para bater a meta. Tracejado = previsão até o fim do mês.</p>
+            <Pace data={data} />
+
+            <div className="mt-5 flex flex-wrap items-end justify-between gap-2">
+              <div>
+                <h4 className="text-[14px] font-bold">De onde veio a receita</h4>
+                <p className="text-[12px] text-stone-500">{form === "bars" ? `${monthName(data.month)} em verde, ${monthName(data.previousMonth)} em cinza; à direita a diferença em R$ e em %.` : "Participação de cada um no faturamento do mês."}</p>
+              </div>
+              <Seg value={form} onChange={setForm} options={[["bars", "Barras"], ["donut", "Rosca"]]} label="Forma do gráfico" />
+            </div>
+            <div className="mt-2 flex flex-wrap gap-1.5" role="tablist" aria-label="Ver por">
               {DIMS.map(([k, text]) => (
                 <button key={k} type="button" role="tab" aria-selected={dim === k} onClick={() => setDim(k)} className={`rounded-full border px-3 py-1 text-[12.5px] font-bold ${dim === k ? "border-[#111413] bg-[#111413] text-white" : "border-stone-200 text-stone-700"}`}>{text}</button>
               ))}
             </div>
-            <Donut slices={data.breakdown[dim]} total={data.revenue} />
+            {form === "bars" ? <VarianceBars slices={data.breakdown[dim]} current={monthName(data.month)} previous={monthName(data.previousMonth)} /> : <Donut slices={data.breakdown[dim]} total={data.revenue} />}
+
+            <h4 className="mt-6 text-[14px] font-bold">Tendência · últimos 6 meses</h4>
+            <p className="text-[12px] text-stone-500">Os maiores de {DIMS.find(([k]) => k === dim)![1].toLowerCase()} na mesma escala. Mostra quem está subindo ou caindo.</p>
+            <Trends slices={data.breakdown[dim]} months={data.months} />
           </>
         )}
       </section>
@@ -239,12 +267,144 @@ function MonthDetail({ month, year, onClose }: { month: string; year: number; on
   );
 }
 
+/** Ritmo do mês: acumulado diário × linha reta até a meta; previsão no ritmo médio. */
+function Pace({ data }: { data: MonthData }) {
+  const days = data.daily.length;
+  const now = new Date(Date.now() - 3 * 3_600_000);
+  const nowKey = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}`;
+  const lastDay = data.month === nowKey ? now.getUTCDate() : data.month < nowKey ? days : 0;
+  const cum: number[] = [];
+  data.daily.forEach((v, i) => cum.push((cum[i - 1] ?? 0) + v));
+  const done = lastDay > 0 ? cum[lastDay - 1]! : 0;
+  const perDay = lastDay > 0 ? done / lastDay : 0;
+  const end = lastDay < days && lastDay > 0 ? done + perDay * (days - lastDay) : null;
+  const target = data.salesTarget ?? 0;
+  const top = Math.max(1, target, done, end ?? 0);
+  const raw = top / 4;
+  const mag = 10 ** Math.floor(Math.log10(raw));
+  const step = ([1, 2, 2.5, 5, 10].find((k) => k * mag >= raw) ?? 10) * mag;
+  const max = step * 4;
+  const W = 700, H = 220, L = 70, R = 14, T = 14, B = 24;
+  const x = (d: number) => L + ((d - 1) / Math.max(1, days - 1)) * (W - L - R);
+  const y = (v: number) => T + (1 - v / max) * (H - T - B);
+  if (lastDay === 0) return <p className="mt-2 rounded-xl bg-stone-50 p-3 text-[12.5px] text-stone-500">Mês ainda não começou.</p>;
+  const pts = cum.slice(0, lastDay).map((v, i) => `${x(i + 1).toFixed(1)},${y(v).toFixed(1)}`).join(" ");
+  return (
+    <div className="mt-1">
+      <div className="flex flex-wrap gap-4 text-[11.5px] text-stone-600">
+        <span className="inline-flex items-center gap-1.5"><i className="inline-block h-1 w-5 rounded" style={{ background: GREEN }} />Realizado acumulado</span>
+        {target > 0 && <span className="inline-flex items-center gap-1.5"><i className="inline-block h-[3px] w-5 rounded bg-[#9fbfb1]" />Ritmo da meta ({brlK(target)})</span>}
+        {end !== null && <span className="inline-flex items-center gap-1.5"><i className="inline-block w-5 border-t-2 border-dashed" style={{ borderColor: GREEN }} />Previsão: <b>{brlK(end)}</b>{target ? ` · ${Math.round((end / target) * 100)}% da meta` : ""}</span>}
+      </div>
+      <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label="Ritmo do mês">
+        {[1, 2, 3, 4].map((k) => (
+          <g key={k}><line x1={L} x2={W - R} y1={y(k * step)} y2={y(k * step)} stroke="#ecebea" /><text x={L - 8} y={y(k * step) + 4} textAnchor="end" fontSize="11" fill="#78716c">{brlK(k * step)}</text></g>
+        ))}
+        <line x1={L} x2={W - R} y1={y(0)} y2={y(0)} stroke="#a8a29e" />
+        {target > 0 && <line x1={x(1)} y1={y(0)} x2={x(days)} y2={y(target)} stroke="#9fbfb1" strokeWidth="2.5" />}
+        <polyline points={pts} fill="none" stroke={GREEN} strokeWidth="3" />
+        {end !== null && <line x1={x(lastDay)} y1={y(done)} x2={x(days)} y2={y(end)} stroke={GREEN} strokeWidth="2" strokeDasharray="6 5" opacity=".7" />}
+        <circle cx={x(lastDay)} cy={y(done)} r="5" fill={GREEN} stroke="#fff" strokeWidth="2" />
+        <text x={x(lastDay) - 8} y={y(done) - 9} textAnchor="end" fontSize="11" fontWeight="700" fill="#111413">{lastDay < days ? `dia ${lastDay}: ${brlK(done)}` : brlK(done)}</text>
+        {[1, 10, 20, days].map((d) => <text key={d} x={x(d)} y={H - 6} textAnchor="middle" fontSize="10.5" fill="#78716c">{d}</text>)}
+      </svg>
+    </div>
+  );
+}
+
+/** Barras horizontais IBCS: atual × anterior, ordenadas, diferença em R$ (barra) e % (alfinete). */
+function VarianceBars({ slices, current, previous }: { slices: Slice[]; current: string; previous: string }) {
+  const [all, setAll] = React.useState(false);
+  if (!slices.length) return <p className="mt-4 text-sm text-stone-500">Sem vendas neste mês.</p>;
+  const rows = all ? slices : slices.slice(0, 10);
+  const max = Math.max(1, ...slices.map((s) => Math.max(s.revenue, s.previous)));
+  const dMax = Math.max(1, ...rows.map((s) => Math.abs(s.revenue - s.previous)));
+  const pct = (s: Slice) => (s.previous > 0 ? ((s.revenue - s.previous) / s.previous) * 100 : null);
+  const pMax = Math.max(50, ...rows.map((s) => Math.min(300, Math.abs(pct(s) ?? 0))));
+  return (
+    <div className="mt-3">
+      <div className="grid grid-cols-[minmax(90px,150px)_1fr_120px_110px] gap-x-3 border-b border-stone-200 pb-1 text-[11px] font-bold text-stone-500">
+        <span />
+        <span className="flex gap-3"><span className="inline-flex items-center gap-1"><i className="inline-block h-2.5 w-3 rounded-sm" style={{ background: GREEN }} />{current}</span><span className="inline-flex items-center gap-1"><i className="inline-block h-2 w-3 rounded-sm" style={{ background: GRAY }} />{previous}</span></span>
+        <span className="text-center">Δ R$</span><span className="text-center">Δ %</span>
+      </div>
+      {rows.map((s) => {
+        const d = s.revenue - s.previous;
+        const p = pct(s);
+        const half = 50;
+        return (
+          <div key={s.name} className="grid grid-cols-[minmax(90px,150px)_1fr_120px_110px] items-center gap-x-3 border-b border-stone-100 py-1.5 text-[12.5px]">
+            <span className="truncate font-semibold" title={s.name}>{s.name}</span>
+            <div className="flex items-center gap-2">
+              <div className="relative h-5 flex-1">
+                <span className="absolute left-0 top-0 h-3.5 rounded-r" style={{ width: `${(s.revenue / max) * 100}%`, background: GREEN }} />
+                <span className="absolute bottom-0 left-0 h-1.5 rounded-r" style={{ width: `${(s.previous / max) * 100}%`, background: GRAY }} />
+              </div>
+              <span className="w-16 shrink-0 text-right font-bold">{brlK(s.revenue)}</span>
+            </div>
+            <div className="relative h-5">
+              <span className="absolute inset-y-0 left-1/2 w-px bg-stone-300" />
+              <span className="absolute top-1 h-3 rounded-sm" style={{ left: d < 0 ? `${half - (Math.abs(d) / dMax) * half}%` : "50%", width: `${Math.max(1.5, (Math.abs(d) / dMax) * half)}%`, background: d < 0 ? RED : GREEN }} title={`${d < 0 ? "−" : "+"}${brl0(Math.abs(d))}`} />
+            </div>
+            <div className="relative h-5">
+              <span className="absolute inset-y-0 left-1/2 w-px bg-stone-300" />
+              {p === null ? <span className="absolute left-[54%] top-0.5 text-[10.5px] text-stone-400">novo</span> : (() => {
+                const w = (Math.min(300, Math.abs(p)) / pMax) * half;
+                return (
+                  <>
+                    <span className="absolute top-[9px] h-[2px]" style={{ left: p < 0 ? `${half - w}%` : "50%", width: `${w}%`, background: p < 0 ? RED : GREEN }} />
+                    <span className="absolute top-[6px] h-2 w-2 rounded-full" style={{ left: `calc(${p < 0 ? half - w : half + w}% - 4px)`, background: p < 0 ? RED : GREEN }} />
+                  </>
+                );
+              })()}
+            </div>
+            <span />
+            <span className="col-span-1 mt-0.5 text-[10.5px] text-stone-500">{previous} {brlK(s.previous)} · {s.kg.toLocaleString("pt-BR")} kg</span>
+            <span className="mt-0.5 text-center text-[10.5px] font-bold" style={{ color: d < 0 ? RED : GREEN }}>{d < 0 ? "−" : "+"}{brlK(Math.abs(d))}</span>
+            <span className="mt-0.5 text-center text-[10.5px] font-bold" style={{ color: p === null ? "#a8a29e" : p < 0 ? RED : GREEN }}>{p === null ? "—" : `${p < 0 ? "−" : "+"}${Math.abs(Math.round(p))}%`}</span>
+          </div>
+        );
+      })}
+      {slices.length > 10 && <button type="button" onClick={() => setAll((v) => !v)} className="mt-2 text-[12.5px] font-bold text-[#1f6b4f]">{all ? "Mostrar só os 10 maiores" : `Ver todos (${slices.length})`}</button>}
+    </div>
+  );
+}
+
+/** Mini-linhas de 6 meses dos maiores, na mesma escala. */
+function Trends({ slices, months }: { slices: Slice[]; months: string[] }) {
+  const rows = [...slices].sort((a, b) => b.trend.reduce((s, v) => s + v, 0) - a.trend.reduce((s, v) => s + v, 0)).slice(0, 6);
+  if (!rows.length) return null;
+  const max = Math.max(1, ...rows.flatMap((r) => r.trend));
+  const W = 240, H = 34;
+  return (
+    <div className="mt-2 space-y-1">
+      {rows.map((r) => {
+        const pts = r.trend.map((v, i) => `${(i * W) / 5},${H - 3 - (v / max) * (H - 6)}`).join(" ");
+        const last = r.trend[5] ?? 0;
+        const first = r.trend.find((v) => v > 0) ?? 0;
+        return (
+          <div key={r.name} className="grid grid-cols-[minmax(90px,150px)_1fr_auto] items-center gap-3 text-[12.5px]">
+            <span className="truncate font-semibold" title={r.name}>{r.name}</span>
+            <svg viewBox={`-4 0 ${W + 8} ${H}`} className="h-9 w-full" preserveAspectRatio="none" aria-label={`Tendência de ${r.name}`}>
+              <line x1="0" x2={W} y1={H - 3} y2={H - 3} stroke="#ecebea" />
+              <polyline points={pts} fill="none" stroke={GREEN} strokeWidth="2" vectorEffect="non-scaling-stroke" />
+            </svg>
+            <span className="whitespace-nowrap text-right"><b>{brlK(last)}</b>{first > 0 && last !== first ? <span className={last >= first ? "text-[#1f6b4f]" : "text-[#c2410c]"}> {last >= first ? "▲" : "▼"}</span> : null}</span>
+          </div>
+        );
+      })}
+      <div className="grid grid-cols-[minmax(90px,150px)_1fr_auto] gap-3 text-[10.5px] text-stone-500"><span /><span className="flex justify-between">{months.map((m) => <span key={m}>{monthName(m)}</span>)}</span><span className="invisible">R$ 0</span></div>
+    </div>
+  );
+}
+
 /** Rosca com até 6 fatias + "Outros"; cada fatia tem nome, valor e % ao lado. */
 function Donut({ slices, total }: { slices: Slice[]; total: number }) {
   if (!slices.length || total <= 0) return <p className="mt-4 text-sm text-stone-500">Sem vendas neste mês.</p>;
-  const head = slices.slice(0, 6);
-  const rest = slices.slice(6);
-  const parts = [...head.map((s, i) => ({ ...s, color: PALETTE[i]! })), ...(rest.length ? [{ name: `Outros (${rest.length})`, revenue: rest.reduce((a, s) => a + s.revenue, 0), kg: rest.reduce((a, s) => a + s.kg, 0), orders: rest.reduce((a, s) => a + s.orders, 0), color: OTHERS }] : [])];
+  const withRevenue = slices.filter((s) => s.revenue > 0);
+  const head = withRevenue.slice(0, 6);
+  const rest = withRevenue.slice(6);
+  const parts = [...head.map((s, i) => ({ name: s.name, revenue: s.revenue, kg: s.kg, color: PALETTE[i]! })), ...(rest.length ? [{ name: `Outros (${rest.length})`, revenue: rest.reduce((a, s) => a + s.revenue, 0), kg: rest.reduce((a, s) => a + s.kg, 0), color: OTHERS }] : [])];
   const R = 70, r = 44, C = 90;
   let angle = -Math.PI / 2;
   const arcs = parts.map((p) => {
