@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Check, Coffee, FlaskConical, GraduationCap, Layers, Plus, X } from "lucide-react";
 import { Badge, Button, Card } from "@bbos/ui";
 import { getApiBaseUrl } from "@/lib/api-url";
+import { LotLinesPicker } from "@/components/lot-lines-picker";
 import { labDecisionForForm } from "@/lib/lab-decision";
 
 type Sample = {
@@ -150,7 +151,8 @@ function SampleDrawer({
   const [screen, setScreen] = useState(sample.measured.screen ?? "");
   const [score, setScore] = useState(sample.measured.score?.toString() ?? "");
   const [notes, setNotes] = useState(sample.receipt.qualityNotes ?? "");
-  const [recommendedLine, setRecommendedLine] = useState("");
+  const [recommendedLines, setRecommendedLines] = useState<string[]>([]);
+  const [divergence, setDivergence] = useState<{ message: string; canApprove: boolean } | null>(null);
   const [recommendedLineNotes, setRecommendedLineNotes] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -158,10 +160,12 @@ function SampleDrawer({
     setBusy(true);
     setError("");
     try {
-      await request(`${api}/lab-samples/${sample.id}/analysis`, {
+      const response = await fetch(`${api}/lab-samples/${sample.id}/analysis`, {
         method: "PATCH",
+        credentials: "include",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          approveDivergence: divergence?.canApprove ? true : undefined,
           qualityStatus,
           moisturePercent: moisturePercent
             ? Number(moisturePercent)
@@ -170,10 +174,16 @@ function SampleDrawer({
           screen: screen || undefined,
           score: score ? Number(score) : undefined,
           notes: notes || undefined,
-          recommendedLine: recommendedLine || undefined,
+          recommendedLines,
           recommendedLineNotes: recommendedLineNotes || undefined,
         }),
       });
+      const payload = (await response.json().catch(() => ({}))) as { code?: string; message?: string; canApprove?: boolean };
+      if (response.status === 409 && payload.code === "DIVERGENCE_PENDING") {
+        setDivergence({ message: payload.message ?? "Divergência no recebimento.", canApprove: Boolean(payload.canApprove) });
+        return;
+      }
+      if (!response.ok) throw new Error(payload.message ?? "Não foi possível salvar a análise.");
       reload();
       close();
     } catch (e) {
@@ -376,17 +386,11 @@ function SampleDrawer({
                 <option value="REJECTED">Reprovado</option>
               </select>
             </label>
-            <label className="col-span-2 text-xs font-semibold">
+            <div className="col-span-2 text-xs font-semibold">
               Indicação de uso na Bispo · não restritiva
-              <select value={recommendedLine} onChange={(e) => setRecommendedLine(e.target.value)} className="mt-1 min-h-11 w-full rounded-xl border bg-stone-50 px-3 py-2 text-base sm:py-3 sm:text-sm">
-                <option value="">Sem indicação definida</option>
-                <option value="SUPERIOR">Superior</option>
-                <option value="GOURMET">Gourmet</option>
-                <option value="CLASSICOS">Clássicos</option>
-                <option value="EPICOS">Épicos</option>
-                <option value="RAROS">Raros</option>
-              </select>
-            </label>
+              <p className="mb-2 mt-0.5 font-normal text-stone-500">Escolha uma ou mais linhas. O lote já fica classificado nelas.</p>
+              <LotLinesPicker value={recommendedLines} onChange={setRecommendedLines} />
+            </div>
             <label className="col-span-2 text-xs font-semibold">
               Justificativa da indicação · opcional
               <textarea value={recommendedLineNotes} onChange={(e) => setRecommendedLineNotes(e.target.value)} className="mt-1 min-h-14 w-full rounded-xl border bg-stone-50 px-3 py-2 text-base sm:min-h-16 sm:py-3 sm:text-sm" placeholder="Ex.: perfil doce, chocolate e baixa acidez." />
@@ -400,6 +404,16 @@ function SampleDrawer({
               />
             </label>
           </div>
+          {divergence && (
+            <div role="alert" className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+              <p className="font-semibold">{divergence.message}</p>
+              <p className="mt-1 text-xs">
+                {divergence.canApprove
+                  ? "Clique em Salvar de novo para aprovar a divergência e liberar o lote. Fica registrado com seu nome."
+                  : "Peça para a diretoria abrir esta análise e salvar."}
+              </p>
+            </div>
+          )}
           {error && (
             <p className="mt-4 rounded-xl bg-red-50 p-3 text-sm text-red-700">
               {error}
