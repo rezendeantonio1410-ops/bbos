@@ -120,7 +120,11 @@ export function CentralLevels(props: {
         <Band color="#d9a91a" name="Tático" question="O que precisa da minha atenção?" when="esta semana">
           <div className={`grid gap-3 ${canSeeBi && groups ? "xl:grid-cols-[1.55fr_1fr]" : ""}`}>
             {canSeeBi && groups && <Commercial data={groups} />}
-            <ThisWeek week={props.week} />
+            <ThisWeek week={props.week} marketplace={(() => {
+              const toShip = (props.today?.feed ?? []).filter((f) => f.channel.toLowerCase().includes("mercado") && f.ship === "TO_SHIP").length;
+              const month = groups?.month.groups.find((g) => g.name === "Mercado Livre");
+              return toShip || month ? { toShip, orders: month?.orders ?? 0, amount: month?.revenue ?? 0 } : null;
+            })()} />
           </div>
         </Band>
       )}
@@ -481,7 +485,7 @@ function Commercial({ data }: { data: GroupsData }) {
   );
 }
 
-function ThisWeek({ week }: { week: Parameters<typeof CentralLevels>[0]["week"] }) {
+function ThisWeek({ week, marketplace }: { week: Parameters<typeof CentralLevels>[0]["week"]; marketplace?: { toShip: number; orders: number; amount: number } | null }) {
   const g = week.green.days;
   const items: Array<{ href: string; title: string; detail: string; pill: string; tone: "amb" | "ok" | "gray" | "red" }> = [
     {
@@ -492,6 +496,11 @@ function ThisWeek({ week }: { week: Parameters<typeof CentralLevels>[0]["week"] 
     { href: "/financeiro/receber", title: "A receber nos próximos 7 dias", detail: `${week.receive7.count} ${week.receive7.count === 1 ? "título" : "títulos"}`, pill: brl.format(week.receive7.amount), tone: "gray" },
     { href: "/financeiro/pagar", title: "A pagar nos próximos 14 dias", detail: `${week.pay14.count} ${week.pay14.count === 1 ? "conta" : "contas"}, com as despesas fixas`, pill: brl.format(week.pay14.amount), tone: week.pay14.amount > 0 ? "amb" : "ok" },
     { href: "/financeiro/receber", title: "Vencidos a receber", detail: week.overdue.count ? `${week.overdue.count} ${week.overdue.count === 1 ? "título" : "títulos"} em atraso` : "nenhum título em atraso", pill: week.overdue.count ? brl.format(week.overdue.amount) : "nada", tone: week.overdue.count ? "red" : "ok" },
+      ...(marketplace ? [{
+      href: "/vendas/marketplace", title: "Mercado Livre",
+      detail: `${marketplace.orders} ${marketplace.orders === 1 ? "pedido" : "pedidos"} no mês · ${brl.format(marketplace.amount)}`,
+      pill: marketplace.toShip ? `${marketplace.toShip} a despachar` : "em dia", tone: (marketplace.toShip ? "amb" : "ok") as "amb" | "ok",
+    }] : []),
   ];
   const TONE = { amb: "bg-amber-50 text-amber-800", ok: "bg-[#e5f2eb] text-[#1f6b4f]", gray: "bg-stone-100 text-stone-700", red: "bg-red-50 text-red-700" };
   return (

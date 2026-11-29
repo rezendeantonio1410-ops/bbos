@@ -94,7 +94,7 @@ export default function SalesOverviewPage() {
           </> : <p className="px-4 py-6 text-center text-[13px] text-stone-500">Nenhum pedido em aberto.</p>}
         </OverviewCard>
         <OverviewCard title="Maiores clientes" sub={`${group === "Todos" ? "todos os grupos" : short(group)} · ${monthName.split(" ")[0]}`} foot={{ label: "Abrir clientes", href: "/clientes" }}>
-          {customers.length ? <OverviewRows max={customers[0]!.revenue} rows={customers.slice(0, 8).map((c) => ({ key: c.id, label: c.name, value: brl.format(c.revenue), bar: c.revenue, count: c.orders, href: `/clientes?busca=${encodeURIComponent(c.name)}` }))} /> : <p className="px-4 py-6 text-center text-[13px] text-stone-500">{group === "Mercado Livre" ? "Pedidos do Mercado Livre não têm cadastro de cliente." : "Nenhum cliente neste grupo no mês."}</p>}
+          {customers.length ? <OverviewRows max={customers[0]!.revenue} rows={customers.slice(0, 8).map((c) => ({ key: c.id, label: c.name, value: brl.format(c.revenue), bar: c.revenue, count: c.orders, href: `/clientes/${encodeURIComponent(c.id)}` }))} /> : <p className="px-4 py-6 text-center text-[13px] text-stone-500">{group === "Mercado Livre" ? "Pedidos do Mercado Livre não têm cadastro de cliente." : "Nenhum cliente neste grupo no mês."}</p>}
         </OverviewCard>
         <OverviewCard title="Ticket médio" sub="por grupo · mês" kpi={brl.format(ticket)} note={<>geral<br />{data.month.orders} pedidos</>}>
           <OverviewRows max={Math.max(...groups.map((g) => (g.orders ? g.revenue / g.orders : 0)))} rows={groups.filter((g) => g.orders).map((g) => ({ key: g.name, label: short(g.name), value: brl.format(g.revenue / g.orders), bar: g.revenue / g.orders, onClick: () => setGroup(g.name) }))} />
