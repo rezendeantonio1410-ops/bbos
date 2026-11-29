@@ -692,6 +692,15 @@ function CommandCenter({
 /** The four quick actions in one "+ Novo" menu, top right (SAP / Dynamics). */
 function NewMenu() {
   const [open, setOpen] = React.useState(false);
+  const box = React.useRef<HTMLDivElement>(null);
+  React.useEffect(() => {
+    if (!open) return;
+    const outside = (event: PointerEvent) => { if (!box.current?.contains(event.target as Node)) setOpen(false); };
+    const esc = (event: KeyboardEvent) => { if (event.key === "Escape") setOpen(false); };
+    document.addEventListener("pointerdown", outside);
+    document.addEventListener("keydown", esc);
+    return () => { document.removeEventListener("pointerdown", outside); document.removeEventListener("keydown", esc); };
+  }, [open]);
   const items = [
     { href: "/pedidos?novo=1", label: "Novo pedido", icon: Plus },
     { href: "/clientes?novo=1", label: "Novo cliente", icon: UsersRound },
@@ -699,7 +708,7 @@ function NewMenu() {
     { href: "/recebimento", label: "Registrar recebimento", icon: Sprout },
   ];
   return (
-    <div className="relative shrink-0">
+    <div ref={box} className="relative shrink-0">
       <button
         type="button"
         aria-expanded={open}
@@ -709,7 +718,7 @@ function NewMenu() {
         <Plus size={16} /> Novo
       </button>
       {open && (
-        <div role="menu" className="absolute right-0 z-30 mt-2 w-56 overflow-hidden rounded-xl border border-[var(--bbos-border)] bg-white py-1 shadow-lg">
+        <div role="menu" className="absolute right-0 z-50 mt-2 w-56 text-stone-900 overflow-hidden rounded-xl border border-[var(--bbos-border)] bg-white py-1 shadow-lg">
           {items.map(({ href, label, icon: Icon }) => (
             <Link key={href} role="menuitem" href={href} onClick={() => setOpen(false)} className="flex min-h-11 items-center gap-2 px-3 text-sm hover:bg-[var(--bbos-surface-subtle)]">
               <Icon size={15} /> {label}
