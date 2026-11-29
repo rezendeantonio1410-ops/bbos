@@ -30,7 +30,7 @@ export const metadata: Metadata = {
     ],
     apple: [{ url: '/icons/bbos-apple-touch.png', sizes: '180x180', type: 'image/png' }],
   },
-  appleWebApp: { capable: true, statusBarStyle: 'black-translucent', title: 'BBOS' },
+  appleWebApp: { capable: true, statusBarStyle: 'default', title: 'BBOS' },
 };
 
 export const viewport: Viewport = {
