@@ -293,20 +293,44 @@ function Wizard({
                   l="Fazenda"
                   c={
                     <input
-                      readOnly
+                      readOnly={Boolean(purchase?.farmName)}
                       className={css}
                       value={d.farmName}
+                      placeholder="Nome da fazenda (opcional)"
+                      onChange={(e) => set("farmName", e.target.value)}
                     />
                   }
                 />
                 <F
                   l="Município / Estado / País"
                   c={
-                    <input
-                      className={css}
-                      value={`${d.municipality} / ${d.state} / ${d.country}`}
-                      readOnly
-                    />
+                    <div className="grid grid-cols-[1fr_72px_1fr] gap-2">
+                      <input
+                        readOnly={Boolean(purchase?.municipality)}
+                        className={css}
+                        value={d.municipality}
+                        placeholder="Cidade"
+                        aria-label="Município"
+                        onChange={(e) => set("municipality", e.target.value)}
+                      />
+                      <input
+                        readOnly={Boolean(purchase?.state)}
+                        className={css}
+                        value={d.state}
+                        placeholder="UF"
+                        maxLength={2}
+                        aria-label="Estado (UF)"
+                        onChange={(e) => set("state", e.target.value.toUpperCase())}
+                      />
+                      <input
+                        readOnly={Boolean(purchase?.country && purchase.country !== "Brasil")}
+                        className={css}
+                        value={d.country}
+                        placeholder="País"
+                        aria-label="País"
+                        onChange={(e) => set("country", e.target.value)}
+                      />
+                    </div>
                   }
                 />
               </>
