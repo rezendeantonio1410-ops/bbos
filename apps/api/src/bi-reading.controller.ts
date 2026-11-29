@@ -288,7 +288,7 @@ export class BiReadingController {
    */
   @Get("performance")
   @Header("Cache-Control", "private, no-store")
-  async performance(@Req() req: Request) {
+  async performance(@Req() req: Request, @Query("grupo") grupoParam?: string) {
     const { companyId } = await this.actor(req);
     const db = this.database;
     const now = new Date();
@@ -333,9 +333,12 @@ export class BiReadingController {
       ...orderRows.map((r) => ({ at: new Date(r.at), group: salesGroup({ partnerB2B: r.partner, webStore: r.web, segment: r.segment }) as string, kg: r.kg, revenue: r.revenue })),
       ...inboxRows.map((r) => ({ at: new Date(r.at), group: "Mercado Livre", kg: titleKg(r.title, r.quantity), revenue: r.first ? r.gross : 0 })),
     ];
+    const groupNames = [...new Set(sales.map((x) => x.group))].sort();
+    const grupo = grupoParam && groupNames.includes(grupoParam) ? grupoParam : null;
+    const scoped = grupo ? sales.filter((x) => x.group === grupo) : sales;
     const byGroup = (from: Date, to: Date): GroupSales[] => {
       const map = new Map<string, GroupSales>();
-      for (const s of sales) {
+      for (const s of scoped) {
         if (s.at < from || s.at >= to) continue;
         const g = map.get(s.group) ?? { group: s.group, kg: 0, revenue: 0 };
         g.kg += s.kg; g.revenue += s.revenue;
@@ -343,10 +346,11 @@ export class BiReadingController {
       }
       return [...map.values()];
     };
-    const monthSales = sales.filter((s) => s.at >= monthStart);
+    const monthSales = scoped.filter((s) => s.at >= monthStart);
     const monthRevenue = monthSales.reduce((t, s) => t + s.revenue, 0);
     const monthKg = monthSales.reduce((t, s) => t + s.kg, 0);
-    const goal = goalRows[0] ?? { salesTarget: null, volumeTargetKg: null };
+    // A meta é da empresa toda; com um grupo escolhido, não há meta para comparar.
+    const goal = grupo ? { salesTarget: null, volumeTargetKg: null } : goalRows[0] ?? { salesTarget: null, volumeTargetKg: null };
     const cur = reading.current;
     const prev = reading.previous;
     const bridge = priceVolumeMix(byGroup(d60, d30), byGroup(d30, new Date(now.getTime() + DAY)));
@@ -359,9 +363,11 @@ export class BiReadingController {
     return {
       generatedAt: now.toISOString(),
       window: { days: 30, from: d30.toISOString(), previousFrom: d60.toISOString() },
+      filter: { group: grupo, groups: groupNames },
       bridge,
       unit,
-      bottleneck,
+      bottleneck: grupo ? null : bottleneck,
+      actions: (reading.actions as Array<{ key: string; title: string; why: string; how: string; who: string; when: string; impact: number | null; impactLabel: string; link: string; status: string }>).slice(0, 6),
       month: { key: month, dayOfMonth, daysInMonth },
       plan: {
         revenue: planActualForecast(monthRevenue, goal.salesTarget, dayOfMonth, daysInMonth),

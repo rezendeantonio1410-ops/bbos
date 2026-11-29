@@ -17,6 +17,8 @@ type Performance = {
   month: { key: string; dayOfMonth: number; daysInMonth: number };
   unit: { kg: number; pricePerKg: number; materialPerKg: number; otherPerKg: number; marginPerKg: number; greenCostPerKg: number; lossPercent: number; profit: number };
   bottleneck: { key: string; title: string; impact: number; text: string; action: string; href: string } | null;
+  filter: { group: string | null; groups: string[] };
+  actions: Array<{ key: string; title: string; why: string; how: string; who: string; when: string; impact: number | null; impactLabel: string; link: string; status: string }>;
   bridge: { start: number; end: number; volume: number; mix: number; price: number; other: number; kgBefore: number; kgNow: number; priceBefore: number; priceNow: number; groups: BridgeGroup[] };
   plan: {
     revenue: Plan; volumeKg: Plan;
@@ -36,11 +38,13 @@ const signed = (n: number) => `${n >= 0 ? "+" : "−"}${brlK(Math.abs(n))}`;
 export function BiPerformance() {
   const [data, setData] = React.useState<Performance | null>(null);
   const [error, setError] = React.useState("");
+  const [group, setGroup] = React.useState<string | null>(null);
   React.useEffect(() => {
-    void fetch(`${getApiBaseUrl()}/bi/performance`, { credentials: "include", cache: "no-store" })
+    const q = group ? `?grupo=${encodeURIComponent(group)}` : "";
+    void fetch(`${getApiBaseUrl()}/bi/performance${q}`, { credentials: "include", cache: "no-store" })
       .then(async (r) => { if (!r.ok) throw new Error(); setData((await r.json()) as Performance); })
       .catch(() => setError("Não foi possível carregar a performance agora."));
-  }, []);
+  }, [group]);
   if (error) return <p role="alert" className="mt-5 rounded-xl bg-red-50 p-4 text-sm text-red-700">{error}</p>;
   if (!data) return <p className="mt-6 flex items-center gap-2 text-sm text-stone-500"><RefreshCw size={15} className="animate-spin" /> Calculando a performance…</p>;
 
@@ -59,9 +63,16 @@ export function BiPerformance() {
 
   return (
     <section className="mt-5 space-y-3">
+      <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filtrar por grupo">
+        <span className="text-[12px] font-bold text-stone-500">Ver:</span>
+        {[null, ...data.filter.groups].map((g) => (
+          <button key={g ?? "todos"} type="button" aria-pressed={group === g} onClick={() => setGroup(g)} className={`rounded-full border px-3 py-1.5 text-[12.5px] font-bold ${group === g ? "border-stone-900 bg-stone-900 text-white" : "border-stone-200 bg-white text-stone-600 hover:border-stone-300"}`}>{g ?? "Todos os grupos"}</button>
+        ))}
+        {group && <span className="text-[12px] text-stone-500">Ponte, faturamento e volume só de <b>{group}</b>. Margem, perda e café verde são da empresa toda.</span>}
+      </div>
       <div className="grid gap-3 xl:grid-cols-[1.3fr_1fr]">
       <div className="rounded-2xl border border-stone-200 bg-white p-5">
-        <p className="text-[11.5px] font-extrabold uppercase tracking-[.08em] text-stone-500">Últimos {data.window.days} dias em uma frase</p>
+        <div className="flex items-start justify-between gap-2"><p className="text-[11.5px] font-extrabold uppercase tracking-[.08em] text-stone-500">Últimos {data.window.days} dias em uma frase</p><Why q={`Por que a receita${group ? ` de ${group}` : ""} mudou nos últimos 30 dias? Explique volume, mix e preço por kg e o que fazer.`} /></div>
         <h2 className="mt-1.5 text-[21px] font-bold leading-snug tracking-tight">
           {growth && growth >= 1.1 ? `Vendemos ${growth.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}× mais café que nos 30 dias anteriores` : growth && growth < 0.9 ? `Vendemos ${Math.round((1 - growth) * 100)}% menos café que nos 30 dias anteriores` : "O volume ficou parecido com os 30 dias anteriores"}
           {priceChange !== null && Math.abs(priceChange) >= 3 ? `, e cada kg saiu ${Math.abs(priceChange)}% ${priceChange < 0 ? "mais barato" : "mais caro"}.` : "."}
@@ -77,7 +88,7 @@ export function BiPerformance() {
           <p className="text-[11.5px] font-extrabold uppercase tracking-[.08em] text-stone-500">Gargalo do mês · o que mais limita o lucro</p>
           <p className="mt-1 text-[21px] font-bold">{data.bottleneck.title}</p>
           <p className="mt-1 text-[14px] text-stone-600">{data.bottleneck.text}</p>
-          <Link href={data.bottleneck.href} className="mt-3 inline-flex min-h-10 items-center rounded-xl bg-stone-900 px-4 text-[13px] font-bold text-white">{data.bottleneck.action}</Link>
+          <div className="mt-3 flex flex-wrap gap-2"><Link href={data.bottleneck.href} className="inline-flex min-h-10 items-center rounded-xl bg-stone-900 px-4 text-[13px] font-bold text-white">{data.bottleneck.action}</Link><Why q={`O gargalo do mês é "${data.bottleneck.title}". Por quê, quanto custa e qual o plano para resolver esta semana?`} /></div>
         </div>
       ) : (
         <div className="rounded-2xl border border-l-[5px] border-stone-200 border-l-[#1f6b4f] bg-white p-5">
@@ -109,19 +120,19 @@ export function BiPerformance() {
 
       <div className="grid gap-3 xl:grid-cols-[1.4fr_1fr]">
         <div className="rounded-2xl border border-stone-200 bg-white p-5">
-          <h3 className="text-[17px] font-bold">Ponte do resultado · receita</h3>
+          <div className="flex items-start justify-between gap-2"><h3 className="text-[17px] font-bold">Ponte do resultado · receita</h3><Why q={`Explique a ponte da receita${group ? ` de ${group}` : ""}: quanto veio de volume, de mix de clientes e de preço por kg, e quais clientes puxaram cada efeito.`} /></div>
           <p className="text-[12.5px] text-stone-500">Últimos 30 dias contra os 30 anteriores, com Mercado Livre. Cada degrau é quanto aquele fator somou ou tirou. Passe o mouse.</p>
           <Waterfall start={bridge.start} end={bridge.end} steps={steps} target={plan.revenue.target} />
         </div>
         <div className="rounded-2xl border border-stone-200 bg-white p-5">
           <h3 className="text-[17px] font-bold">De onde veio · por grupo</h3>
-          <p className="text-[12.5px] text-stone-500">Kg e preço por kg de cada grupo. Mix + preço = quanto o grupo mexeu na receita além do volume.</p>
+          <p className="text-[12.5px] text-stone-500">Kg e preço por kg de cada grupo. Clique num grupo para ver a página só dele.</p>
           <table className="mt-3 w-full text-[13px]">
             <thead><tr className="text-left text-[11px] uppercase tracking-wider text-stone-500"><th className="pb-2">Grupo</th><th className="pb-2 text-right">Kg</th><th className="pb-2 text-right">R$/kg</th><th className="pb-2 text-right">Efeito</th></tr></thead>
             <tbody>
               {bridge.groups.map((g) => (
-                <tr key={g.group} className="border-t border-stone-100">
-                  <td className="py-2 pr-2 font-semibold">{g.group}</td>
+                <tr key={g.group} onClick={() => setGroup(group === g.group ? null : g.group)} className={`cursor-pointer border-t border-stone-100 hover:bg-stone-50 ${group === g.group ? "bg-[#eef4f1]" : ""}`} title="Clique para ver a página só deste grupo">
+                  <td className="py-2 pr-2 font-semibold text-[#1f6b4f] underline decoration-dotted underline-offset-2">{g.group}</td>
                   <td className="py-2 text-right tabular-nums text-stone-600">{Math.round(g.kgBefore)} → <b className="text-stone-900">{Math.round(g.kgNow)}</b></td>
                   <td className="py-2 text-right tabular-nums text-stone-600">{g.priceBefore === null ? "novo" : g.priceBefore.toLocaleString("pt-BR", { maximumFractionDigits: 1 })} → <b className="text-stone-900">{g.priceNow === null ? "—" : g.priceNow.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}</b></td>
                   <td className={`py-2 text-right font-bold tabular-nums ${g.mix + g.price >= 0 ? "text-[#1f6b4f]" : "text-red-700"}`}>{signed(g.mix + g.price)}</td>
@@ -135,6 +146,7 @@ export function BiPerformance() {
 
       <UnitStrip unit={data.unit} gapKg={plan.revenue.gap && data.unit.pricePerKg ? plan.revenue.gap / data.unit.pricePerKg : null} />
       <Simulator unit={data.unit} target={plan.revenue.target} />
+      <Actions actions={data.actions} />
     </section>
   );
 }
@@ -147,7 +159,7 @@ function Bullet({ title, value, sub, fill, today, forecast, left, chip, href, to
   const CHIP = { ok: "bg-[#e5f2eb] text-[#1f6b4f]", am: "bg-amber-50 text-amber-800", rd: "bg-red-50 text-red-700" };
   return (
     <Link href={href} className="block rounded-2xl border border-stone-200 bg-white p-4 transition hover:border-stone-300 hover:shadow-sm">
-      <p className="text-[11px] font-extrabold uppercase tracking-[.08em] text-stone-500">{title}</p>
+      <div className="flex items-start justify-between gap-1"><p className="text-[11px] font-extrabold uppercase tracking-[.08em] text-stone-500">{title}</p><Why small q={`${title}: está em ${value} (${sub}). Por quê, e o que fazer para melhorar?`} /></div>
       <p className="mt-1 text-[24px] font-extrabold tracking-tight">{value}</p>
       <p className="text-[12px] text-stone-500">{sub}</p>
       <div className="relative mb-1.5 mt-3 h-3 rounded-md bg-stone-100">
@@ -263,9 +275,44 @@ function Simulator({ unit, target }: { unit: Performance["unit"]; target: number
         <div className="grid content-start gap-3">
           <div className="rounded-2xl bg-stone-50 p-4"><p className="text-[11px] font-extrabold uppercase tracking-[.08em] text-stone-500">Lucro bruto · 30 dias</p><p className="text-[30px] font-extrabold tracking-tight">{brl(profit)}</p><p className={`text-[13px] font-bold ${d >= 0 ? "text-[#1f6b4f]" : "text-red-700"}`}>{Math.abs(d) < 1 ? "igual ao real" : `${d > 0 ? "▲ +" : "▼ −"}${brl(Math.abs(d)).slice(3)} vs real`}</p></div>
           <div className="rounded-2xl bg-stone-50 p-4"><p className="text-[11px] font-extrabold uppercase tracking-[.08em] text-stone-500">Margem</p><p className="text-[30px] font-extrabold tracking-tight">{Math.round(margin)}%</p><p className={`text-[13px] font-bold ${dm >= 0 ? "text-[#1f6b4f]" : "text-red-700"}`}>{Math.abs(dm) < 0.05 ? "igual ao real" : `${dm > 0 ? "▲ +" : "▼ "}${fmt(dm, 1)} pts`}</p></div>
-          <p className="text-[12.5px] text-stone-600">Receita simulada {brl(revenue)}{target ? (revenue >= target ? " · passa da meta do mês." : ` · ${brl(target - revenue)} abaixo da meta do mês.`) : "."}</p>
+          <p className="text-[12.5px] text-stone-600">Receita de 30 dias simulada: {brl(revenue)}{target ? (revenue >= target ? " · acima da meta mensal." : ` · ${brl(target - revenue)} abaixo da meta mensal.`) : "."}</p>
         </div>
       </div>
+    </div>
+  );
+}
+
+/** "Por que isso?" (Power BI): abre a BISU já com a pergunta sobre o número. */
+function Why({ q, small }: { q: string; small?: boolean }) {
+  return (
+    <button type="button" onClick={(e) => { e.preventDefault(); e.stopPropagation(); window.dispatchEvent(new CustomEvent("bisu:ask", { detail: q })); }}
+      className={`shrink-0 rounded-full border border-stone-200 bg-white font-bold text-[#1f6b4f] hover:bg-[#eef4f1] ${small ? "px-2 py-0.5 text-[11px]" : "px-3 py-1 text-[12px]"}`} title="Perguntar à BISU">
+      {small ? "Por quê?" : "Por que isso?"}
+    </button>
+  );
+}
+
+/** Alertas com dono (Oracle): o que fazer, quem faz, quando e quanto vale, em ordem de impacto. */
+function Actions({ actions }: { actions: Performance["actions"] }) {
+  if (!actions.length) return null;
+  return (
+    <div className="rounded-2xl border border-stone-200 bg-white p-5">
+      <div className="flex flex-wrap items-baseline justify-between gap-2"><h3 className="text-[17px] font-bold">Alertas com dono · o que fazer para chegar ao máximo</h3><span className="text-[11px] font-extrabold uppercase tracking-[.08em] text-stone-500">em ordem de impacto</span></div>
+      <ul className="mt-2">
+        {actions.map((a) => (
+          <li key={a.key} className="grid grid-cols-[6px_1fr] gap-3 border-t border-stone-100 py-3 first:border-t-0 sm:grid-cols-[6px_1fr_auto] sm:items-center">
+            <i className="self-stretch rounded" style={{ background: a.status === "DONE" ? "#1f6b4f" : (a.impact ?? 0) >= 3000 ? "#b42318" : "#b7791f" }} />
+            <div>
+              <p className="font-bold">{a.title}{a.status === "DONE" && <span className="ml-2 rounded-full bg-[#e5f2eb] px-2 py-0.5 text-[11px] font-bold text-[#1f6b4f]">feito</span>}</p>
+              <p className="text-[12.5px] text-stone-500">{a.why} · <b className="text-stone-700">Dono: {a.who}</b> · {a.when} · {a.impactLabel}</p>
+            </div>
+            <div className="col-start-2 flex flex-wrap gap-2 sm:col-start-3">
+              <Link href={a.link} className="inline-flex min-h-9 items-center rounded-lg bg-stone-900 px-3 text-[12.5px] font-bold text-white">{a.how.length > 34 ? "Abrir" : a.how.replace(/\.$/, "")}</Link>
+              <Why small q={`Sobre a ação "${a.title}": por que ela importa agora, quanto vale e como fazer passo a passo?`} />
+            </div>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }

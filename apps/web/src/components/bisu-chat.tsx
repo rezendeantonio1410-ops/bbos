@@ -80,6 +80,19 @@ export function BisuFloating({ chatUrl, prompts, subtitle, greeting, screen }: {
       setSending(false);
     }
   };
+  // "Por que isso?" de qualquer tela: abre a BISU e já faz a pergunta.
+  const askRef = React.useRef(ask);
+  askRef.current = ask;
+  React.useEffect(() => {
+    const onAsk = (e: Event) => {
+      const q = String((e as CustomEvent<string>).detail ?? "").trim();
+      if (!q) return;
+      setOpen(true);
+      void askRef.current(q);
+    };
+    window.addEventListener("bisu:ask", onAsk);
+    return () => window.removeEventListener("bisu:ask", onAsk);
+  }, []);
 
   return (
     <>
