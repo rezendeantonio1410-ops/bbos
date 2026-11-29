@@ -254,6 +254,7 @@ const HANDLER_ROLE_POLICY: Readonly<
   },
   FieldController: {
     report: LEADERSHIP,
+    discardDay: LEADERSHIP,
   },
   SellerPortfolioController: {
     portfolio: ["ADMIN", "EXECUTIVE", "SALES"],
