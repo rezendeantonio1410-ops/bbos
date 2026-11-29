@@ -326,18 +326,21 @@ export class ProductsRepository implements OnModuleDestroy {
     const commercialKind = input.commercialKind ?? current.commercialKind;
     if (!["STANDARD", "WHITE_LABEL"].includes(commercialKind))
       throw new Error("Tipo comercial do produto inválido.");
+    // White Label sempre tem café-base. Produto próprio pode ter um quando é
+    // só outra apresentação (moagem, pacote) do mesmo café a granel, como na
+    // linha Superior; `null` desfaz o vínculo e `undefined` mantém o atual.
     const baseCoffeeProductId =
-      commercialKind === "WHITE_LABEL"
-        ? (input.baseCoffeeProductId ?? current.baseCoffeeProductId)
-        : null;
-    if (commercialKind === "WHITE_LABEL") {
-      if (!baseCoffeeProductId)
-        throw new Error(
-          "Selecione o café-base em que este White Label se enquadra.",
-        );
+      input.baseCoffeeProductId === undefined
+        ? current.baseCoffeeProductId
+        : input.baseCoffeeProductId;
+    if (commercialKind === "WHITE_LABEL" && !baseCoffeeProductId)
+      throw new Error(
+        "Selecione o café-base em que este White Label se enquadra.",
+      );
+    if (baseCoffeeProductId) {
       if (baseCoffeeProductId === current.id)
         throw new Error(
-          "O White Label não pode usar a si mesmo como café-base.",
+          "O produto não pode usar a si mesmo como café-base.",
         );
       const baseCoffeeProduct = await this.database.product.findFirst({
         where: {
@@ -346,11 +349,12 @@ export class ProductsRepository implements OnModuleDestroy {
           commercialKind: "STANDARD",
           productLineId: current.productLineId,
           productLine: { companyId },
+          baseCoffeeProductId: null,
         },
       });
       if (!baseCoffeeProduct)
         throw new Error(
-          "O café-base do White Label deve estar ativo e pertencer à mesma linha.",
+          "O café-base deve estar ativo, ser um café próprio da mesma linha e não depender de outro café.",
         );
     }
     const data: Prisma.ProductUncheckedUpdateInput = {

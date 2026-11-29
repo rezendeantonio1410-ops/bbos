@@ -79,8 +79,11 @@ const isProductionProfile = (item: CatalogProduct) => {
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .toLocaleLowerCase("pt-BR");
+  // Só o café que vai a granel para o estoque: pacotes ligados a um café-base
+  // (marca branca ou outra moagem/tamanho do mesmo café) saem dele na venda.
   return (
     item.active &&
+    !item.baseCoffeeProductId &&
     (ROASTED_PRODUCT_LINES as readonly ProductLine[]).includes(item.line) &&
     !normalizedName.includes("white label") &&
     !normalizedName.includes("private label") &&
@@ -633,30 +636,42 @@ function NewOrderWizard({
                   ))}
                 </select>
               </label>
+              {productsForLine.length === 1 ? (
+                <div className="text-xs font-semibold">
+                  Café
+                  <p className={`${field} flex items-center bg-stone-50 font-bold`}>
+                    {productsForLine[0]!.name}
+                  </p>
+                  <span className="mt-1 block font-normal text-stone-500">
+                    Único café da linha · vai a granel para o estoque
+                  </span>
+                </div>
+              ) : (
               <label className="text-xs font-semibold">
-                Café / Perfil
-                <select
-                  value={catalogProduct?.id ?? ""}
-                  onChange={(event) => {
-                    const next = productsForLine.find(
-                      (item) => item.id === event.target.value,
-                    );
-                    setProductId(event.target.value);
-                    if (!next) setError("Selecione um perfil válido.");
-                  }}
-                  className={field}
-                  disabled={!productsForLine.length}
-                >
-                  {!productsForLine.length && (
-                    <option value="">Nenhum produto cadastrado</option>
-                  )}
-                  {productsForLine.map((item) => (
-                    <option key={item.id} value={item.id}>
-                      {item.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
+                  Café / Perfil
+                  <select
+                    value={catalogProduct?.id ?? ""}
+                    onChange={(event) => {
+                      const next = productsForLine.find(
+                        (item) => item.id === event.target.value,
+                      );
+                      setProductId(event.target.value);
+                      if (!next) setError("Selecione um perfil válido.");
+                    }}
+                    className={field}
+                    disabled={!productsForLine.length}
+                  >
+                    {!productsForLine.length && (
+                      <option value="">Nenhum produto cadastrado</option>
+                    )}
+                    {productsForLine.map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {item.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
               {selectedVariant && (
                 <div className="sm:col-span-2 rounded-xl bg-forest-50 px-4 py-3 text-xs text-forest-800">
                   <strong>
