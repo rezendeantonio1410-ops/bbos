@@ -79,7 +79,7 @@ export default function SalesOverviewPage() {
             </select>
           </label>
           {group !== "Todos" && <button type="button" onClick={() => setGroup("Todos")} className="rounded-lg px-2 py-1.5 text-[13px] font-bold text-stone-500">limpar filtro</button>}
-          <Link href="/vendas/online" className="mb-0.5 rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-[13px] font-bold text-[#1f6b4f] hover:bg-stone-50">Vendas online · Mercado Livre e loja →</Link>
+          <Link href="/vendas/online" className="mb-0.5 rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-[13px] font-bold text-[#1f6b4f] hover:bg-stone-50">Todos os canais · Mercado Livre, loja, equipe →</Link>
       </OverviewHeader>
 
       <OverviewGrid>

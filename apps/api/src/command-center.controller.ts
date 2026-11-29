@@ -4,7 +4,7 @@ import type { Request } from "express";
 import { AuthService } from "./auth.service";
 import { NOT_INTERNAL } from "./bi-data";
 import { SALES_GROUPS, dailySalesGroups, groupSales, monthlySalesGroups, salesGroup } from "./sales-group";
-import { dailySeries, roastedCostPerKg, shipQueue, shortItem, weightedLoss } from "./performance-overview";
+import { channelPanel, dailySeries, orderChannel, roastedCostPerKg, shipQueue, shortItem, weightedLoss } from "./performance-overview";
 import {
   itemLabel,
   marketplaceOrderList,
@@ -609,6 +609,41 @@ export class CommandCenterController {
            FROM "SalesOrderItem" i JOIN "SalesOrder" o ON o.id=i."salesOrderId"
           WHERE o."companyId"=$1 AND o."orderNumber" LIKE 'WEB-%' AND o.status::text<>'CANCELLED' AND o."orderedAt">=$2 GROUP BY 1`, c, since).catch(() => []),
     ]);
+    // Todas as vendas por canal: mês até hoje contra o mesmo período do mês anterior.
+    const prevStart = new Date(Date.UTC(local.getUTCFullYear(), local.getUTCMonth() - 1, 1, 3, 0, 0));
+    const prevKey = prevStart.toISOString().slice(0, 7);
+    const prevDays = new Date(Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), 0)).getUTCDate();
+    const prevUntil = `${prevKey}-${String(Math.min(local.getUTCDate(), prevDays)).padStart(2, "0")}`;
+    const panelFrom = new Date(Math.min(prevStart.getTime(), since.getTime()));
+    const [orderSales, inboxSales, contracts, integrations] = await Promise.all([
+      this.database.$queryRawUnsafe<Array<{ day: string; amount: number; platform: string | null; web: boolean; partner: boolean; seller: string | null }>>(
+        `SELECT ${day('o."orderedAt"')} AS day,o."totalAmount"::float AS amount,ch."platformCode"::text AS platform,
+                (COALESCE(o."orderNumber",'') LIKE 'WEB-%') AS web,
+                (EXISTS (SELECT 1 FROM "StorefrontPartnerCustomer" l JOIN "User" pu ON pu."storefrontPartnerId"=l."partnerId"
+                          WHERE l."customerId"=o."customerId" AND pu.role::text='PARTNER')
+                 OR EXISTS (SELECT 1 FROM "User" pu WHERE pu."storefrontPartnerId"=o."createdByStorefrontPartnerId" AND pu.role::text='PARTNER')) AS partner,
+                (SELECT su.name FROM "StorefrontPartnerCustomer" sl JOIN "User" su ON su."storefrontPartnerId"=sl."partnerId"
+                  WHERE sl."customerId"=o."customerId" AND su.role::text='SALES' ORDER BY su.name LIMIT 1) AS seller
+           FROM "SalesOrder" o JOIN "Customer" c ON c.id=o."customerId" LEFT JOIN "SalesChannel" ch ON ch.id=o."salesChannelId"
+          WHERE o."companyId"=$1 AND o."orderType"='COMMERCIAL' AND o.status::text<>'CANCELLED' AND o."orderedAt">=$2 AND ${NOT_INTERNAL}`, c, panelFrom).catch(() => []),
+      this.database.$queryRawUnsafe<Array<{ day: string; amount: number; provider: string }>>(
+        `SELECT ${day('COALESCE(moi."orderedAt",moi."firstSeenAt")')} AS day,COALESCE(moi."grossAmount",0)::float AS amount,moi.provider::text AS provider
+           FROM "MarketplaceOrderInbox" moi
+          WHERE moi."companyId"=$1 AND moi."salesOrderId" IS NULL AND COALESCE(moi."orderedAt",moi."firstSeenAt")>=$2
+            AND LOWER(COALESCE(moi."externalStatus",'')) NOT IN ('cancelled','canceled','cancelado')`, c, panelFrom).catch(() => []),
+      this.database.$queryRawUnsafe<Array<{ id: string; code: string | null; product: string | null; status: string; quantityKg: number; unitPrice: number; priceUnit: string; currency: string | null; buyer: string | null; createdAt: string }>>(
+        `SELECT ec.id,ec.code,ec.product,ec.status::text AS status,ec."quantityKg"::float AS "quantityKg",ec."unitPrice"::float AS "unitPrice",ec."priceUnit"::text AS "priceUnit",
+                ec.currency::text AS currency,b.name AS buyer,to_char(ec."createdAt",'YYYY-MM-DD') AS "createdAt"
+           FROM "ExportContract" ec LEFT JOIN "ExportBuyer" b ON b.id=ec."buyerId"
+          WHERE ec."companyId"=$1 AND ec.status::text<>'CANCELLED' ORDER BY ec."createdAt" DESC LIMIT 20`, c).catch(() => []),
+      this.database.$queryRawUnsafe<Array<{ provider: string; status: string }>>(
+        `SELECT provider::text AS provider,status::text AS status FROM "ExternalIntegration" WHERE "companyId"=$1`, c).catch(() => []),
+    ]);
+    const panel = channelPanel([
+      ...orderSales.map((o) => ({ channel: orderChannel(o), day: o.day, amount: o.amount, seller: o.seller })),
+      ...inboxSales.map((o) => ({ channel: (o.provider === "AMAZON" ? "amazon" : "mercadoLivre") as "amazon" | "mercadoLivre", day: o.day, amount: o.amount, seller: null })),
+    ], { today, monthKey, prevKey, prevUntil });
+    const connected = (provider: string) => integrations.some((i) => i.provider === provider && i.status === "CONNECTED");
     const cancelled = (s: string | null) => ["cancelled", "canceled", "cancelado"].includes(String(s ?? "").toLowerCase());
     const mlOk = ml.filter((o) => !cancelled(o.status));
     const webOk = web.filter((o) => o.status !== "CANCELLED" && o.day >= from);
@@ -636,6 +671,8 @@ export class CommandCenterController {
       },
       cities: [...[...mlOk, ...webOk].reduce((m, o) => (o.city ? m.set(o.city, (m.get(o.city) ?? 0) + 1) : m), new Map<string, number>())].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([city, orders]) => ({ city, orders })),
       products: [...units].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([name, u]) => ({ name, units: u })),
+      panel: { ...panel, connected: { mercadoLivre: connected("MERCADO_LIVRE"), amazon: connected("AMAZON") } },
+      exports: contracts,
       queue: shipQueue(
         ml.map((o) => ({ id: o.id, number: o.number, at: new Date(o.at).toISOString(), tags: o.tags, status: o.status, ...firstItem(o.items), gross: o.gross, city: o.city })),
         web.map((o) => ({ id: o.id, number: o.number, at: new Date(o.at).toISOString(), status: o.status, item: o.item, amount: o.amount, city: o.city })),

@@ -73,12 +73,12 @@ export function OverviewRows({ rows, max }: { rows: Array<{ key: string; label: 
  * valor da barra; `trend` desenha a reta de tendência; `onSelect` torna a
  * barra clicável (leva ao detalhe daquele período).
  */
-export function MiniBars({ values, labels, highlight, goal, fmt, titles, trend, onSelect }: {
+export function MiniBars({ values, labels, highlight, goal, fmt, titles, trend, onSelect, wide }: {
   values: number[]; labels: string[]; highlight: number; goal?: number | null;
-  fmt?: (v: number) => string; titles?: string[]; trend?: boolean; onSelect?: (i: number) => void;
+  fmt?: (v: number) => string; titles?: string[]; trend?: boolean; onSelect?: (i: number) => void; wide?: boolean;
 }) {
   const [hover, setHover] = React.useState<number | null>(null);
-  const W = 260, H = 112, max = Math.max(...values, goal ?? 0, 1) * 1.15, bw = W / Math.max(1, values.length);
+  const W = wide ? 640 : 260, H = wide ? 150 : 112, max = Math.max(...values, goal ?? 0, 1) * 1.15, bw = W / Math.max(1, values.length);
   const y = (v: number) => H - 16 - (v / max) * (H - 30);
   const show = (v: number) => (fmt ? fmt(v) : v >= 1000 ? `${(v / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 1 })}k` : String(Math.round(v)));
   const n = values.length, xm = (n - 1) / 2, ym = values.reduce((a, v) => a + v, 0) / Math.max(1, n);

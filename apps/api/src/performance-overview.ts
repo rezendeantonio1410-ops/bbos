@@ -70,3 +70,54 @@ export function dailySeries<T extends { day: string }>(rows: T[], from: string, 
   }
   return out;
 }
+
+export type ChannelKey = "mercadoLivre" | "amazon" | "loja" | "equipe" | "signa";
+export const CHANNELS: Array<{ key: ChannelKey; label: string }> = [
+  { key: "mercadoLivre", label: "Mercado Livre" },
+  { key: "amazon", label: "Amazon" },
+  { key: "loja", label: "Loja Bispo (site)" },
+  { key: "equipe", label: "Equipe de vendas" },
+  { key: "signa", label: "Signa (parceira B2B)" },
+];
+
+/** Canal de um pedido do BBOS: marketplace pela plataforma, loja pelo WEB-, Signa pelo parceiro; o resto é equipe. */
+export function orderChannel(o: { platform: string | null; web: boolean; partner: boolean }): ChannelKey {
+  if (o.platform === "MERCADO_LIVRE") return "mercadoLivre";
+  if (o.platform === "AMAZON") return "amazon";
+  if (o.web) return "loja";
+  if (o.partner) return "signa";
+  return "equipe";
+}
+
+type Sale = { channel: ChannelKey; day: string; amount: number; seller: string | null };
+
+/**
+ * Painel de vendas por canal: total e cada canal com mês até hoje, mesmo
+ * período do mês anterior, 14 dias e (equipe) vendas por vendedor.
+ */
+export function channelPanel(sales: Sale[], o: { today: string; monthKey: string; prevKey: string; prevUntil: string }) {
+  const from14 = new Date(Date.parse(`${o.today}T12:00:00Z`) - 13 * 86_400_000).toISOString().slice(0, 10);
+  const r2 = (n: number) => Math.round(n * 100) / 100;
+  const sum = (list: Sale[]) => {
+    const month = list.filter((s) => s.day.startsWith(o.monthKey) && s.day <= o.today);
+    const prev = list.filter((s) => s.day.startsWith(o.prevKey) && s.day <= o.prevUntil);
+    return {
+      gross: r2(month.reduce((t, s) => t + s.amount, 0)), orders: month.length,
+      previousGross: r2(prev.reduce((t, s) => t + s.amount, 0)), previousOrders: prev.length,
+      days: dailySeries(list.filter((s) => s.day >= from14), from14, o.today, (s) => s.amount),
+    };
+  };
+  const channels = CHANNELS.map((c) => {
+    const list = sales.filter((s) => s.channel === c.key);
+    const base = { key: c.key, label: c.label, ...sum(list) };
+    if (c.key !== "equipe") return base;
+    const month = list.filter((s) => s.day.startsWith(o.monthKey) && s.day <= o.today);
+    const sellers = [...month.reduce((m, s) => {
+      const k = s.seller ?? "Direto (diretoria)";
+      const cur = m.get(k) ?? { gross: 0, orders: 0 };
+      return m.set(k, { gross: cur.gross + s.amount, orders: cur.orders + 1 });
+    }, new Map<string, { gross: number; orders: number }>())].map(([name, v]) => ({ name, gross: r2(v.gross), orders: v.orders })).sort((a, b) => b.gross - a.gross);
+    return { ...base, sellers };
+  });
+  return { total: sum(sales), channels };
+}
