@@ -34,3 +34,11 @@ UPDATE "Product" p
   FROM "ProductLine" s
  WHERE p."productLineId" = s.id AND s.code = 'SUPERIOR'::"ProductLineCode"
    AND p.code = 'ESPRESSO_01_KG' AND p.name <> 'Espresso Superior 01 kg';
+
+-- O café de 1 kg da Superior (código TRADICIONAL_DUAL_1_KG) passa a se chamar
+-- "Tradicional 1 kg em Grãos". Código, SKU, preço e histórico não mudam.
+UPDATE "Product" p
+   SET name = 'Tradicional 1 kg em Grãos', "updatedAt" = now()
+  FROM "ProductLine" s
+ WHERE p."productLineId" = s.id AND s.code = 'SUPERIOR'::"ProductLineCode"
+   AND p.code = 'TRADICIONAL_DUAL_1_KG' AND p.name <> 'Tradicional 1 kg em Grãos';
