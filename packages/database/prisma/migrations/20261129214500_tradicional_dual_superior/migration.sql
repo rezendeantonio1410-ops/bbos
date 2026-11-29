@@ -16,7 +16,7 @@ UPDATE "Product" p
  WHERE p."productLineId" = g.id
    AND g.code = 'GOURMET'::"ProductLineCode"
    AND s."companyId" = g."companyId" AND s.code = 'SUPERIOR'::"ProductLineCode"
-   AND p.code IN ('TRADICIONAL_DUAL_1_KG', 'ESPRESSO_01_KG')
+   AND p.code IN ('TRADICIONAL_DUAL_1_KG', 'ESPRESSO_01_KG', 'CAFE_ESPRESSO_INTENSO_500_GRAMS')
    AND NOT EXISTS (SELECT 1 FROM "Product" d WHERE d."productLineId" = s.id AND (d.code = p.code OR d.slug = p.slug));
 
 -- O café de 1 kg da Gourmet (código ESPRESSO_GOURMET_1_KG) passa a se chamar
@@ -42,3 +42,11 @@ UPDATE "Product" p
   FROM "ProductLine" s
  WHERE p."productLineId" = s.id AND s.code = 'SUPERIOR'::"ProductLineCode"
    AND p.code = 'TRADICIONAL_DUAL_1_KG' AND p.name <> 'Tradicional 1 kg em Grãos';
+
+-- O café de 500 g (código CAFE_ESPRESSO_INTENSO_500_GRAMS), já na Superior,
+-- passa a se chamar "Café Intenso Superior Moído". Código, SKU, preço e histórico não mudam.
+UPDATE "Product" p
+   SET name = 'Café Intenso Superior Moído', "updatedAt" = now()
+  FROM "ProductLine" s
+ WHERE p."productLineId" = s.id AND s.code = 'SUPERIOR'::"ProductLineCode"
+   AND p.code = 'CAFE_ESPRESSO_INTENSO_500_GRAMS' AND p.name <> 'Café Intenso Superior Moído';
