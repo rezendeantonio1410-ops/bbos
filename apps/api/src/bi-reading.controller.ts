@@ -2,7 +2,9 @@ import { BadRequestException, Body, Controller, Get, Header, Put, Query, Req, Un
 import { prisma } from "@bbos/database";
 import type { Request } from "express";
 import { AuthService } from "./auth.service";
-import { groupSales } from "./sales-group";
+import { groupSales, salesGroup } from "./sales-group";
+import { planActualForecast, priceVolumeMix, type GroupSales } from "./bi-performance";
+import { titleKg } from "./command-center-insights";
 import { customerInsights, marginBreakdown, type CoffeeCost } from "./business-intelligence";
 import { loadCostContext, loadCustomerOrders, loadSaleItems, NOT_INTERNAL, type DatedSaleItemRow } from "./bi-data";
 import {
@@ -275,6 +277,89 @@ export class BiReadingController {
         marketplaceGrowth: mpGrowth, weakDay, exactCostShare, batchConfirmShare, adjustCoffees,
       }),
       quality: { exactCostShare, batchConfirmShare: Math.round(batchConfirmShare) },
+    };
+  }
+
+  /**
+   * Performance (SAP/Oracle): ponte da receita dos últimos 30 dias contra os 30
+   * anteriores (volume, mix de grupos e preço por kg) e real × meta × previsão
+   * do mês (faturamento, volume, margem, perda de torra e café verde).
+   */
+  @Get("performance")
+  @Header("Cache-Control", "private, no-store")
+  async performance(@Req() req: Request) {
+    const { companyId } = await this.actor(req);
+    const db = this.database;
+    const now = new Date();
+    const d30 = new Date(now.getTime() - 30 * DAY);
+    const d60 = new Date(now.getTime() - 60 * DAY);
+    const local = new Date(now.getTime() - 3 * 3_600_000);
+    const monthStart = new Date(Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), 1, 3, 0, 0));
+    const dayOfMonth = local.getUTCDate();
+    const daysInMonth = new Date(Date.UTC(local.getUTCFullYear(), local.getUTCMonth() + 1, 0)).getUTCDate();
+    const month = monthKey(now);
+    const [orderRows, inboxRows, goalRows, reading] = await Promise.all([
+      db.$queryRawUnsafe<Array<{ at: Date; segment: string | null; partner: boolean; web: boolean; kg: number; revenue: number }>>(
+        `SELECT o."orderedAt" AS at,c.segment,
+                (EXISTS (SELECT 1 FROM "StorefrontPartnerCustomer" l JOIN "User" pu ON pu."storefrontPartnerId"=l."partnerId"
+                          WHERE l."customerId"=o."customerId" AND pu.role::text='PARTNER')
+                 OR EXISTS (SELECT 1 FROM "User" pu WHERE pu."storefrontPartnerId"=o."createdByStorefrontPartnerId" AND pu.role::text='PARTNER')) AS partner,
+                (COALESCE(o."orderNumber",'') LIKE 'WEB-%') AS web,
+                (i.quantity*COALESCE(v."netWeightGrams",0)/1000.0)::float AS kg,i."totalAmount"::float AS revenue
+           FROM "SalesOrderItem" i JOIN "SalesOrder" o ON o.id=i."salesOrderId" JOIN "Customer" c ON c.id=o."customerId"
+           LEFT JOIN "ProductVariant" v ON v.id=i."productVariantId"
+          WHERE o."companyId"=$1 AND o."orderType"='COMMERCIAL' AND o.status::text<>'CANCELLED'
+            AND o."orderedAt">=$2 AND ${NOT_INTERNAL}`,
+        companyId, new Date(Math.min(d60.getTime(), monthStart.getTime())),
+      ),
+      db.$queryRawUnsafe<Array<{ at: Date; title: string | null; quantity: number; gross: number; first: boolean }>>(
+        `SELECT COALESCE(moi."orderedAt",moi."firstSeenAt") AS at,oi->'item'->>'title' AS title,COALESCE((oi->>'quantity')::numeric,1)::float AS quantity,
+                COALESCE(moi."grossAmount",0)::float AS gross,(ordinality=1) AS first
+           FROM "MarketplaceOrderInbox" moi,
+                jsonb_array_elements(CASE WHEN jsonb_typeof(moi.payload->'order_items')='array' THEN moi.payload->'order_items' ELSE '[]'::jsonb END) WITH ORDINALITY AS t(oi,ordinality)
+          WHERE moi."companyId"=$1 AND moi."salesOrderId" IS NULL
+            AND LOWER(COALESCE(moi."externalStatus",'')) NOT IN ('cancelled','canceled','cancelado')
+            AND COALESCE(moi."orderedAt",moi."firstSeenAt")>=$2`,
+        companyId, new Date(Math.min(d60.getTime(), monthStart.getTime())),
+      ).catch(() => []),
+      db.$queryRawUnsafe<Array<{ salesTarget: number | null; volumeTargetKg: number | null }>>(
+        `SELECT "salesTarget"::float AS "salesTarget","volumeTargetKg"::float AS "volumeTargetKg" FROM "CommandCenterGoal" WHERE "companyId"=$1 AND month=$2`,
+        companyId, month,
+      ).catch(() => []),
+      this.reading(req),
+    ]);
+    const sales = [
+      ...orderRows.map((r) => ({ at: new Date(r.at), group: salesGroup({ partnerB2B: r.partner, webStore: r.web, segment: r.segment }) as string, kg: r.kg, revenue: r.revenue })),
+      ...inboxRows.map((r) => ({ at: new Date(r.at), group: "Mercado Livre", kg: titleKg(r.title, r.quantity), revenue: r.first ? r.gross : 0 })),
+    ];
+    const byGroup = (from: Date, to: Date): GroupSales[] => {
+      const map = new Map<string, GroupSales>();
+      for (const s of sales) {
+        if (s.at < from || s.at >= to) continue;
+        const g = map.get(s.group) ?? { group: s.group, kg: 0, revenue: 0 };
+        g.kg += s.kg; g.revenue += s.revenue;
+        map.set(s.group, g);
+      }
+      return [...map.values()];
+    };
+    const monthSales = sales.filter((s) => s.at >= monthStart);
+    const monthRevenue = monthSales.reduce((t, s) => t + s.revenue, 0);
+    const monthKg = monthSales.reduce((t, s) => t + s.kg, 0);
+    const goal = goalRows[0] ?? { salesTarget: null, volumeTargetKg: null };
+    const cur = reading.current as { marginPercent: number | null; lossPercent: number | null };
+    const prev = reading.previous as { marginPercent: number | null; lossPercent: number | null };
+    return {
+      generatedAt: now.toISOString(),
+      window: { days: 30, from: d30.toISOString(), previousFrom: d60.toISOString() },
+      bridge: priceVolumeMix(byGroup(d60, d30), byGroup(d30, new Date(now.getTime() + DAY))),
+      month: { key: month, dayOfMonth, daysInMonth },
+      plan: {
+        revenue: planActualForecast(monthRevenue, goal.salesTarget, dayOfMonth, daysInMonth),
+        volumeKg: planActualForecast(monthKg, goal.volumeTargetKg, dayOfMonth, daysInMonth),
+        marginPercent: { actual: cur.marginPercent, previous: prev.marginPercent, target: null },
+        lossPercent: { actual: cur.lossPercent, previous: prev.lossPercent, reference: 17 },
+        green: { days: reading.ahead.green.days, runOutAt: reading.ahead.green.runOutAt, buyBy: reading.ahead.green.buyBy, availableKg: reading.ahead.green.availableKg, healthyDays: 45 },
+      },
     };
   }
 
