@@ -1,0 +1,20 @@
+-- Cria a linha Superior em cada empresa que já tem linhas (o cadastro oficial
+-- também cria sozinho; aqui garantimos antes de mover o produto) e move o
+-- "Tradicional Dual 1 KG" da Gourmet para a Superior. Histórico de vendas e
+-- ordens de produção não mudam.
+INSERT INTO "ProductLine" (id, "companyId", code, name, slug, description, positioning, "sortOrder", active, "createdAt", "updatedAt")
+SELECT 'pl-superior-' || c."companyId", c."companyId", 'SUPERIOR'::"ProductLineCode", 'Superior', 'superior',
+       'Cafés de entrada, bem torrados, para o dia a dia com o melhor custo.', 'Entrada e custo', 5, true, now(), now()
+  FROM (SELECT DISTINCT "companyId" FROM "ProductLine") c
+ WHERE NOT EXISTS (SELECT 1 FROM "ProductLine" x WHERE x."companyId" = c."companyId" AND x.code = 'SUPERIOR'::"ProductLineCode");
+
+UPDATE "ProductLine" SET "sortOrder" = 6, "updatedAt" = now() WHERE code = 'GREEN_COFFEE'::"ProductLineCode" AND "sortOrder" <> 6;
+
+UPDATE "Product" p
+   SET "productLineId" = s.id, "updatedAt" = now()
+  FROM "ProductLine" g, "ProductLine" s
+ WHERE p."productLineId" = g.id
+   AND g.code = 'GOURMET'::"ProductLineCode"
+   AND s."companyId" = g."companyId" AND s.code = 'SUPERIOR'::"ProductLineCode"
+   AND p.code = 'TRADICIONAL_DUAL_1_KG'
+   AND NOT EXISTS (SELECT 1 FROM "Product" d WHERE d."productLineId" = s.id AND (d.code = p.code OR d.slug = p.slug));
