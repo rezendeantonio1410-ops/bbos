@@ -2,11 +2,12 @@
 
 import * as React from "react";
 import { getApiBaseUrl } from "@/lib/api-url";
+import { LotLinesEditor } from "@/components/lot-lines-picker";
 import { MiniBars, MiniDonut, OverviewCard, OverviewGrid, OverviewHeader, OverviewRows, type NextAction } from "@/components/overview-kit";
 
 type Green = {
   freeKg: number; coverageDays: number | null; used30: number; avgPricePerKg: number | null;
-  lots: Array<{ id: string; code: string | null; origin: string | null; variety: string | null; status: string; current: number; reserved: number; cost: number; score: number | null }>;
+  lots: Array<{ id: string; code: string | null; origin: string | null; variety: string | null; status: string; current: number; reserved: number; cost: number; score: number | null; lines?: string[] | null; initial?: number }>;
   purchases: Array<{ approval: string; operational: string; acceptance: string; n: number; kg: number; value: number }>;
   installments: Array<{ due: string | null; amount: number; payable: boolean }>;
   monthly: Array<{ key: string; green: number; roasted: number }>;
@@ -26,7 +27,7 @@ const OPS: Record<string, string> = { RECEIVED: "recebida", AWAITING_DELIVERY: "
 export default function GreenOverviewPage() {
   const [data, setData] = React.useState<Green | null>(null);
   const [error, setError] = React.useState("");
-  React.useEffect(() => {
+  const load = React.useCallback(() => {
     void fetch(`${getApiBaseUrl()}/command-center/green-overview`, { credentials: "include", cache: "no-store" })
       .then(async (r) => {
         if (r.status === 403) throw new Error("Seu perfil não tem acesso à visão geral de café verde.");
@@ -35,6 +36,8 @@ export default function GreenOverviewPage() {
       })
       .catch((e: Error) => setError(e.message));
   }, []);
+  React.useEffect(() => { load(); }, [load]);
+  const [classifying, setClassifying] = React.useState(false);
   if (error) return <div className="p-6"><p className="rounded-2xl bg-red-50 p-4 text-red-800">{error}</p></div>;
   if (!data) return <div className="p-6 text-stone-500">Carregando a visão geral de café verde…</div>;
 
@@ -84,10 +87,32 @@ export default function GreenOverviewPage() {
           return (
             <OverviewCard title="Custo da matéria-prima por linha" sub={`café verde por kg torrado · perda de ${data.lossPercent == null ? "15% (estimada)" : `${data.lossPercent.toLocaleString("pt-BR")}%`}`}
               kpi={priced.length ? `${brl2.format(Math.min(...priced.map((l) => l.roastedCostPerKg!)))}–${brl2.format(Math.max(...priced.map((l) => l.roastedCostPerKg!)))}` : "—"} note={<>por kg torrado<br />Gourmet → Raros</>}
-              action={lc.unclassified.lots ? { label: `Classificar ${lc.unclassified.lots} lote(s)`, href: "/estoque", why: `${kg(lc.unclassified.kg)} de café verde ainda sem linha (Gourmet, Clássicos, Épicos ou Raros). Classificar mostra quanto custa cada linha.`, tone: "attention" } : null}
               foot={{ label: "Abrir lotes no estoque", href: "/estoque" }}>
               <OverviewRows max={Math.max(...lc.lines.map((l) => l.roastedCostPerKg ?? 0), 1)} rows={lc.lines.map((l) => ({ key: l.key, label: <>{l.label}<span className="text-stone-400"> · {l.lots ? `${l.lots} lote(s) · ${kg(l.kg)}${l.greenCostPerKg !== null ? ` · verde ${brl2.format(l.greenCostPerKg)}` : ""}` : "sem lote"}</span></>, value: l.roastedCostPerKg === null ? "—" : `${brl2.format(l.roastedCostPerKg)}/kg`, bar: l.roastedCostPerKg ?? 0, href: "/estoque" }))} />
               {shared > 0 && <p className="px-4 pb-3 text-[12px] text-stone-500">Lote marcado em mais de uma linha conta em cada uma delas.</p>}
+              {(() => {
+                const pending = data.lots.filter((l) => l.status === "APPROVED" && l.current - l.reserved > 0 && !(l.lines ?? []).length);
+                const all = data.lots.filter((l) => l.status === "APPROVED" && l.current - l.reserved > 0);
+                const list = classifying ? all : pending;
+                return (
+                  <div className={`border-t px-4 py-3 ${pending.length ? "border-amber-200 bg-amber-50/70" : "border-stone-100"}`}>
+                    {pending.length > 0 && !classifying && <p className="text-[12.5px] text-amber-900"><b className="block text-[11px] uppercase tracking-[.08em]">Próxima ação</b>{kg(lc.unclassified.kg)} de café verde em {pending.length} lote(s) ainda sem linha. Classificar mostra quanto custa cada linha.</p>}
+                    <button type="button" onClick={() => setClassifying((v) => !v)} className="mt-2 min-h-10 rounded-xl bg-stone-900 px-4 text-[13px] font-bold text-white">
+                      {classifying ? "Concluir" : pending.length ? `Classificar ${pending.length} lote(s) agora` : "Mudar a linha de um lote"}
+                    </button>
+                    {classifying && (
+                      <ul className="mt-3 space-y-3">
+                        {list.map((l) => (
+                          <li key={l.id} className="rounded-xl border border-stone-200 bg-white p-3">
+                            <p className="mb-2 text-[13px] font-bold">{[l.code, l.variety, l.origin].filter(Boolean).join(" · ") || "Lote"} <span className="font-normal text-stone-500">· {kg(l.current - l.reserved)} livres{l.cost > 0 && l.initial ? ` · verde ${brl2.format(l.cost / l.initial)}/kg` : ""}</span></p>
+                            <LotLinesEditor lotId={l.id} initial={l.lines ?? []} onSaved={() => load()} />
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                );
+              })()}
             </OverviewCard>
           );
         })()}

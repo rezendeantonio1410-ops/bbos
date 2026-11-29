@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { channelPanel, dailySeries, lineCosts, orderChannel, roastedCostPerKg, shipQueue, shortItem, weightedLoss } from "./performance-overview";
+import { channelPanel, dailySeries, lineCosts, lineMismatches, orderChannel, roastedCostPerKg, shipQueue, shortItem, weightedLoss } from "./performance-overview";
 
 const now = new Date("2026-11-29T15:00:00Z");
 
@@ -75,4 +75,17 @@ test("lineCosts: custo por linha ponderado pelo kg livre, lote em duas linhas co
   assert.equal(r.lines.find((l) => l.key === "CLASSICOS")!.greenCostPerKg, 30);
   assert.equal(r.lines.find((l) => l.key === "RAROS")!.lots, 0);
   assert.deepEqual(r.unclassified, { lots: 1, kg: 40 });
+});
+
+test("lineMismatches: avisa prejuízo, qualidade ou sem referência; lote sem linha passa", () => {
+  const m = lineMismatches("GOURMET", [
+    { code: "L-RARO", lines: ["RAROS"], costPerKg: 40 },
+    { code: "L-CLASS", lines: ["CLASSICOS"], costPerKg: 20 },
+    { code: "L-GOUR", lines: ["GOURMET", "EPICOS"], costPerKg: 30 },
+    { code: "L-SEM", lines: [], costPerKg: 30 },
+  ], 28);
+  assert.deepEqual(m.map((x) => [x.lotCode, x.impact]), [["L-RARO", "PROFIT"], ["L-CLASS", "QUALITY"]]);
+  assert.match(m[0]!.message, /prejuízo/);
+  assert.match(m[0]!.message, /R\$ 12,00\/kg acima/);
+  assert.equal(lineMismatches("GOURMET", [{ code: "X", lines: ["RAROS"], costPerKg: null }], null)[0]!.impact, "UNKNOWN");
 });
