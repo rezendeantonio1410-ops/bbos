@@ -88,14 +88,12 @@ export default function GreenOverviewPage() {
             <OverviewCard title="Custo da matéria-prima por linha" sub={`café verde por kg torrado · perda de ${data.lossPercent == null ? "15% (estimada)" : `${data.lossPercent.toLocaleString("pt-BR")}%`}`}
               kpi={priced.length ? `${brl2.format(Math.min(...priced.map((l) => l.roastedCostPerKg!)))}–${brl2.format(Math.max(...priced.map((l) => l.roastedCostPerKg!)))}` : "—"} note={<>por kg torrado<br />Gourmet → Raros</>}
               foot={{ label: "Abrir lotes no estoque", href: "/estoque" }}>
-              <OverviewRows max={Math.max(...lc.lines.map((l) => l.roastedCostPerKg ?? 0), 1)} rows={lc.lines.map((l) => ({ key: l.key, label: <>{l.label}<span className="text-stone-400"> · {l.lots ? `${l.lots} lote(s) · ${kg(l.kg)}${l.greenCostPerKg !== null ? ` · verde ${brl2.format(l.greenCostPerKg)}` : ""}` : "sem lote"}</span></>, value: l.roastedCostPerKg === null ? "—" : `${brl2.format(l.roastedCostPerKg)}/kg`, bar: l.roastedCostPerKg ?? 0, href: "/estoque" }))} />
-              {shared > 0 && <p className="px-4 pb-3 text-[12px] text-stone-500">Lote marcado em mais de uma linha conta em cada uma delas.</p>}
               {(() => {
                 const pending = data.lots.filter((l) => l.status === "APPROVED" && l.current - l.reserved > 0 && !(l.lines ?? []).length);
                 const all = data.lots.filter((l) => l.status === "APPROVED" && l.current - l.reserved > 0);
                 const list = classifying ? all : pending;
                 return (
-                  <div className={`border-t px-4 py-3 ${pending.length ? "border-amber-200 bg-amber-50/70" : "border-stone-100"}`}>
+                  <div className={`border-b px-4 py-3 ${pending.length ? "border-amber-200 bg-amber-50/70" : "border-stone-100"}`}>
                     {pending.length > 0 && !classifying && <p className="text-[12.5px] text-amber-900"><b className="block text-[11px] uppercase tracking-[.08em]">Próxima ação</b>{kg(lc.unclassified.kg)} de café verde em {pending.length} lote(s) ainda sem linha. Classificar mostra quanto custa cada linha.</p>}
                     <button type="button" onClick={() => setClassifying((v) => !v)} className="mt-2 min-h-10 rounded-xl bg-stone-900 px-4 text-[13px] font-bold text-white">
                       {classifying ? "Concluir" : pending.length ? `Classificar ${pending.length} lote(s) agora` : "Mudar a linha de um lote"}
@@ -113,6 +111,8 @@ export default function GreenOverviewPage() {
                   </div>
                 );
               })()}
+              <OverviewRows max={Math.max(...lc.lines.map((l) => l.roastedCostPerKg ?? 0), 1)} rows={lc.lines.map((l) => ({ key: l.key, label: <>{l.label}<span className="text-stone-400"> · {l.lots ? `${l.lots} lote(s) · ${kg(l.kg)}${l.greenCostPerKg !== null ? ` · verde ${brl2.format(l.greenCostPerKg)}` : ""}` : "sem lote"}</span></>, value: l.roastedCostPerKg === null ? "—" : `${brl2.format(l.roastedCostPerKg)}/kg`, bar: l.roastedCostPerKg ?? 0, href: "/estoque" }))} />
+              {shared > 0 && <p className="px-4 pb-3 text-[12px] text-stone-500">Lote marcado em mais de uma linha conta em cada uma delas.</p>}
             </OverviewCard>
           );
         })()}
