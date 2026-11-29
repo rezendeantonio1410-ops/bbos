@@ -120,11 +120,7 @@ export function CentralLevels(props: {
         <Band color="#d9a91a" name="Tático" question="O que precisa da minha atenção?" when="esta semana">
           <div className={`grid gap-3 ${canSeeBi && groups ? "xl:grid-cols-[1.55fr_1fr]" : ""}`}>
             {canSeeBi && groups && <Commercial data={groups} />}
-            <ThisWeek week={props.week} marketplace={(() => {
-              const toShip = (props.today?.feed ?? []).filter((f) => f.channel.toLowerCase().includes("mercado") && f.ship === "TO_SHIP").length;
-              const month = groups?.month.groups.find((g) => g.name === "Mercado Livre");
-              return toShip || month ? { toShip, orders: month?.orders ?? 0, amount: month?.revenue ?? 0 } : null;
-            })()} />
+            <ThisWeek week={props.week} />
           </div>
         </Band>
       )}
@@ -134,10 +130,71 @@ export function CentralLevels(props: {
             <Decisions tasks={props.tasks} onAct={props.onAct} />
             <TodaySales today={props.today} partner={photos.partner} />
           </div>
+          <OnlineShip />
           <Journey stations={stations} />
         </Band>
       )}
       <p className="mt-4 text-[12px] text-stone-400">{props.freshness}</p>
+    </div>
+  );
+}
+
+type ShipItem = { id: string; channel: string; number: string; hours: number; item: string; level: "today" | "late" | "check"; href: string };
+
+/**
+ * Vendas online (Mercado Livre e loja do site): cartão exclusivo com o que
+ * falta despachar, aviso piscando e atualização a cada minuto.
+ */
+function OnlineShip() {
+  const [queue, setQueue] = React.useState<ShipItem[] | null>(null);
+  const [month, setMonth] = React.useState<{ orders: number; gross: number } | null>(null);
+  React.useEffect(() => {
+    const controller = new AbortController();
+    const load = () => fetch(`${getApiBaseUrl()}/command-center/online-overview`, { credentials: "include", cache: "no-store", signal: controller.signal })
+      .then(async (r) => {
+        if (!r.ok) return;
+        const d = (await r.json()) as { queue: ShipItem[]; month: { mercadoLivre: { orders: number; gross: number }; site: { orders: number; gross: number } } };
+        setQueue(d.queue);
+        setMonth({ orders: d.month.mercadoLivre.orders + d.month.site.orders, gross: d.month.mercadoLivre.gross + d.month.site.gross });
+      })
+      .catch(() => null);
+    void load();
+    const timer = window.setInterval(() => { if (document.visibilityState === "visible") void load(); }, 60_000);
+    return () => { controller.abort(); window.clearInterval(timer); };
+  }, []);
+  if (!queue) return null;
+  const ship = queue.filter((q) => q.level !== "check");
+  const late = ship.filter((q) => q.level === "late").length;
+  const ml = ship.filter((q) => q.channel === "Mercado Livre").length;
+  const age = (h: number) => (h < 24 ? `há ${h} h` : `há ${Math.floor(h / 24)} d`);
+  return (
+    <div className={`${card} mt-3 overflow-hidden`}>
+      <div className="flex flex-wrap items-center justify-between gap-2 px-4 pt-3">
+        <p className="flex items-center gap-2">
+          {ship.length > 0 && <span className="relative flex h-2.5 w-2.5"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-amber-400 opacity-70" /><span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-amber-500" /></span>}
+          <span className={label}>Vendas online · para despachar</span>
+        </p>
+        <span className="text-[12.5px] text-stone-500">Mercado Livre e loja do site{month ? ` · ${month.orders} pedidos no mês · ${brl.format(month.gross)}` : ""}</span>
+      </div>
+      <div className="grid gap-3 px-4 pb-3 pt-2 sm:grid-cols-[150px_1fr]">
+        <div>
+          <b className="text-[34px] font-extrabold leading-none tracking-tight">{ship.length}</b>
+          <p className="mt-1 text-[12.5px] text-stone-500">{ship.length ? `${ml} do Mercado Livre · ${ship.length - ml} da loja` : "nada esperando envio"}</p>
+          {late > 0 && <p className="mt-1 inline-block rounded-full bg-red-50 px-2 py-0.5 text-[12px] font-bold text-red-700">{late} atrasado(s)</p>}
+        </div>
+        <ul className="divide-y divide-stone-100">
+          {ship.slice(0, 3).map((q) => (
+            <li key={q.id} className="flex items-center justify-between gap-3 py-1.5 text-[13px]">
+              <span className="min-w-0 truncate"><b>{q.item}</b><span className="text-stone-500"> · {q.channel}</span></span>
+              <span className={`whitespace-nowrap text-[12px] font-bold ${q.level === "late" ? "text-red-700" : "text-amber-700"}`}>{age(q.hours)}</span>
+            </li>
+          ))}
+          {ship.length > 3 && <li className="py-1.5 text-[12.5px] text-stone-500">e mais {ship.length - 3}…</li>}
+        </ul>
+      </div>
+      <Link href="/vendas/online" className="flex items-center justify-between border-t border-stone-100 bg-stone-50/70 px-4 py-2.5 text-[13px] font-bold text-[#1f6b4f] hover:bg-stone-100">
+        <span>{ship.length ? (late ? "Despachar primeiro os atrasados" : "Separar e etiquetar agora") : "Ver vendas online"}</span><span aria-hidden>→</span>
+      </Link>
     </div>
   );
 }
@@ -515,7 +572,7 @@ function Commercial({ data }: { data: GroupsData }) {
   );
 }
 
-function ThisWeek({ week, marketplace }: { week: Parameters<typeof CentralLevels>[0]["week"]; marketplace?: { toShip: number; orders: number; amount: number } | null }) {
+function ThisWeek({ week }: { week: Parameters<typeof CentralLevels>[0]["week"] }) {
   const g = week.green.days;
   const items: Array<{ href: string; title: string; detail: string; pill: string; tone: "amb" | "ok" | "gray" | "red" }> = [
     {
@@ -526,11 +583,6 @@ function ThisWeek({ week, marketplace }: { week: Parameters<typeof CentralLevels
     { href: "/financeiro/receber", title: "A receber nos próximos 7 dias", detail: `${week.receive7.count} ${week.receive7.count === 1 ? "título" : "títulos"}`, pill: brl.format(week.receive7.amount), tone: "gray" },
     { href: "/financeiro/pagar", title: "A pagar nos próximos 14 dias", detail: `${week.pay14.count} ${week.pay14.count === 1 ? "conta" : "contas"}, com as despesas fixas`, pill: brl.format(week.pay14.amount), tone: week.pay14.amount > 0 ? "amb" : "ok" },
     { href: "/financeiro/receber", title: "Vencidos a receber", detail: week.overdue.count ? `${week.overdue.count} ${week.overdue.count === 1 ? "título" : "títulos"} em atraso` : "nenhum título em atraso", pill: week.overdue.count ? brl.format(week.overdue.amount) : "nada", tone: week.overdue.count ? "red" : "ok" },
-      ...(marketplace ? [{
-      href: "/vendas/marketplace", title: "Mercado Livre",
-      detail: `${marketplace.orders} ${marketplace.orders === 1 ? "pedido" : "pedidos"} no mês · ${brl.format(marketplace.amount)}`,
-      pill: marketplace.toShip ? `${marketplace.toShip} a despachar` : "em dia", tone: (marketplace.toShip ? "amb" : "ok") as "amb" | "ok",
-    }] : []),
   ];
   const TONE = { amb: "bg-amber-50 text-amber-800", ok: "bg-[#e5f2eb] text-[#1f6b4f]", gray: "bg-stone-100 text-stone-700", red: "bg-red-50 text-red-700" };
   return (

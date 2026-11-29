@@ -2623,6 +2623,12 @@ export default function ProductionPage() {
         </div>
         <div className="flex gap-2">
           <Link
+            href="/producao/visao-geral"
+            className="flex items-center justify-center gap-2 rounded-xl border bg-white px-4 py-3 text-xs font-bold text-[#1f6b4f] transition hover:bg-stone-50"
+          >
+            Visão geral
+          </Link>
+          <Link
             href="/producao/recursos"
             className="flex items-center justify-center gap-2 rounded-xl border bg-white px-4 py-3 text-xs font-bold text-stone-700 transition hover:bg-stone-50"
           >

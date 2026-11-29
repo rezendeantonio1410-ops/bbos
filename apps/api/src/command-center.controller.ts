@@ -4,6 +4,7 @@ import type { Request } from "express";
 import { AuthService } from "./auth.service";
 import { NOT_INTERNAL } from "./bi-data";
 import { SALES_GROUPS, dailySalesGroups, groupSales, monthlySalesGroups, salesGroup } from "./sales-group";
+import { dailySeries, roastedCostPerKg, shipQueue, shortItem, weightedLoss } from "./performance-overview";
 import {
   itemLabel,
   marketplaceOrderList,
@@ -508,6 +509,138 @@ export class CommandCenterController {
       purchases,
       installments,
       monthly,
+    };
+  }
+
+  /**
+   * Torra · visão geral: kg torrados por dia (30 dias), perda ponderada,
+   * ordens por situação, ordens atrasadas, torradas esperando empacotar,
+   * produção do mês por produto e custo do café verde por kg torrado.
+   */
+  @Get("roast-overview")
+  @Header("Cache-Control", "private, no-store")
+  async roastOverview(@Req() req: Request) {
+    const actor = await this.actor(req);
+    if (!["ADMIN", "EXECUTIVE", "INDUSTRIAL"].includes(String(actor.role))) throw new ForbiddenException("Visão geral da torra disponível para liderança e indústria.");
+    const c = actor.companyId;
+    const now = new Date();
+    const local = new Date(now.getTime() - 3 * 3_600_000);
+    const today = local.toISOString().slice(0, 10);
+    const from = new Date(local.getTime() - 29 * 86_400_000).toISOString().slice(0, 10);
+    const since = new Date(`${from}T03:00:00Z`);
+    const monthStart = saoPauloMonth(now).start;
+    const day = (column: string) => `to_char((${column} AT TIME ZONE 'UTC') AT TIME ZONE 'America/Sao_Paulo','YYYY-MM-DD')`;
+    const [batches, statuses, late, waiting, products, greenCost, machines] = await Promise.all([
+      this.database.$queryRawUnsafe<Array<{ day: string; green: number; roasted: number; batches: number }>>(
+        `SELECT ${day('"completedAt"')} AS day,COALESCE(SUM("greenInputKg"),0)::float AS green,COALESCE(SUM("roastedOutputKg"),0)::float AS roasted,COUNT(*)::int AS batches
+           FROM "ProductionBatch" WHERE "companyId"=$1 AND "completedAt">=$2 GROUP BY 1`, c, since),
+      this.database.$queryRawUnsafe<Array<{ status: string; n: number; kg: number }>>(
+        `SELECT status::text AS status,COUNT(*)::int AS n,COALESCE(SUM(COALESCE("actualOutputKg","plannedWeightKg")),0)::float AS kg
+           FROM "ProductionOrder" WHERE "companyId"=$1 AND status::text NOT IN ('CANCELLED') AND ("completedAt" IS NULL OR "completedAt">=$2) GROUP BY 1`, c, monthStart),
+      this.database.$queryRawUnsafe<Array<{ id: string; code: string; product: string; kg: number; planned: string | null }>>(
+        `SELECT id,code,"productName" AS product,"plannedWeightKg"::float AS kg,to_char("plannedAt",'YYYY-MM-DD') AS planned
+           FROM "ProductionOrder" WHERE "companyId"=$1 AND status::text IN ('PLANNED','RESERVED','IN_PROGRESS','BLOCKED')
+            AND "plannedAt" IS NOT NULL AND "plannedAt"::date < $2::date ORDER BY "plannedAt" LIMIT 12`, c, today),
+      this.database.$queryRawUnsafe<Array<{ id: string; code: string; product: string; kg: number; since: string | null }>>(
+        `SELECT id,code,"productName" AS product,COALESCE("actualOutputKg","plannedWeightKg")::float AS kg,to_char(COALESCE("completedAt","updatedAt"),'YYYY-MM-DD') AS since
+           FROM "ProductionOrder" WHERE "companyId"=$1 AND status::text IN ('ROASTED','PACKAGING') ORDER BY COALESCE("completedAt","updatedAt") LIMIT 20`, c),
+      this.database.$queryRawUnsafe<Array<{ product: string; kg: number; orders: number }>>(
+        `SELECT "productName" AS product,COALESCE(SUM(COALESCE("actualOutputKg",0)),0)::float AS kg,COUNT(*)::int AS orders
+           FROM "ProductionOrder" WHERE "companyId"=$1 AND status::text IN ('ROASTED','PACKAGING','COMPLETED') AND COALESCE("completedAt","updatedAt")>=$2
+          GROUP BY 1 ORDER BY 2 DESC LIMIT 8`, c, monthStart),
+      this.database.$queryRawUnsafe<Array<{ perKg: number | null }>>(
+        `SELECT (SUM(COALESCE(NULLIF("landedCost",0),"purchaseCost"))/NULLIF(SUM("initialWeightKg"),0))::float AS "perKg"
+           FROM "CoffeeLot" WHERE "companyId"=$1 AND "currentWeightKg">0 AND COALESCE(NULLIF("landedCost",0),"purchaseCost")>0`, c),
+      this.database.$queryRawUnsafe<Array<{ machine: string | null; green: number; roasted: number; batches: number }>>(
+        `SELECT machine,COALESCE(SUM("greenInputKg"),0)::float AS green,COALESCE(SUM("roastedOutputKg"),0)::float AS roasted,COUNT(*)::int AS batches
+           FROM "ProductionBatch" WHERE "companyId"=$1 AND "completedAt">=$2 GROUP BY 1 ORDER BY 4 DESC`, c, since),
+    ]);
+    const loss = weightedLoss(batches);
+    const greenPerKg = greenCost[0]?.perKg ? Math.round(greenCost[0].perKg * 100) / 100 : null;
+    const monthKey = saoPauloMonth(now).key;
+    return {
+      generatedAt: now.toISOString(),
+      days: dailySeries(batches, from, today, (r) => r.roasted),
+      monthKg: Math.round(batches.filter((b) => b.day.startsWith(monthKey)).reduce((s, b) => s + b.roasted, 0) * 10) / 10,
+      batches30: batches.reduce((s, b) => s + b.batches, 0),
+      lossPercent: loss,
+      greenCostPerKg: greenPerKg,
+      roastedCostPerKg: roastedCostPerKg(greenPerKg, loss),
+      statuses,
+      late,
+      waiting,
+      products,
+      machines: machines.map((m) => ({ machine: m.machine ?? "Sem máquina", batches: m.batches, roasted: Math.round(m.roasted * 10) / 10, lossPercent: weightedLoss([m]) })),
+    };
+  }
+
+  /**
+   * Vendas online · visão geral: Mercado Livre e loja do site. Vendas por dia
+   * (30 dias), totais do mês por canal, produtos mais vendidos e a fila de envio.
+   */
+  @Get("online-overview")
+  @Header("Cache-Control", "private, no-store")
+  async onlineOverview(@Req() req: Request) {
+    const actor = await this.actor(req);
+    if (!["ADMIN", "EXECUTIVE", "SALES", "INDUSTRIAL"].includes(String(actor.role))) throw new ForbiddenException("Vendas online disponível para liderança, vendas e expedição.");
+    const c = actor.companyId;
+    const now = new Date();
+    const local = new Date(now.getTime() - 3 * 3_600_000);
+    const today = local.toISOString().slice(0, 10);
+    const from = new Date(local.getTime() - 29 * 86_400_000).toISOString().slice(0, 10);
+    const since = new Date(`${from}T03:00:00Z`);
+    const monthKey = saoPauloMonth(now).key;
+    const day = (column: string) => `to_char((${column} AT TIME ZONE 'UTC') AT TIME ZONE 'America/Sao_Paulo','YYYY-MM-DD')`;
+    const [ml, web, webItems] = await Promise.all([
+      this.database.$queryRawUnsafe<Array<{ id: string; number: string; at: string; day: string; tags: unknown; status: string | null; gross: number; fee: number; city: string | null; items: unknown }>>(
+        `SELECT moi.id,moi."externalOrderId" AS number,COALESCE(moi."orderedAt",moi."firstSeenAt") AS at,${day('COALESCE(moi."orderedAt",moi."firstSeenAt")')} AS day,
+                moi.payload->'tags' AS tags,moi."externalStatus" AS status,COALESCE(moi."grossAmount",0)::float AS gross,COALESCE(moi."feeAmount",0)::float AS fee,
+                d.city,moi.payload->'order_items' AS items
+           FROM "MarketplaceOrderInbox" moi LEFT JOIN "MarketplaceOrderDestination" d ON d."inboxId"=moi.id
+          WHERE moi."companyId"=$1 AND COALESCE(moi."orderedAt",moi."firstSeenAt")>=$2 ORDER BY 3 DESC LIMIT 600`, c, since).catch(() => []),
+      this.database.$queryRawUnsafe<Array<{ id: string; number: string; at: string; day: string; status: string; amount: number; city: string | null; item: string | null }>>(
+        `SELECT o.id,o."orderNumber" AS number,o."orderedAt" AS at,${day('o."orderedAt"')} AS day,o.status::text AS status,o."totalAmount"::float AS amount,cu.city,
+                (SELECT ROUND(i.quantity)::int||'× '||i."productName" FROM "SalesOrderItem" i WHERE i."salesOrderId"=o.id ORDER BY i."totalAmount" DESC LIMIT 1) AS item
+           FROM "SalesOrder" o JOIN "Customer" cu ON cu.id=o."customerId"
+          WHERE o."companyId"=$1 AND o."orderNumber" LIKE 'WEB-%' AND (o."orderedAt">=$2 OR o.status::text NOT IN ('DELIVERED','CANCELLED'))
+          ORDER BY o."orderedAt" DESC LIMIT 300`, c, since).catch(() => []),
+      this.database.$queryRawUnsafe<Array<{ name: string; units: number }>>(
+        `SELECT i."productName" AS name,SUM(i.quantity)::float AS units
+           FROM "SalesOrderItem" i JOIN "SalesOrder" o ON o.id=i."salesOrderId"
+          WHERE o."companyId"=$1 AND o."orderNumber" LIKE 'WEB-%' AND o.status::text<>'CANCELLED' AND o."orderedAt">=$2 GROUP BY 1`, c, since).catch(() => []),
+    ]);
+    const cancelled = (s: string | null) => ["cancelled", "canceled", "cancelado"].includes(String(s ?? "").toLowerCase());
+    const mlOk = ml.filter((o) => !cancelled(o.status));
+    const webOk = web.filter((o) => o.status !== "CANCELLED" && o.day >= from);
+    const firstItem = (items: unknown) => {
+      const list = Array.isArray(items) ? items : [];
+      const it = list[0] as { item?: { title?: string }; quantity?: number } | undefined;
+      return { title: it?.item?.title ?? null, quantity: Number(it?.quantity ?? 1) };
+    };
+    const units = new Map<string, number>();
+    for (const o of mlOk) for (const it of (Array.isArray(o.items) ? o.items : []) as Array<{ item?: { title?: string }; quantity?: number }>) {
+      const key = shortItem(it.item?.title ?? null, 1).replace(/^1× /, "");
+      units.set(key, (units.get(key) ?? 0) + Number(it.quantity ?? 1));
+    }
+    for (const r of webItems) units.set(r.name, (units.get(r.name) ?? 0) + r.units);
+    const month = <T extends { day: string }>(rows: T[]) => rows.filter((r) => r.day.startsWith(monthKey));
+    return {
+      generatedAt: now.toISOString(),
+      days: dailySeries([...mlOk.map((o) => ({ day: o.day, v: o.gross })), ...webOk.map((o) => ({ day: o.day, v: o.amount }))], from, today, (r) => r.v),
+      ordersByDay: dailySeries([...mlOk, ...webOk].map((o) => ({ day: o.day })), from, today, () => 1),
+      month: {
+        key: monthKey,
+        mercadoLivre: { orders: month(mlOk).length, gross: Math.round(month(mlOk).reduce((s, o) => s + o.gross, 0) * 100) / 100, fees: Math.round(month(mlOk).reduce((s, o) => s + o.fee, 0) * 100) / 100 },
+        site: { orders: month(webOk).length, gross: Math.round(month(webOk).reduce((s, o) => s + o.amount, 0) * 100) / 100 },
+        cancelled: month(ml.filter((o) => cancelled(o.status))).length + month(web.filter((o) => o.status === "CANCELLED")).length,
+      },
+      cities: [...[...mlOk, ...webOk].reduce((m, o) => (o.city ? m.set(o.city, (m.get(o.city) ?? 0) + 1) : m), new Map<string, number>())].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([city, orders]) => ({ city, orders })),
+      products: [...units].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([name, u]) => ({ name, units: u })),
+      queue: shipQueue(
+        ml.map((o) => ({ id: o.id, number: o.number, at: new Date(o.at).toISOString(), tags: o.tags, status: o.status, ...firstItem(o.items), gross: o.gross, city: o.city })),
+        web.map((o) => ({ id: o.id, number: o.number, at: new Date(o.at).toISOString(), status: o.status, item: o.item, amount: o.amount, city: o.city })),
+        now,
+      ),
     };
   }
 

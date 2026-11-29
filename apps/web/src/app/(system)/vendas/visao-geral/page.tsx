@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { getApiBaseUrl } from "@/lib/api-url";
 import { GROUP_SHORT, compact, type DayGroups } from "@/lib/central-clean";
 import { MiniBars, MiniDonut, OverviewCard, OverviewGrid, OverviewHeader, OverviewRows } from "@/components/overview-kit";
@@ -78,7 +79,8 @@ export default function SalesOverviewPage() {
             </select>
           </label>
           {group !== "Todos" && <button type="button" onClick={() => setGroup("Todos")} className="rounded-lg px-2 py-1.5 text-[13px] font-bold text-stone-500">limpar filtro</button>}
-        </OverviewHeader>
+          <Link href="/vendas/online" className="mb-0.5 rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-[13px] font-bold text-[#1f6b4f] hover:bg-stone-50">Vendas online · Mercado Livre e loja →</Link>
+      </OverviewHeader>
 
       <OverviewGrid>
         <OverviewCard title="Pedidos recebidos" sub="por mês · R$" kpi={compact(selected ? selected.revenue : data.month.total)} note={data.goal?.salesTarget && !selected ? <>meta {brl.format(data.goal.salesTarget)}<br />{Math.round((data.month.total / data.goal.salesTarget) * 100)}%</> : <>meta<br />{selected ? short(selected.name) : "a definir"}</>} foot={{ label: `Ver os pedidos de ${monthName.split(" ")[0]}`, href: "/pedidos" }}>
