@@ -812,19 +812,20 @@ export class ReceiptsController {
   }
 
   private validate(body: ConfirmReceiptBody) {
-    const required = [
-      body.companyId,
-      body.purchaseId,
-      body.supplierId,
-      body.warehouseId,
-      body.idempotencyKey,
-      body.responsibleUserId,
-      body.responsibleName,
-      body.species,
-      body.origin,
+    const required: Array<[unknown, string]> = [
+      [body.companyId, "empresa"],
+      [body.purchaseId, "compra"],
+      [body.supplierId, "fornecedor"],
+      [body.warehouseId, "armazém"],
+      [body.idempotencyKey, "identificador do envio (recarregue a página)"],
+      [body.responsibleUserId, "responsável"],
+      [body.responsibleName, "nome do responsável"],
+      [body.species, "espécie"],
+      [body.origin, "região de origem"],
     ];
-    if (required.some((value) => !value))
-      throw new BadRequestException("Preencha todos os campos obrigatórios.");
+    const missing = required.filter(([value]) => !String(value ?? "").trim()).map(([, label]) => label);
+    if (missing.length)
+      throw new BadRequestException(`Falta preencher: ${missing.join(", ")}.`);
     if (!Number.isFinite(body.netWeightKg) || body.netWeightKg <= 0)
       throw new BadRequestException("O peso líquido deve ser maior que zero.");
     if (body.weightEntryMode !== "DOCUMENTAL") {
