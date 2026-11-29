@@ -5,13 +5,21 @@ import { AuthService } from "./auth.service";
 import { BisuService, bisuHistory, bisuSystem, saoPauloToday, type BisuTool } from "./bisu";
 import { CommandCenterController } from "./command-center.controller";
 import { FinanceService } from "./finance.service";
+import { FieldController } from "./field.controller";
+import { SellerPortfolioController } from "./seller-portfolio.controller";
+import { SellerPortfolioService } from "./seller-portfolio.service";
+import { salesPortfolioPartnerId } from "./sales-portfolio";
 
 const LEADERSHIP = ["ADMIN", "EXECUTIVE"];
 
-/** BISU da Bispo (etapa 1): só José e Suzi (ADMIN e EXECUTIVE), só leitura. */
+/**
+ * BISU da Bispo, só leitura. Diretoria (ADMIN e EXECUTIVE): números da empresa.
+ * Vendedor (SALES com carteira): só a própria carteira, pelas mesmas consultas
+ * das telas dele (Minha carteira, Campo), que já filtram pelo vendedor logado.
+ */
 @Controller("bisu")
 export class BisuController {
-  constructor(private readonly auth: AuthService, private readonly finance: FinanceService, private readonly bisu: BisuService) {}
+  constructor(private readonly auth: AuthService, private readonly finance: FinanceService, private readonly bisu: BisuService, private readonly portfolios: SellerPortfolioService) {}
 
   private async actor(req: Request) {
     const actor = await this.auth.resolve(this.auth.readToken(req));
@@ -23,13 +31,21 @@ export class BisuController {
   @Header("Cache-Control", "private, no-store")
   async status(@Req() req: Request) {
     const actor = await this.actor(req);
-    return { enabled: this.bisu.enabled(), allowed: LEADERSHIP.includes(String(actor.role)) };
+    const seller = this.sellerScope(actor);
+    return { enabled: this.bisu.enabled(), allowed: LEADERSHIP.includes(String(actor.role)) || seller, scope: seller ? "seller" : "bispo" };
+  }
+
+  /** Vendedor com carteira vinculada. */
+  private sellerScope(actor: { role: unknown; storefrontPartnerId?: string | null }) {
+    if (String(actor.role) !== "SALES") return false;
+    try { return Boolean(salesPortfolioPartnerId(actor as never)); } catch { return false; }
   }
 
   @Post("chat")
   async chat(@Body() body: { messages?: unknown }, @Req() req: Request) {
     const actor = await this.actor(req);
-    if (!LEADERSHIP.includes(String(actor.role))) throw new ForbiddenException("Nesta etapa a BISU está disponível só para a diretoria.");
+    if (this.sellerScope(actor)) return this.sellerChat(body, req, actor);
+    if (!LEADERSHIP.includes(String(actor.role))) throw new ForbiddenException("A BISU está disponível para a diretoria e para vendedores com carteira.");
     const history = bisuHistory(body?.messages);
     const center = new CommandCenterController(this.auth);
     const tools: BisuTool[] = [
@@ -79,5 +95,34 @@ export class BisuController {
       },
     ];
     return this.bisu.chat({ history, tools, system: bisuSystem("bispo"), userKey: `bispo:${actor.id}`, today: saoPauloToday() });
+  }
+
+  /** BISU do vendedor: só a carteira dele. Nada de caixa, faturamento geral, margem ou outros vendedores. */
+  private async sellerChat(body: { messages?: unknown }, req: Request, actor: { id: string; name?: string | null }) {
+    const history = bisuHistory(body?.messages);
+    const field = new FieldController(this.auth, this.portfolios);
+    const portfolio = new SellerPortfolioController(this.auth, this.portfolios);
+    const tools: BisuTool[] = [
+      {
+        name: "minha_carteira",
+        description: "A carteira do vendedor: clientes, situação de cada um (em dia, esfriando, parado), última compra, ritmo de recompra, meta do mês (R$ e kg) e quanto já vendeu.",
+        link: "/vendas/campo",
+        run: () => portfolio.portfolio(req),
+      },
+      {
+        name: "meu_dia",
+        description: "O dia do vendedor: quem visitar ou ligar hoje, aniversários de compra, pedidos dos clientes dele e contas a receber em aberto desses clientes.",
+        link: "/campo",
+        run: () => field.home(req),
+      },
+      {
+        name: "minha_bi",
+        description: "Números do vendedor nos últimos 30 dias: vendas, kg, pedidos, ticket, clientes ativos e produtos mais vendidos da carteira dele.",
+        link: "/minha-bi",
+        run: () => field.bi(req, "30"),
+      },
+    ];
+    const firstName = String(actor.name ?? "").trim().split(/\s+/)[0] || "vendedor";
+    return this.bisu.chat({ history, tools, system: bisuSystem("seller", firstName), userKey: `seller:${actor.id}`, today: saoPauloToday() });
   }
 }

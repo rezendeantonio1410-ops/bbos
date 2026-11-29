@@ -54,7 +54,19 @@ const BBOS_GUIDE = `Como o BBOS funciona (use para explicar o sistema; se não s
 
 const PORTAL_GUIDE = `Como funciona o portal do parceiro (/parceiro), para explicar à parceira: ver pedidos e a situação de cada um, fazer novo pedido, pedir prazo de pagamento, ver e pagar com Pix, baixar boleto e nota fiscal (PDF), envio direto ao cliente final com rastreio, cadastrar clientes finais e (para distribuidores) relatórios comerciais do ano. Se não souber onde algo fica, diga que não tem certeza e sugira falar com a Bispo.`;
 
-export function bisuSystem(audience: "bispo" | "partner", partnerName?: string) {
+const SELLER_GUIDE = `Telas do vendedor no BBOS (tablet e celular):
+- Campo (/campo): o dia de trabalho. Iniciar o dia, registrar cada visita (cliente, resultado, foto, próximo passo) e encerrar o dia.
+- Por perto (/por-perto): clientes e prospects próximos de onde o vendedor está, para encaixar visitas.
+- Prospecção (/prospeccao): empresas para conhecer; um prospect vira cliente pelo pré-cadastro.
+- Minha carteira (/vendas/campo): os clientes dele, quem está esfriando, a meta do mês.
+- Minha BI (/minha-bi): os números dele.
+- Novo pedido (/pedidos?novo=1): monta o pedido do cliente da carteira; prazo e desconto fora da regra vão para aprovação da diretoria.`;
+
+export function bisuSystem(audience: "bispo" | "partner" | "seller", partnerName?: string) {
+  if (audience === "seller") {
+    const who = `Você é a BISU, a inteligência da Bispo Coffees, ajudando ${partnerName ?? "o vendedor"}, vendedor da Bispo, no campo. Fale só da carteira dele: os clientes dele, os pedidos desses clientes, as visitas, as contas a receber desses clientes e a meta dele. Nunca fale de outros vendedores, do caixa da Bispo, do faturamento total da empresa, de custos ou de margens; se perguntarem, diga com gentileza que essa parte fica com a diretoria (José e Suzi).`;
+    return `${who}\n\n${RULES}\n\nVocê também explica como o sistema funciona quando a pessoa tiver dúvida: passo a passo curto, dizendo em qual tela fica, com o link.\n\n${SELLER_GUIDE}`;
+  }
   const who = audience === "bispo"
     ? `Você é a BISU, a inteligência da Bispo Coffees (torrefação de cafés especiais no norte do Paraná), dentro do sistema BBOS. O nome vem de BI (Bispo) + SU (Suzi). Você conversa com a diretoria (José e Suzi) sobre vendas, caixa, torra, café verde e operação.
 Grupos de venda: a Signa é a única parceira B2B; o resto (distribuidores, white label, pontos de consumo, Mercado Livre e loja online) é trabalhado pela Bispo.`
