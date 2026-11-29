@@ -54,6 +54,8 @@ type CreateOrderBody = {
   responsible: string;
   priority?: ProductionPriority;
   blendId?: string;
+  /** Espresso ou Filtro (obrigatório da Gourmet para cima). */
+  roastPurpose?: string | null;
   /** Diretoria confirma usar lote classificado em outra linha. */
   confirmLineOverride?: boolean;
   allocations: Array<{
@@ -751,10 +753,17 @@ export class ProductionController {
             this.logger.warn(`Lote de outra linha confirmado por ${actor.name ?? actor.id}: ${mismatches.map((m) => `${m.lotCode} → ${m.productLine} (${m.impact})`).join("; ")}`);
           }
         }
+        // Da Gourmet para cima a torra é para Espresso ou para Filtro; a
+        // Superior é um só café de entrada, sem essa escolha.
+        const purpose = String(body.roastPurpose ?? "").toUpperCase();
+        const needsPurpose = ["GOURMET", "CLASSICOS", "EPICOS", "RAROS"].includes(productLine);
+        if (needsPurpose && !["ESPRESSO", "FILTRO"].includes(purpose))
+          throw new BadRequestException("Escolha se a torra é para Espresso ou para Filtro.");
         const order = await transaction.productionOrder.create({
           data: {
             companyId,
             code: body.code,
+            roastPurpose: needsPurpose ? (purpose as "ESPRESSO" | "FILTRO") : null,
             productVariantId: variant.id,
             productName: variant.product.name,
             sku: variant.sku,

@@ -1109,7 +1109,7 @@ export default function InventoryPage() {
                 <div className="divide-y divide-stone-100 px-5">
                   {line.profiles.map((profile) => (
                     <div
-                      key={profile.productId}
+                      key={`${profile.productId}-${profile.profileName}`}
                       className="py-4 first:pt-5 last:pb-5"
                     >
                       <div className="flex items-start justify-between gap-3">

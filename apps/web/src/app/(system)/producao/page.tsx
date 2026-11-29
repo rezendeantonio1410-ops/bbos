@@ -74,6 +74,20 @@ const status: Record<
 const field =
   "mt-2 w-full rounded-xl border border-stone-200 bg-white px-3 py-2.5 text-sm outline-none focus:border-forest-700";
 
+/** Linhas em que a torra é para Espresso ou para Filtro (Superior não tem). */
+const PURPOSE_LINES: readonly string[] = ["GOURMET", "CLASSICOS", "EPICOS", "RAROS"];
+const PURPOSE_LABEL: Record<string, string> = { ESPRESSO: "Espresso", FILTRO: "Filtro" };
+/** "Clássicos · Caramelo · Espresso": linha e produto na frente. */
+const roastTitle = (order: { productLine?: string | null; product: string; roastPurpose?: string | null }) =>
+  [
+    order.productLine ? PRODUCT_LINE_LABELS[order.productLine as ProductLine] : null,
+    // Superior é um só café: torra pela linha, sem nome de pacote.
+    order.productLine === "SUPERIOR" ? "café a granel" : order.product,
+    order.roastPurpose ? PURPOSE_LABEL[order.roastPurpose] : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
 const isProductionProfile = (item: CatalogProduct) => {
   const normalizedName = item.name
     .normalize("NFD")
@@ -319,6 +333,10 @@ const mapProductionOrder = (
       };
     }),
     traceability: traceabilityForStatus(currentStatus),
+    roastPurpose:
+      row.roastPurpose === "ESPRESSO" || row.roastPurpose === "FILTRO"
+        ? row.roastPurpose
+        : null,
   };
 };
 
@@ -396,6 +414,8 @@ function NewOrderWizard({
   const [catalog, setCatalog] = useState<CatalogProduct[]>([]);
   const [line, setLine] = useState<ProductLine>("RAROS");
   const [productId, setProductId] = useState("");
+  const [purpose, setPurpose] = useState<"" | "ESPRESSO" | "FILTRO">("");
+  const needsPurpose = PURPOSE_LINES.includes(line);
   const productionProfiles = catalog.filter(isProductionProfile);
   const productsForLine = productionProfiles.filter(
     (item) => item.line === line,
@@ -470,6 +490,8 @@ function NewOrderWizard({
     setError("");
     if (step === 0 && (!catalogProduct || !selectedVariant))
       return setError("Selecione uma linha e um perfil de café válidos.");
+    if (step === 0 && needsPurpose && !purpose)
+      return setError("Escolha se a torra é para Espresso ou para Filtro.");
     if (step === 1 && quantity <= 0)
       return setError("Informe uma quantidade maior que zero.");
     if (step === 2 && !responsible.trim())
@@ -520,6 +542,7 @@ function NewOrderWizard({
         productId: catalogProduct?.id,
         productVariantId: selectedVariant?.id,
         productLine: line === "GREEN_COFFEE" ? undefined : line,
+        roastPurpose: needsPurpose ? purpose || null : null,
         product,
         sku,
         plannedQuantity: quantity,
@@ -640,10 +663,10 @@ function NewOrderWizard({
                 <div className="text-xs font-semibold">
                   Café
                   <p className={`${field} flex items-center bg-stone-50 font-bold`}>
-                    {productsForLine[0]!.name}
+                    {line === "SUPERIOR" ? "Superior · café a granel" : productsForLine[0]!.name}
                   </p>
                   <span className="mt-1 block font-normal text-stone-500">
-                    Único café da linha · vai a granel para o estoque
+                    Um só café na linha · o pacote (moído, grãos, 500 g ou 1 kg) é escolhido na venda
                   </span>
                 </div>
               ) : (
@@ -672,10 +695,29 @@ function NewOrderWizard({
                   </select>
                 </label>
               )}
+              {needsPurpose && (
+                <div className="sm:col-span-2">
+                  <p className="text-xs font-semibold">Torra para</p>
+                  <div className="mt-1 grid grid-cols-2 gap-2" role="radiogroup" aria-label="Torra para">
+                    {(["ESPRESSO", "FILTRO"] as const).map((item) => (
+                      <button
+                        key={item}
+                        type="button"
+                        role="radio"
+                        aria-checked={purpose === item}
+                        onClick={() => setPurpose(item)}
+                        className={`min-h-12 rounded-xl border text-sm font-bold ${purpose === item ? "border-forest-900 bg-forest-900 text-white" : "bg-white text-stone-700 hover:border-forest-300"}`}
+                      >
+                        {PURPOSE_LABEL[item]}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
               {selectedVariant && (
                 <div className="sm:col-span-2 rounded-xl bg-forest-50 px-4 py-3 text-xs text-forest-800">
                   <strong>
-                    {PRODUCT_LINE_LABELS[line]} · {product}
+                    {roastTitle({ productLine: line, product, roastPurpose: needsPurpose ? purpose || null : null })}
                   </strong>
                   <span className="mt-1 block text-stone-600">
                     A torra será controlada em kg e ficará no estoque a granel.
@@ -806,10 +848,11 @@ function NewOrderWizard({
             <div className="grid gap-4 sm:grid-cols-2">
               <Card className="p-5">
                 <p className="text-xs text-stone-400">Linha e perfil</p>
-                <p className="mt-2 font-bold">{product}</p>
+                <p className="mt-2 font-bold">
+                  {roastTitle({ productLine: line, product, roastPurpose: needsPurpose ? purpose || null : null })}
+                </p>
                 <p className="mt-1 text-xs text-stone-500">
-                  {PRODUCT_LINE_LABELS[line]} • {number.format(quantity)} kg a
-                  granel • {date}
+                  {number.format(quantity)} kg a granel • {date}
                 </p>
               </Card>
               <Card className="p-5">
@@ -1983,12 +2026,9 @@ function OrderDrawer({
               </Badge>
               <span className="text-xs text-stone-400">{order.code}</span>
             </div>
-            <h2 className="mt-3 text-xl font-bold">{order.product}</h2>
+            <h2 className="mt-3 text-xl font-bold">{roastTitle(order)}</h2>
             <p className="mt-1 text-xs text-stone-500">
-              {order.productLine
-                ? PRODUCT_LINE_LABELS[order.productLine]
-                : "Perfil de café"}{" "}
-              • café torrado a granel • {order.responsible}
+              café torrado a granel • {order.responsible}
             </p>
           </div>
           <button onClick={onClose} className="rounded-xl border p-2">
@@ -2596,6 +2636,7 @@ export default function ProductionPage() {
         productVariantId: order.productVariantId,
         productName: order.product,
         sku: order.sku,
+        roastPurpose: order.roastPurpose ?? null,
         plannedWeightKg: order.plannedQuantity,
         plannedAt: order.plannedAt,
         responsible: order.responsible,
@@ -2794,20 +2835,15 @@ export default function ProductionPage() {
               <Card className="p-5 transition hover:-translate-y-0.5 hover:shadow-lg">
                 <div className="flex flex-col gap-4 lg:flex-row lg:items-center">
                   <div className="min-w-56">
-                    <div className="flex items-center gap-2">
-                      <strong>{order.code}</strong>
+                    <p className="text-base font-bold">{roastTitle(order)}</p>
+                    <div className="mt-1 flex items-center gap-2">
                       <Badge tone={status[order.status].tone}>
                         {status[order.status].label}
                       </Badge>
+                      <span className="text-xs text-stone-400">{order.code}</span>
                     </div>
-                    <p className="mt-2 text-sm font-semibold">
-                      {order.product}
-                    </p>
                     <p className="mt-1 text-xs text-stone-400">
-                      {order.productLine
-                        ? PRODUCT_LINE_LABELS[order.productLine]
-                        : "Perfil de café"}{" "}
-                      • {order.blendName} • a granel
+                      {order.blendName} • a granel
                     </p>
                   </div>
                   <div className="grid flex-1 grid-cols-2 gap-4 sm:grid-cols-4">

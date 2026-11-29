@@ -69,7 +69,7 @@ export class OperationsFlowController {
           pl.name AS "lineName",
           pl."sortOrder" AS "lineSortOrder",
           p.id AS "productId",
-          p.name AS "profileName",
+          p.name || CASE po."roastPurpose"::text WHEN 'ESPRESSO' THEN ' · Espresso' WHEN 'FILTRO' THEN ' · Filtro' ELSE '' END AS "profileName",
           COALESCE(SUM(w."availableKg"), 0)::float AS "physicalKg",
           COALESCE(SUM(w."reservedKg"), 0)::float AS "reservedKg",
           COALESCE(SUM(GREATEST(w."availableKg" - w."reservedKg", 0)), 0)::float AS "availableKg",
@@ -83,8 +83,8 @@ export class OperationsFlowController {
         WHERE w."companyId" = $1
           AND w."availableKg" > 0.0005
           AND pl.code::text IN ('SUPERIOR', 'GOURMET', 'CLASSICOS', 'EPICOS', 'RAROS')
-        GROUP BY pl.code, pl.name, pl."sortOrder", p.id, p.name
-        ORDER BY pl."sortOrder", p.name`,
+        GROUP BY pl.code, pl.name, pl."sortOrder", p.id, p.name, po."roastPurpose"
+        ORDER BY pl."sortOrder", p.name, po."roastPurpose"`,
         actor.companyId,
       )
       .catch(() => []);
