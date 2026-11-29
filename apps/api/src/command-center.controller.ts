@@ -2,7 +2,7 @@ import { BadRequestException, Body, Controller, Delete, ForbiddenException, Get,
 import { prisma } from "@bbos/database";
 import type { Request } from "express";
 import { AuthService } from "./auth.service";
-import { NOT_INTERNAL } from "./bi-data";
+import { NOT_INTERNAL, loadCostContext, loadSaleItems } from "./bi-data";
 import { SALES_GROUPS, dailySalesGroups, groupSales, monthlySalesGroups, salesGroup } from "./sales-group";
 import { channelPanel, dailySeries, lineCosts, orderChannel, roastedCostPerKg, shipQueue, shortItem, weightedLoss } from "./performance-overview";
 import {
@@ -10,6 +10,7 @@ import {
   marketplaceOrderList,
   marketplaceShipState,
   monthMargin,
+  monthCostTotals,
   orderShipState,
   salesOfTheDay,
   payerDelays,
@@ -68,23 +69,12 @@ export class CommandCenterController {
       marginRows, goals, deliveredRows, receivedRows, firstOrderRows, prospectRows, visitRows,
       channelRows, topRows, orderHistory, paidRows, snoozes, directRows,
     ] = await Promise.all([
-      db.$queryRawUnsafe<any[]>(
-        // Custo por unidade: o cadastrado no produto ou o último cálculo de Custos e margens.
-        `SELECT COALESCE(SUM(i."totalAmount"),0)::float AS revenue,
-                COALESCE(SUM(CASE WHEN unit.cost>0 THEN i."totalAmount" END),0)::float AS "costedRevenue",
-                COALESCE(SUM(CASE WHEN unit.cost>0 THEN i.quantity*unit.cost END),0)::float AS cost
-           FROM "SalesOrderItem" i
-           JOIN "SalesOrder" o ON o.id=i."salesOrderId"
-           LEFT JOIN "ProductVariant" v ON v.id=i."productVariantId"
-           LEFT JOIN LATERAL (
-             SELECT COALESCE(NULLIF(v."unitCost",0),(
-               SELECT s."costPerUnit" FROM "CostCalculationSnapshot" s
-                WHERE s."productVariantId"=i."productVariantId" AND s."costPerUnit">0
-                ORDER BY s."createdAt" DESC LIMIT 1)) AS cost
-           ) unit ON TRUE
-          WHERE o."companyId"=$1 AND o."orderType"='COMMERCIAL' AND o.status::text<>'CANCELLED' AND o."orderedAt">=$2`,
-        companyId, month.start,
-      ),
+      // Mesma regra da aba Margem da Inteligência: custo do café verde das
+      // torras (÷ kg torrado) + embalagem por pacote. Sem venda de conta interna.
+      Promise.all([
+        loadSaleItems(db, companyId, month.start, new Date(now.getTime() + 86_400_000)),
+        loadCostContext(db, companyId, yearAgo),
+      ]).then(([items, ctx]) => [monthCostTotals(items, ctx.costs, ctx.packagingPerUnit)]),
       db.$queryRawUnsafe<any[]>(
         `SELECT month,"salesTarget"::float AS "salesTarget","volumeTargetKg"::float AS "volumeTargetKg","updatedByName","updatedAt"
            FROM "CommandCenterGoal" WHERE "companyId"=$1 AND month IN ($2,$3)`,
