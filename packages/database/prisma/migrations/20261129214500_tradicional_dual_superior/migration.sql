@@ -1,6 +1,6 @@
 -- Cria a linha Superior em cada empresa que já tem linhas (o cadastro oficial
 -- também cria sozinho; aqui garantimos antes de mover o produto) e move o
--- "Tradicional Dual 1 KG" da Gourmet para a Superior. Histórico de vendas e
+-- "Tradicional Dual 1 KG" e o "Espresso 01 kg" da Gourmet para a Superior. Histórico de vendas e
 -- ordens de produção não mudam.
 INSERT INTO "ProductLine" (id, "companyId", code, name, slug, description, positioning, "sortOrder", active, "createdAt", "updatedAt")
 SELECT 'pl-superior-' || c."companyId", c."companyId", 'SUPERIOR'::"ProductLineCode", 'Superior', 'superior',
@@ -16,7 +16,7 @@ UPDATE "Product" p
  WHERE p."productLineId" = g.id
    AND g.code = 'GOURMET'::"ProductLineCode"
    AND s."companyId" = g."companyId" AND s.code = 'SUPERIOR'::"ProductLineCode"
-   AND p.code = 'TRADICIONAL_DUAL_1_KG'
+   AND p.code IN ('TRADICIONAL_DUAL_1_KG', 'ESPRESSO_01_KG')
    AND NOT EXISTS (SELECT 1 FROM "Product" d WHERE d."productLineId" = s.id AND (d.code = p.code OR d.slug = p.slug));
 
 -- O café de 1 kg da Gourmet (código ESPRESSO_GOURMET_1_KG) passa a se chamar
@@ -26,3 +26,11 @@ UPDATE "Product" p
   FROM "ProductLine" g
  WHERE p."productLineId" = g.id AND g.code = 'GOURMET'::"ProductLineCode"
    AND p.code = 'ESPRESSO_GOURMET_1_KG' AND p.name <> 'Espresso Gourmet';
+
+-- O café de 1 kg (código ESPRESSO_01_KG), já na Superior, passa a se chamar
+-- "Espresso Superior 01 kg". Código, SKU, preço e histórico não mudam.
+UPDATE "Product" p
+   SET name = 'Espresso Superior 01 kg', "updatedAt" = now()
+  FROM "ProductLine" s
+ WHERE p."productLineId" = s.id AND s.code = 'SUPERIOR'::"ProductLineCode"
+   AND p.code = 'ESPRESSO_01_KG' AND p.name <> 'Espresso Superior 01 kg';
