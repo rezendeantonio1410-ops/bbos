@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 
 const links = [
+  ["/financeiro/visao-geral", "Visão geral"],
   ["/financeiro", "Visão"],
   ["/financeiro/receber", "Receber"],
   ["/financeiro/pagar", "Pagar"],

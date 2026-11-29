@@ -182,7 +182,7 @@ function Strategic(props: Parameters<typeof CentralLevels>[0] & { groups: Groups
         <Kpi href="/vendas/visao-geral" title={`Faturamento · ${monthName}`} value={compact(revenue)} note={previous > 0 ? <>{times(revenue, previous)}o mês passado no mesmo período</> : "sem o mês anterior para comparar"} />
         <Kpi href="/bi" title="Margem de contribuição" tag="estimada" value={margin.percent === null ? "—" : `${Math.round(margin.percent)}%`} note={margin.percent === null ? "falta custo nos lotes" : `depois do café, embalagem, taxas e frete · ${margin.coverage}% das vendas com custo`} />
         <Kpi href="/producao" title={`Café torrado · ${monthName}`} value={roastNow ? kg(roastNow.kg) : "—"} note={roastNow ? <>{roastPrev && roastPrev.kg > 0 ? <>{times(roastNow.kg, roastPrev.kg)}{monthShort(roastPrev.key)} ({kg(roastPrev.kg)}) · </> : null}{roastNow.batches} torras</> : "nenhuma torra no mês"} />
-        <Kpi href="/financeiro/fluxo-caixa" title="Caixa hoje" value={cash.balance === null ? "—" : brl.format(cash.balance)} note={cash.asOf ? `extrato de ${ddmm(cash.asOf)} + o que foi lançado depois` : "importe o extrato do Itaú"} />
+        <Kpi href="/financeiro/visao-geral" title="Caixa hoje" value={cash.balance === null ? "—" : brl.format(cash.balance)} note={cash.asOf ? `extrato de ${ddmm(cash.asOf)} + o que foi lançado depois` : "importe o extrato do Itaú"} />
       </div>
       <Goals {...props} revenue={revenue} />
       <div className="mt-3 grid gap-3 xl:grid-cols-[1.55fr_1fr]">
