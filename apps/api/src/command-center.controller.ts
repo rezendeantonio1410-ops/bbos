@@ -458,6 +458,60 @@ export class CommandCenterController {
   }
 
   /**
+   * Café verde · visão geral: estoque livre por lote, cobertura no ritmo de
+   * torra, compras por situação, custo médio, parcelas a pagar e consumo por
+   * mês. Liderança e indústria.
+   */
+  @Get("green-overview")
+  @Header("Cache-Control", "private, no-store")
+  async greenOverview(@Req() req: Request) {
+    const actor = await this.actor(req);
+    if (!["ADMIN", "EXECUTIVE", "INDUSTRIAL"].includes(String(actor.role))) throw new ForbiddenException("Visão geral de café verde disponível para liderança e indústria.");
+    const c = actor.companyId;
+    const since30 = new Date(Date.now() - 30 * 86_400_000);
+    const sixMonths = new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth() - 5, 1, 3));
+    const [lots, purchases, installments, used30, monthly] = await Promise.all([
+      this.database.$queryRawUnsafe<Array<{ id: string; code: string | null; origin: string | null; variety: string | null; status: string; current: number; reserved: number; cost: number; score: number | null }>>(
+        `SELECT id,code,origin,variety,status::text AS status,"currentWeightKg"::float AS current,"reservedWeightKg"::float AS reserved,
+                "purchaseCost"::float AS cost,"qualityScore"::float AS score
+           FROM "CoffeeLot" WHERE "companyId"=$1 AND "currentWeightKg">0 ORDER BY "receivedAt" DESC LIMIT 40`, c),
+      this.database.$queryRawUnsafe<Array<{ approval: string; operational: string; acceptance: string; n: number; kg: number; value: number }>>(
+        `SELECT "approvalStatus"::text AS approval,"operationalStatus"::text AS operational,"externalAcceptanceStatus"::text AS acceptance,
+                COUNT(*)::int AS n,COALESCE(SUM("contractedWeightKg"),0)::float AS kg,COALESCE(SUM("totalValue"),0)::float AS value
+           FROM "GreenCoffeePurchase" WHERE "companyId"=$1 GROUP BY 1,2,3`, c),
+      this.database.$queryRawUnsafe<Array<{ due: string | null; amount: number; payable: boolean }>>(
+        `SELECT to_char(i."dueDate",'YYYY-MM-DD') AS due,i.amount::float AS amount,(i."accountsPayableId" IS NOT NULL) AS payable
+           FROM "GreenCoffeePurchaseInstallment" i JOIN "GreenCoffeePurchase" p ON p.id=i."purchaseId"
+          WHERE p."companyId"=$1 AND i.status::text IN ('PLANNED','COMMITTED')
+            -- Mesma regra do Financeiro: parcela com conta a pagar já está lá (e pode estar paga);
+            -- vencida antes do início do caixa já foi acertada fora do extrato.
+            AND i."accountsPayableId" IS NULL
+            AND i."dueDate" >= COALESCE((SELECT "cashStartDate" FROM "FinanceSettings" WHERE "companyId"=$1), '1900-01-01'::date)
+          ORDER BY i."dueDate" NULLS LAST LIMIT 20`, c).catch(() => []),
+      this.database.$queryRawUnsafe<Array<{ green: number }>>(
+        `SELECT COALESCE(SUM("greenInputKg"),0)::float AS green FROM "ProductionBatch" WHERE "companyId"=$1 AND "completedAt">=$2`, c, since30),
+      this.database.$queryRawUnsafe<Array<{ key: string; green: number; roasted: number }>>(
+        `SELECT to_char(("completedAt" AT TIME ZONE 'UTC') AT TIME ZONE 'America/Sao_Paulo','YYYY-MM') AS key,
+                COALESCE(SUM("greenInputKg"),0)::float AS green,COALESCE(SUM("roastedOutputKg"),0)::float AS roasted
+           FROM "ProductionBatch" WHERE "companyId"=$1 AND "completedAt">=$2 GROUP BY 1 ORDER BY 1`, c, sixMonths),
+    ]);
+    const freeKg = lots.filter((l) => l.status === "APPROVED").reduce((s, l) => s + Math.max(0, l.current - l.reserved), 0);
+    const perDay = (used30[0]?.green ?? 0) / 30;
+    const kgBought = purchases.reduce((s, p) => s + p.kg, 0);
+    const valueBought = purchases.reduce((s, p) => s + p.value, 0);
+    return {
+      freeKg: Math.round(freeKg * 10) / 10,
+      coverageDays: perDay > 0 ? Math.round(freeKg / perDay) : null,
+      used30: Math.round((used30[0]?.green ?? 0) * 10) / 10,
+      avgPricePerKg: kgBought > 0 ? Math.round((valueBought / kgBought) * 100) / 100 : null,
+      lots,
+      purchases,
+      installments,
+      monthly,
+    };
+  }
+
+  /**
    * Pedidos de marketplace (ex.: Mercado Livre) de hoje, 7 dias ou do mês, para
    * a página aberta pelo card "Vendas de hoje". Mostra o que foi vendido, a
    * cidade de entrega e a situação; não expõe dados pessoais do comprador.

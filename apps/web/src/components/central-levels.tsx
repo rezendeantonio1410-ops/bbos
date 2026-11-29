@@ -519,7 +519,7 @@ function ThisWeek({ week, marketplace }: { week: Parameters<typeof CentralLevels
   const g = week.green.days;
   const items: Array<{ href: string; title: string; detail: string; pill: string; tone: "amb" | "ok" | "gray" | "red" }> = [
     {
-      href: "/estoque", title: "Café verde",
+      href: "/cafe-verde/visao-geral", title: "Café verde",
       detail: `${kg(week.green.freeKg)} livres${g !== null && g !== undefined ? ` · dura cerca de ${g} dias no ritmo atual` : ""}`,
       pill: g === null || g === undefined ? "—" : `~${g} dias`, tone: g === null || g === undefined ? "gray" : g < 15 ? "red" : g < 45 ? "amb" : "ok",
     },

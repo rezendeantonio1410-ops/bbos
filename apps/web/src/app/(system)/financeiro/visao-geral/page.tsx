@@ -81,13 +81,13 @@ export default function FinanceOverviewPage() {
         <OverviewCard title="Caixa" sub="saldo previsto no fim de cada semana" kpi={data.cash === null ? "—" : brl.format(data.cash)} note={<>hoje</>} foot={{ label: "Abrir o fluxo de caixa completo", href: "/financeiro/fluxo-caixa" }}>
           {shown.length > 0 && <div className="px-4 pb-3 pt-1"><MiniBars values={shown.map((w) => Math.max(0, w.end))} labels={shown.map((w) => ddmm(w.from))} highlight={low} /></div>}
         </OverviewCard>
-        <OverviewCard title="Pior momento previsto" sub="só com o que está lançado" kpi={shown.length ? brl.format(shown[low]!.end) : "—"} note={shown.length ? <>semana de<br />{ddmm(shown[low]!.from)}</> : null} foot={{ label: "Ver a semana no fluxo de caixa", href: "/financeiro/fluxo-caixa" }}>
+        <OverviewCard title="Pior momento previsto" sub="só com o que está lançado" action={shown[low] && shown[low]!.end < 0 ? { label: "Antecipar cobranças", href: "/financeiro/receber", why: "Antecipar o que vence antes dessa semana reduz o aperto.", tone: "attention" } : null} kpi={shown.length ? brl.format(shown[low]!.end) : "—"} note={shown.length ? <>semana de<br />{ddmm(shown[low]!.from)}</> : null} foot={{ label: "Ver a semana no fluxo de caixa", href: "/financeiro/fluxo-caixa" }}>
           <p className={`px-4 pb-3 text-[13px] ${shown[low] && shown[low]!.end < 0 ? "text-red-800" : "text-stone-600"}`}>{shown[low] && shown[low]!.end < 0 ? "Desafio: sem vendas novas o saldo fica negativo nesta semana. Antecipar cobranças e manter o ritmo de vendas resolve." : "O saldo previsto fica positivo no período."}</p>
         </OverviewCard>
         <OverviewCard title="A receber" sub="por semana de vencimento" kpi={brl.format(sum(receivables))} note={<>{receivables.length} títulos</>} foot={{ label: "Abrir contas a receber", href: "/financeiro/receber" }}>
           <OverviewRows max={Math.max(...inWeeks.map(([, v]) => v.amount), 1)} rows={inWeeks.map(([k, v]) => ({ key: k, label: `semana de ${ddmm(k)}`, value: brl.format(v.amount), bar: v.amount, count: v.n, href: "/financeiro/receber" }))} />
         </OverviewCard>
-        <OverviewCard title="Vencidos" sub="a receber e a pagar">
+        <OverviewCard title="Vencidos" sub="a receber e a pagar" action={overdueIn.length ? { label: "Cobrar vencidos", href: "/financeiro/receber", why: `${brl.format(sum(overdueIn))} vencidos a receber.`, tone: "urgent" } : overdueOut.length ? { label: "Conferir contas a pagar", href: "/financeiro/pagar", why: "Há contas a pagar vencidas: confira se já foram pagas e dê baixa.", tone: "attention" } : { label: "Ver a receber", href: "/financeiro/receber", why: "Nada vencido. Bom trabalho!", tone: "ok" }}>
           <OverviewRows max={Math.max(sum(overdueIn), sum(overdueOut), 1)} rows={[
             { key: "in", label: "a receber vencido", value: brl.format(sum(overdueIn)), bar: sum(overdueIn), count: overdueIn.length, href: "/financeiro/receber" },
             { key: "out", label: "a pagar vencido", value: brl.format(sum(overdueOut)), bar: sum(overdueOut), count: overdueOut.length, href: "/financeiro/pagar" },
