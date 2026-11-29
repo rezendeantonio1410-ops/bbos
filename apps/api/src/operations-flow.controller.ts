@@ -82,7 +82,7 @@ export class OperationsFlowController {
         JOIN "ProductLine" pl ON pl.id = p."productLineId"
         WHERE w."companyId" = $1
           AND w."availableKg" > 0.0005
-          AND pl.code::text IN ('GOURMET', 'CLASSICOS', 'EPICOS', 'RAROS')
+          AND pl.code::text IN ('SUPERIOR', 'GOURMET', 'CLASSICOS', 'EPICOS', 'RAROS')
         GROUP BY pl.code, pl.name, pl."sortOrder", p.id, p.name
         ORDER BY pl."sortOrder", p.name`,
         actor.companyId,

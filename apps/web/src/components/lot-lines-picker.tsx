@@ -4,6 +4,7 @@ import { useState } from "react";
 import { getApiBaseUrl } from "@/lib/api-url";
 
 export const ROASTED_LINES = [
+  { code: "SUPERIOR", label: "Superior" },
   { code: "GOURMET", label: "Gourmet" },
   { code: "CLASSICOS", label: "Clássicos" },
   { code: "EPICOS", label: "Épicos" },

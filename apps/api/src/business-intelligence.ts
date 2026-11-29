@@ -11,15 +11,16 @@
 
 export type CostSource = "MANUAL" | "ROASTS" | "LINE" | "AVERAGE" | "NONE";
 
-export const ROASTED_LINES = ["RAROS", "EPICOS", "CLASSICOS", "GOURMET"] as const;
+/** Qualidade crescente: Superior → Gourmet → Clássicos → Épicos → Raros. */
+export const ROASTED_LINES = ["SUPERIOR", "GOURMET", "CLASSICOS", "EPICOS", "RAROS"] as const;
 export type RoastedLine = (typeof ROASTED_LINES)[number];
-export const LINE_LABEL: Record<RoastedLine, string> = { RAROS: "Raros", EPICOS: "Épicos", CLASSICOS: "Clássicos", GOURMET: "Gourmet" };
+export const LINE_LABEL: Record<RoastedLine, string> = { RAROS: "Raros", EPICOS: "Épicos", CLASSICOS: "Clássicos", GOURMET: "Gourmet", SUPERIOR: "Superior" };
 
 /** Linhas de uso do lote de café verde: até 3, sem repetir. */
 export function parseIntendedLines(value: unknown): RoastedLine[] {
   if (!Array.isArray(value)) throw new Error("Escolha as linhas em que o café será usado.");
   const lines = [...new Set(value.map((item) => String(item).trim().toUpperCase()))];
-  if (lines.some((line) => !(ROASTED_LINES as readonly string[]).includes(line))) throw new Error("Linha inválida. Use Raros, Épicos, Clássicos ou Gourmet.");
+  if (lines.some((line) => !(ROASTED_LINES as readonly string[]).includes(line))) throw new Error("Linha inválida. Use Raros, Épicos, Clássicos, Gourmet ou Superior.");
   if (lines.length > 3) throw new Error("Escolha no máximo 3 linhas para o lote.");
   return lines as RoastedLine[];
 }

@@ -26,6 +26,7 @@ import {
 import { Badge, Card } from "@bbos/ui";
 import { calculateSalesLineDiscount } from "@bbos/shared";
 import { getApiBaseUrl } from "@/lib/api-url";
+import { LineProductPicker } from "@/components/line-product-picker";
 import { OrderBillingPdfButton } from "@/components/order-billing-pdf-button";
 import { OrderDeliveryDateChange } from "@/components/order-delivery-date-change";
 import { OrderDueDateChange } from "@/components/order-due-date-change";
@@ -178,6 +179,8 @@ type ShippingSummary = {
 
 type DraftOrderLine = {
   id: string;
+  /** Linha escolhida antes do produto (filtra a lista de produtos). */
+  lineCode?: string;
   variantId: string;
   quantity: number;
   discountAmount?: string;
@@ -1512,30 +1515,20 @@ function EditDraftOrder({
                     key={line.id}
                     className="grid gap-2 rounded-xl bg-stone-50 p-3 sm:grid-cols-[1fr_90px_110px_36px] sm:items-end"
                   >
-                    <Field label="Produto / apresentação">
-                      <select
-                        value={line.variantId}
-                        onChange={(event) =>
+                    <Field label="Linha · produto">
+                      <LineProductPicker
+                        variants={variants}
+                        lineCode={line.lineCode}
+                        variantId={line.variantId}
+                        takenIds={lines.filter((item) => item.id !== line.id).map((item) => item.variantId)}
+                        onChange={(next) =>
                           setLines((current) =>
                             current.map((item) =>
-                              item.id === line.id
-                                ? { ...item, variantId: event.target.value }
-                                : item,
+                              item.id === line.id ? { ...item, ...next } : item,
                             ),
                           )
                         }
-                      >
-                        <option value="">Selecione</option>
-                        {variants.map((variant) => (
-                          <option
-                            key={variant.productVariantId}
-                            value={variant.productVariantId}
-                          >
-                            {variant.line} · {variant.product} ·{" "}
-                            {presentationLabel(variant.presentationGrams)}
-                          </option>
-                        ))}
-                      </select>
+                      />
                     </Field>
                     <Field label="Quantidade">
                       <input
@@ -2843,45 +2836,30 @@ function NewOrder({
                     <div className="grid grid-cols-2 items-end gap-1.5 sm:grid-cols-[minmax(0,1fr)_72px_100px_104px_122px_108px_30px]">
                       <div className="col-span-2 sm:col-span-1">
                         <p className="mb-1 text-[9px] font-bold uppercase tracking-wider text-stone-400">
-                          Produto / apresentação
+                          Linha · produto
                         </p>
-                        <select
+                        <LineProductPicker
+                          variants={variants}
                           disabled={!customerId}
-                          value={line.variantId}
-                          onChange={(event) =>
+                          lineCode={line.lineCode}
+                          variantId={line.variantId}
+                          showSku
+                          takenIds={lines.filter((item) => item.id !== line.id).map((item) => item.variantId)}
+                          onChange={(next) =>
                             setLines((current) =>
                               current.map((item) =>
                                 item.id === line.id
                                   ? {
                                       ...item,
-                                      variantId: event.target.value,
-                                      discountAmount: "",
+                                      ...next,
+                                      discountAmount:
+                                        next.variantId === item.variantId ? item.discountAmount : "",
                                     }
                                   : item,
                               ),
                             )
                           }
-                          className="w-full rounded-lg border bg-white px-2.5 py-1.5 text-xs disabled:cursor-not-allowed disabled:bg-stone-100 disabled:text-stone-400"
-                        >
-                          <option value="">Selecione</option>
-                          {variants.map((variant) => (
-                            <option
-                              key={variant.productVariantId}
-                              value={variant.productVariantId}
-                              disabled={lines.some(
-                                (item) =>
-                                  item.id !== line.id &&
-                                  item.variantId === variant.productVariantId,
-                              )}
-                            >
-                              {variant.product} ·{" "}
-                              {variant.presentationGrams >= 1000
-                                ? `${variant.presentationGrams / 1000} kg`
-                                : `${variant.presentationGrams} g`}{" "}
-                              · {variant.sku}
-                            </option>
-                          ))}
-                        </select>
+                        />
                       </div>
                       <div>
                         <p className="mb-1 text-[9px] font-bold uppercase tracking-wider text-stone-400">

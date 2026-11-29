@@ -123,6 +123,7 @@ export function channelPanel(sales: Sale[], o: { today: string; monthKey: string
 }
 
 export const LINE_ORDER = [
+  { key: "SUPERIOR", label: "Superior" },
   { key: "GOURMET", label: "Gourmet" },
   { key: "CLASSICOS", label: "Clássicos" },
   { key: "EPICOS", label: "Épicos" },
@@ -158,7 +159,7 @@ export function lineCosts(
 }
 
 export type LineMismatch = { lotCode: string; lotLines: string[]; productLine: string; lotCostPerKg: number | null; lineCostPerKg: number | null; impact: "PROFIT" | "QUALITY" | "UNKNOWN"; message: string };
-const LABEL: Record<string, string> = { GOURMET: "Gourmet", CLASSICOS: "Clássicos", EPICOS: "Épicos", RAROS: "Raros" };
+const LABEL: Record<string, string> = { SUPERIOR: "Superior", GOURMET: "Gourmet", CLASSICOS: "Clássicos", EPICOS: "Épicos", RAROS: "Raros" };
 const brl2 = (n: number) => `R$ ${n.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 /**

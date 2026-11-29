@@ -39,7 +39,7 @@ const brl2 = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL"
 const num = (v: number, d = 0) => v.toLocaleString("pt-BR", { maximumFractionDigits: d });
 const short = (v: number) => (Math.abs(v) >= 1000 ? `R$ ${num(v / 1000, 1)} mil` : brl.format(v));
 
-const LINE_LABEL: Record<string, string> = { RAROS: "Raros", EPICOS: "Épicos", CLASSICOS: "Clássicos", GOURMET: "Gourmet" };
+const LINE_LABEL: Record<string, string> = { RAROS: "Raros", EPICOS: "Épicos", CLASSICOS: "Clássicos", GOURMET: "Gourmet", SUPERIOR: "Superior" };
 const SOURCE: Record<Source, { label: string; tone: string; help: string }> = {
   MANUAL: { label: "Ajuste manual", tone: "bg-violet-100 text-violet-800", help: "valor informado por José ou Suzi" },
   ROASTS: { label: "Torras reais", tone: "bg-emerald-100 text-emerald-800", help: "lotes usados nas torras ÷ kg torrado" },

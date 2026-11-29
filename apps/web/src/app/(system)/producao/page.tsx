@@ -391,7 +391,7 @@ function NewOrderWizard({
 }) {
   const [step, setStep] = useState(0);
   const [catalog, setCatalog] = useState<CatalogProduct[]>([]);
-  const [line, setLine] = useState<ProductLine>(ROASTED_PRODUCT_LINES[0]);
+  const [line, setLine] = useState<ProductLine>("RAROS");
   const [productId, setProductId] = useState("");
   const productionProfiles = catalog.filter(isProductionProfile);
   const productsForLine = productionProfiles.filter(
