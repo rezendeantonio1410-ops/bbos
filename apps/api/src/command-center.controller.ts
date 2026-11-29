@@ -3,7 +3,7 @@ import { prisma } from "@bbos/database";
 import type { Request } from "express";
 import { AuthService } from "./auth.service";
 import { NOT_INTERNAL } from "./bi-data";
-import { SALES_GROUPS, dailySalesGroups, groupSales, monthlySalesGroups } from "./sales-group";
+import { SALES_GROUPS, dailySalesGroups, groupSales, monthlySalesGroups, salesGroup } from "./sales-group";
 import {
   itemLabel,
   marketplaceOrderList,
@@ -364,6 +364,59 @@ export class CommandCenterController {
         months: monthlySalesGroups(rows, `${local.getUTCFullYear()}-01`, todayIso).map((m) => ({ key: m.key, total: m.total })),
       },
       roast: roast.map((r) => ({ key: r.key, kg: Math.round(Number(r.kg) * 10) / 10, green: Math.round(Number(r.green) * 10) / 10, batches: Number(r.batches) })),
+    };
+  }
+
+  /**
+   * Visão geral de Vendas (padrão "overview page"): o mês por grupo (da mesma
+   * conta de sales-groups), maiores clientes, pedidos em aberto por situação,
+   * a receber por semana e a margem. Só liderança.
+   */
+  @Get("sales-overview")
+  @Header("Cache-Control", "private, no-store")
+  async salesOverview(@Req() req: Request) {
+    const actor = await this.actor(req);
+    if (!["ADMIN", "EXECUTIVE"].includes(String(actor.role))) throw new ForbiddenException("Só a liderança vê a visão geral de vendas.");
+    const monthStart = saoPauloMonth(new Date()).start;
+    const [groups, insights, customers, open, receivables] = await Promise.all([
+      this.salesGroups(req),
+      this.insights(req).catch(() => null),
+      this.database.$queryRawUnsafe<Array<{ id: string; name: string; segment: string | null; partnerB2B: boolean; webStore: boolean; orders: number; revenue: number }>>(
+        `SELECT c.id,c.name,c.segment,
+                bool_or(EXISTS (SELECT 1 FROM "StorefrontPartnerCustomer" l JOIN "User" pu ON pu."storefrontPartnerId"=l."partnerId"
+                          WHERE l."customerId"=o."customerId" AND pu.role::text='PARTNER')
+                 OR EXISTS (SELECT 1 FROM "User" pu WHERE pu."storefrontPartnerId"=o."createdByStorefrontPartnerId" AND pu.role::text='PARTNER')) AS "partnerB2B",
+                bool_or(COALESCE(o."orderNumber",'') LIKE 'WEB-%') AS "webStore",
+                COUNT(*)::int AS orders,SUM(o."totalAmount")::float AS revenue
+           FROM "SalesOrder" o JOIN "Customer" c ON c.id=o."customerId"
+          WHERE o."companyId"=$1 AND o."orderType"='COMMERCIAL' AND o.status::text<>'CANCELLED' AND o."orderedAt">=$2 AND ${NOT_INTERNAL}
+          GROUP BY c.id,c.name,c.segment ORDER BY revenue DESC LIMIT 30`,
+        actor.companyId, monthStart,
+      ),
+      this.database.$queryRawUnsafe<Array<{ id: string; number: string; customer: string; status: string; expected: string | null; total: number }>>(
+        `SELECT o.id,COALESCE(o."orderNumber",o.code) AS number,c.name AS customer,o.status::text AS status,
+                to_char(o."expectedDeliveryDate",'YYYY-MM-DD') AS expected,o."totalAmount"::float AS total
+           FROM "SalesOrder" o JOIN "Customer" c ON c.id=o."customerId"
+          WHERE o."companyId"=$1 AND o."orderType"='COMMERCIAL'
+            AND o.status::text IN ('CONFIRMED','RESERVED','IN_PRODUCTION','PICKING','READY_TO_SHIP')
+          ORDER BY o."expectedDeliveryDate" NULLS LAST LIMIT 40`,
+        actor.companyId,
+      ),
+      this.database.$queryRawUnsafe<Array<{ week: string; amount: number; count: number; overdue: boolean }>>(
+        `SELECT to_char(date_trunc('week',"dueDate"),'YYYY-MM-DD') AS week,SUM("openAmount")::float AS amount,COUNT(*)::int AS count,
+                bool_or("dueDate"::date < (now() AT TIME ZONE 'America/Sao_Paulo')::date) AS overdue
+           FROM "AccountsReceivable" WHERE "companyId"=$1 AND status::text IN ('OPEN','PARTIAL','OVERDUE') AND "openAmount">0
+          GROUP BY 1 ORDER BY 1 LIMIT 12`,
+        actor.companyId,
+      ),
+    ]);
+    return {
+      ...groups,
+      margin: insights?.margin ?? null,
+      goal: insights?.goal ?? null,
+      customers: customers.map((c) => ({ id: c.id, name: c.name, group: salesGroup(c), orders: c.orders, revenue: Math.round(c.revenue * 100) / 100 })),
+      openOrders: open.map((o) => ({ ...o, total: Math.round(o.total * 100) / 100 })),
+      receivables: receivables.map((r) => ({ week: r.week, amount: Math.round(r.amount * 100) / 100, count: r.count, overdue: r.overdue })),
     };
   }
 

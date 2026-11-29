@@ -179,7 +179,7 @@ function Strategic(props: Parameters<typeof CentralLevels>[0] & { groups: Groups
   return (
     <>
       <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
-        <Kpi href="/pedidos" title={`Faturamento · ${monthName}`} value={compact(revenue)} note={previous > 0 ? <>{times(revenue, previous)}o mês passado no mesmo período</> : "sem o mês anterior para comparar"} />
+        <Kpi href="/vendas/visao-geral" title={`Faturamento · ${monthName}`} value={compact(revenue)} note={previous > 0 ? <>{times(revenue, previous)}o mês passado no mesmo período</> : "sem o mês anterior para comparar"} />
         <Kpi href="/bi" title="Margem de contribuição" tag="estimada" value={margin.percent === null ? "—" : `${Math.round(margin.percent)}%`} note={margin.percent === null ? "falta custo nos lotes" : `depois do café, embalagem, taxas e frete · ${margin.coverage}% das vendas com custo`} />
         <Kpi href="/producao" title={`Café torrado · ${monthName}`} value={roastNow ? kg(roastNow.kg) : "—"} note={roastNow ? <>{roastPrev && roastPrev.kg > 0 ? <>{times(roastNow.kg, roastPrev.kg)}{monthShort(roastPrev.key)} ({kg(roastPrev.kg)}) · </> : null}{roastNow.batches} torras</> : "nenhuma torra no mês"} />
         <Kpi href="/financeiro/fluxo-caixa" title="Caixa hoje" value={cash.balance === null ? "—" : brl.format(cash.balance)} note={cash.asOf ? `extrato de ${ddmm(cash.asOf)} + o que foi lançado depois` : "importe o extrato do Itaú"} />
@@ -415,7 +415,7 @@ function WhereFrom({ months }: { months: MonthGroups[] }) {
         const y = (v: number) => 18 - (v / mx) * 15;
         const pct = (g.revenue / total) * 100;
         return (
-          <Link key={g.name} href="/pedidos" className="grid grid-cols-[1fr_88px_52px_64px] items-center gap-2.5 border-b border-stone-100 py-2 hover:bg-stone-50">
+          <Link key={g.name} href={`/vendas/visao-geral?grupo=${encodeURIComponent(g.name)}`} className="grid grid-cols-[1fr_88px_52px_64px] items-center gap-2.5 border-b border-stone-100 py-2 hover:bg-stone-50">
             <div><p className="text-[13.5px] font-semibold">{GROUP_SHORT[g.name] ?? g.name}</p><div className="mt-1 h-[5px] rounded-full bg-stone-100"><i className="block h-full rounded-full" style={{ width: `${(g.revenue / top) * 100}%`, background: i === 0 ? "#1f6b4f" : "#6b716e" }} /></div></div>
             <div className="text-right text-[13.5px] font-extrabold">{brl.format(g.revenue)}<small className="block text-[11.5px] font-medium text-stone-500">{pct < 1 ? pct.toLocaleString("pt-BR", { maximumFractionDigits: 1 }) : Math.round(pct)}%</small></div>
             <div className="text-right text-[12.5px]">{delta(g.name, g.revenue)}</div>
@@ -475,7 +475,7 @@ function Commercial({ data }: { data: GroupsData }) {
         <span><i className="mr-1.5 inline-block size-2.5 rounded-[3px] align-[-1px] bg-[#c9b3a0]" />vendas do período</span>
         <span><i className="mr-1.5 inline-block size-2.5 rounded-[3px] align-[-1px] bg-[#6b4226]" />período atual</span>
         <span><i className="mr-1.5 inline-block h-[3px] w-4 rounded align-middle" style={{ background: "repeating-linear-gradient(90deg,#111413 0 6px,transparent 6px 10px)" }} />tendência</span>
-        <Link href="/pedidos" className="ml-auto font-bold text-[#1f6b4f]">Ver pedidos ›</Link>
+        <Link href="/vendas/visao-geral" className="ml-auto font-bold text-[#1f6b4f]">Visão geral de vendas ›</Link>
       </div>
     </div>
   );
