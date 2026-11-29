@@ -12,6 +12,7 @@ test("histórico: só papéis válidos, começa e termina no usuário", () => {
 test("sistema: Bispo tem o manual do BBOS; parceiro só o portal, sem dados internos", () => {
   assert.match(bisuSystem("bispo"), /Central de comando/);
   assert.match(bisuSystem("bispo"), /desafio/);
+  assert.match(bisuSystem("bispo"), /Antecipe-se/);
   assert.match(bisuSystem("partner", "Signa"), /Quando tiver dúvida/);
   const partner = bisuSystem("partner", "Signa Coffee");
   assert.match(partner, /Signa Coffee/);
