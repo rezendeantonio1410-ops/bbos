@@ -52,17 +52,27 @@ Regra de grupos de venda (fonte única): `apps/api/src/sales-group.ts`. A Signa 
 
 ## 5. Identidade visual
 
-**Ideia aprovada para explorar:** o símbolo é uma **digital** (de indicador ou polegar). Cada sulco da digital é também uma **rua de café plantada em curva de nível**, como nos morros do Paraná, e o traço único lembra uma **assinatura**: a marca de quem decide.
+**Conceito escolhido: "Duas digitais, um mundo".**
 
-Caminhos em estudo:
-- **A · Digital-lavoura:** sulcos = ruas de café, pontos = pés plantados, grão de café no centro.
-- **B · Assinatura:** uma linha contínua que gira como digital e sai num traço de assinatura sob o nome.
-- **C · Morro em curva de nível:** meia digital que vira um morro plantado ao amanhecer; o ponto é o sol ou o grão.
+- **José e Suzi:** duas digitais que nascem separadas e se fundem num mundo só. Os sulcos de dentro são de cada um; os de fora são dos dois. O nome já diz: **BI** (Bispo) + **SU** (Suzi).
+- **23 sulcos:** como os anéis de um tronco, são os anos de construção da cadeia do café. O número também conversa com o **23°** do Trópico de Capricórnio.
+- **Sul que produz (metade de baixo):** sulcos em tinta, com pontos dourados. São as ruas de café plantadas em curva de nível, como nos morros do Paraná.
+- **Norte que conecta (metade de cima):** sulcos em verde. São os mercados, a conexão e o conhecimento, e também o grande desafio para quem produz.
+- **Trópico de Capricórnio (23°26′ S):** linha dourada pontilhada. Sobre ela fica o **grão de café no Paraná**, onde está a Bispo.
+- **Assinatura:** uma linha única que sai do Paraná e sobe até o norte. É o caminho do café e a rubrica dos fundadores.
+- **As digitais não formam um rosto:** os dois centros ficam em diagonal, um mais alto e outro mais baixo, como digitais reais, e não lado a lado.
 
-Cores: tinta quase preta `#111413`, verde Bispo `#1f6b4f`, dourado do grão `#a88a55`, fundo branco ou cinza neutro (sem creme). Nome em caixa alta espaçada: **B I S U**.
+**Versões**
+- **Grande** (apresentações, site, materiais): tudo, inclusive "23°26′ S".
+- **Ícone** (app, botão ✨ do BBOS): só os sulcos (menos linhas), o Trópico, o grão e a assinatura, sem texto e sem pontos.
+- **Ideia em aberto:** usar o traçado real das digitais do José e da Suzi, simplificado, na arte final.
+
+**Cores:** tinta `#111413`, verde Bispo `#1f6b4f`, dourado do grão `#a88a55`, fundo branco ou cinza neutro (sem creme). Nome em caixa alta espaçada: **B I S U** · *Bispo Artificial Intelligence*.
+
+**Caminhos estudados antes** (para referência): A · Digital-lavoura; B · Assinatura de linha única; C · Morro em curva de nível; 3 · Mundo-digital no Trópico; 4 · Digital que abre como livro.
 
 ## 6. Pendências
 
-- Escolher o caminho do símbolo e desenhar a versão final em vetor.
+- Desenhar a versão final do símbolo em vetor (grande e ícone).
 - Pesquisa de marca (INPI/EUIPO).
 - Escolher o provedor do modelo e criar a chave de API no Render.
