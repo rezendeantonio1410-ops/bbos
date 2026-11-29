@@ -4,7 +4,11 @@
 export type CommandInsights = {
   generatedAt: string;
   month: string;
-  margin: { revenue: number; marginPercent: number | null; marginAmount: number | null; coveragePercent: number };
+  margin: {
+    revenue: number; marginPercent: number | null; marginAmount: number | null; coveragePercent: number;
+    /** Margem com todos os custos variáveis (café, embalagem, torra, frete, tarifas, comissão, imposto). */
+    full?: { revenue: number; cost: number; contribution: number; percent: number | null; missing: string[]; parts: Array<{ key: string; label: string; amount: number | null; note?: string }> };
+  };
   goal: { month: string; salesTarget: number | null; volumeTargetKg?: number | null; updatedByName: string | null };
   nextGoal: { month: string; salesTarget: number | null };
   wins: { deliveredOrders: number; received: number; newCustomers: number; directShipmentsPosted: number };

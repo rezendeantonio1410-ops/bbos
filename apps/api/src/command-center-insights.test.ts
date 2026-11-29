@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { itemLabel, marketplaceOrderList, marketplaceShipState, monthMargin, monthCostTotals, orderShipState, salesOfTheDay, payerDelays, repurchaseHealth, snoozeUntil, validateGoalUpdate, titleKg, validateTaskKey } from "./command-center-insights";
+import { itemLabel, marketplaceOrderList, marketplaceShipState, monthMargin, monthCostTotals, fullMonthMargin, orderShipState, salesOfTheDay, payerDelays, repurchaseHealth, snoozeUntil, validateGoalUpdate, titleKg, validateTaskKey } from "./command-center-insights";
 
 const now = new Date("2026-11-27T12:00:00Z");
 const d = (iso: string) => new Date(`${iso}T12:00:00Z`);
@@ -122,8 +122,19 @@ test("monthCostTotals usa o custo do café torrado + embalagem e ignora item sem
     costs,
     1.5,
   );
-  assert.deepEqual(totals, { revenue: 350, costedRevenue: 200, cost: 2 * 40 + 4 * 1.5 });
+  assert.deepEqual(totals, { revenue: 350, costedRevenue: 200, cost: 2 * 40 + 4 * 1.5, coffee: 80, packaging: 6, kg: 3 });
   const margin = monthMargin(totals);
   assert.equal(margin.coveragePercent, 57);
   assert.equal(margin.marginPercent, 57);
+});
+
+test("fullMonthMargin soma todos os custos variáveis, com 5% de imposto só sobre CNPJ", () => {
+  const m = fullMonthMargin({ revenue: 1000, coffee: 300, packaging: 50, roastEnergy: 10, freight: 20, marketplaceFee: 40, commission: 5, cnpjRevenue: 600 });
+  assert.equal(m.parts.find((p) => p.key === "tax")!.amount, 30);
+  assert.equal(m.cost, 455);
+  assert.equal(m.contribution, 545);
+  assert.equal(m.percent, 54.5);
+  assert.deepEqual(m.missing, []);
+  const noRoast = fullMonthMargin({ revenue: 1000, coffee: 300, packaging: 50, roastEnergy: null, freight: 0, marketplaceFee: 0, commission: 0, cnpjRevenue: 0 });
+  assert.deepEqual(noRoast.missing, ["Gás e energia da torra"]);
 });

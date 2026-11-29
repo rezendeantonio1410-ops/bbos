@@ -116,15 +116,65 @@ export function monthCostTotals(
   costs: Map<string, { costPerRoastedKg: number | null }>,
   packagingPerUnit: number,
 ) {
-  let revenue = 0, costedRevenue = 0, cost = 0;
+  let revenue = 0, costedRevenue = 0, coffee = 0, packaging = 0, kg = 0;
   for (const item of items) {
     revenue += item.revenue;
+    kg += Math.max(0, item.kg);
     const perKg = item.coffeeId ? costs.get(item.coffeeId)?.costPerRoastedKg ?? null : null;
     if (perKg === null || item.kg <= 0) continue;
     costedRevenue += item.revenue;
-    cost += item.kg * perKg + item.units * packagingPerUnit;
+    coffee += item.kg * perKg;
+    packaging += item.units * packagingPerUnit;
   }
-  return { revenue, costedRevenue, cost };
+  return { revenue, costedRevenue, cost: coffee + packaging, coffee, packaging, kg };
+}
+
+/** Imposto médio sobre a venda para CNPJ (definido pela diretoria); CPF é zero. */
+export const SALES_TAX_CNPJ_PERCENT = 5;
+
+export type MarginPart = { key: string; label: string; amount: number | null; note?: string };
+
+/**
+ * Margem de contribuição do mês com todos os custos variáveis da venda:
+ * café (verde + perda na torra), embalagem, gás e energia da torra, frete,
+ * tarifa do Mercado Livre, comissão e imposto sobre a venda. O que não tem
+ * dado entra em `missing` (e `amount: null`) — nunca como zero escondido.
+ */
+export function fullMonthMargin(input: {
+  revenue: number;
+  coffee: number;
+  packaging: number;
+  roastEnergy: number | null;
+  freight: number;
+  marketplaceFee: number;
+  commission: number;
+  /** Receita de vendas a CNPJ (só ela paga imposto; CPF tem alíquota zero). */
+  cnpjRevenue: number;
+  taxPercent?: number;
+}) {
+  const r2 = (n: number) => Math.round(n * 100) / 100;
+  const taxPercent = input.taxPercent ?? SALES_TAX_CNPJ_PERCENT;
+  const tax = (Math.max(0, input.cnpjRevenue) * taxPercent) / 100;
+  const parts: MarginPart[] = [
+    { key: "coffee", label: "Café (verde + perda na torra)", amount: r2(input.coffee) },
+    { key: "packaging", label: "Embalagem", amount: r2(input.packaging) },
+    { key: "roast", label: "Gás e energia da torra", amount: input.roastEnergy === null ? null : r2(input.roastEnergy), note: input.roastEnergy === null ? "nenhuma torra com gás e energia lançados" : undefined },
+    { key: "freight", label: "Frete", amount: r2(input.freight) },
+    { key: "marketplace", label: "Tarifa do Mercado Livre", amount: r2(input.marketplaceFee) },
+    { key: "commission", label: "Comissão de venda", amount: r2(input.commission) },
+    { key: "tax", label: "Imposto sobre a venda", amount: r2(tax), note: `${taxPercent}% sobre vendas a CNPJ · CPF com alíquota zero` },
+  ];
+  const known = parts.reduce((s, p) => s + (p.amount ?? 0), 0);
+  const revenue = Math.max(0, input.revenue);
+  const contribution = revenue - known;
+  return {
+    revenue: r2(revenue),
+    parts,
+    cost: r2(known),
+    contribution: r2(contribution),
+    percent: revenue > 0 ? Math.round((contribution / revenue) * 1000) / 10 : null,
+    missing: parts.filter((p) => p.amount === null).map((p) => p.label),
+  };
 }
 
 /** Margem do mês só com itens de custo conhecido; diz quanto das vendas tem custo. */
