@@ -67,7 +67,8 @@ Regra de grupos de venda (fonte única): `apps/api/src/sales-group.ts`. A Signa 
 
 **Versões**
 - **Grande** (apresentações, site, materiais): tudo, inclusive "23°26′ S".
-- **Ícone** (app, botão ✨ do BBOS): só os sulcos (menos linhas), o Trópico, o grão e a assinatura, sem texto e sem pontos.
+- **Trilhas de chip e sinapses (29/11):** na metade de cima (o norte, o conhecimento), alguns sulcos de fora saem como trilhas de circuito impresso, com dobras de 45° e terminais redondos. O terminal é ao mesmo tempo ponto de solda e ponta de neurônio. Dentro, pequenas pontes ligam sulcos vizinhos: as sinapses, as conexões novas que a BISU cria. A metade de baixo (o sul que produz) não muda.
+- **Ícone** (app, botão do BBOS e do portal, fundo tinta #111413 desde 29/11): só os sulcos (menos linhas), o Trópico, o grão e a assinatura, sem texto e sem pontos.
 - **Ideia em aberto:** usar o traçado real das digitais do José e da Suzi, simplificado, na arte final.
 
 **Cores:** tinta `#111413`, verde Bispo `#1f6b4f`, dourado do grão `#a88a55`, fundo branco ou cinza neutro (sem creme). Nome em caixa alta espaçada: **B I S U** · *Bispo Artificial Intelligence*.

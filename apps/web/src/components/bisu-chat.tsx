@@ -81,7 +81,7 @@ export function BisuFloating({ chatUrl, prompts, subtitle, greeting }: { chatUrl
 
   return (
     <>
-      <button type="button" onClick={() => setOpen(true)} className="bbos-ai-fab" aria-label="Abrir a BISU">
+      <button type="button" onClick={() => setOpen(true)} className="bbos-ai-fab" style={{ color: "#111413" }} aria-label="Abrir a BISU">
         <img src="/brand/bisu/bisu-icone.svg" alt="" width={20} height={20} style={{ borderRadius: 6 }} /><span>BISU</span>
       </button>
       {open && (
@@ -99,7 +99,7 @@ export function BisuFloating({ chatUrl, prompts, subtitle, greeting }: { chatUrl
             <div className="flex-1 space-y-3 overflow-y-auto px-4 py-4 text-[14px] leading-relaxed" aria-live="polite">
               <div className="rounded-2xl bg-stone-50 px-3.5 py-3 text-stone-700"><BisuText text={greeting} /></div>
               {turns.map((t, i) => (
-                <div key={i} className={t.role === "user" ? "ml-10 rounded-2xl bg-[#1f6b4f] px-3.5 py-2.5 text-white" : "rounded-2xl border border-stone-200 px-3.5 py-3 text-stone-800"}>
+                <div key={i} className={t.role === "user" ? "ml-10 rounded-2xl bg-[#111413] px-3.5 py-2.5 text-white" : "rounded-2xl border border-stone-200 px-3.5 py-3 text-stone-800"}>
                   {t.role === "user" ? t.content : <BisuText text={t.content} />}
                 </div>
               ))}
