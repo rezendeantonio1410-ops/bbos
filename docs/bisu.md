@@ -1,0 +1,68 @@
+# BISU — a inteligência da Bispo
+
+> **BBOS é o sistema. BISU é a inteligência.**
+> Nome: **BI** de Bispo + **SU** de Suzi. Assinatura: *Bispo Artificial Intelligence · Powered by BBOS*.
+> Antes de oficializar: pesquisar a marca "BISU" no INPI (Brasil) e no EUIPO (Europa).
+
+Este documento é a referência para quem for construir a BISU, seja uma pessoa ou uma ferramenta (Claude, ChatGPT/Codex). Tudo aqui foi combinado com a diretoria (José e Suzi).
+
+## 1. O que é
+
+Uma assistente que conhece a empresa, acompanha os negócios o tempo todo e ajuda a diretoria e a equipe. Para quem usa, é **uma só BISU**. Por dentro, ela consulta especialistas:
+
+| Especialista | Cuida de | Fontes no BBOS (exemplos) |
+|---|---|---|
+| Executive | visão geral, metas, tendências | `GET /command-center/insights`, `/command-center/sales-groups`, `/dashboard/home` |
+| Finance | caixa, a receber, a pagar, lucro, impostos | `GET /finance/summary`, `/finance/settings`, `/finance/recurring-expenses` |
+| Sales | vendas, clientes, grupos, Mercado Livre, Signa | `/command-center/today`, `/command-center/marketplace-orders`, `/bi/reading`, `/field/home` |
+| Operations | pedidos para sair, NF-e, entregas, torra | `/dashboard/home` (orderFlow), pedidos, produção |
+| Coffee | café verde, lotes, qualidade, perda na torra | lotes (`CoffeeLot`), torras (`ProductionBatch`) |
+| Global | exportação, amostras, rastreio | `/exports/samples` |
+
+Regra de grupos de venda (fonte única): `apps/api/src/sales-group.ts`. A Signa é o único B2B de parceiro; o resto se separa pelo tipo de cliente (`packages/shared/src/customer-segment.ts`).
+
+## 2. Regras que não mudam
+
+1. **Nunca inventa número.** Sem dado, diz "não tenho esse dado" e onde lançar.
+2. **Toda resposta mostra a fonte:** o número vem com o link da tela do BBOS de onde saiu.
+3. **Cada pessoa vê só o que pode.** Usa o mesmo perfil do login (ADMIN, EXECUTIVE, SALES, …). Ex.: vendedor vê a própria carteira, nunca o caixa.
+4. **Nenhuma ação sem confirmação.** A BISU prepara; a pessoa aprova (um "sim" explícito).
+5. **Pagamentos, NF-e e banco de produção:** a BISU nunca executa sozinha.
+6. **Registro:** guardar quem perguntou o quê, quando, e o que a BISU respondeu (auditoria).
+7. **Português simples**, frases curtas, número com unidade (R$, kg, dias).
+
+## 3. Etapas
+
+| Etapa | Entrega | Para quem |
+|---|---|---|
+| 1. Conversa (só leitura) | Painel da BISU no lugar do botão ✨ das telas. Perguntas como "Como estão os negócios hoje?" respondidas com números reais e links. | José e Suzi |
+| 2. Especialistas | Os especialistas da tabela acima, cada um com as suas consultas e regras. | Diretoria |
+| 3. Equipe | Acesso por perfil. Primeira tela com 6 atalhos: Minha empresa hoje · Análise financeira · Performance comercial · Planejar produção · Minhas prioridades · Novas oportunidades. | Todos |
+| 4. Ações com confirmação | Lembrete de cobrança no WhatsApp, rascunho de pedido, programação de torra — sempre aprovados por alguém. | Todos |
+| 5. Voz e celular | "Olá, BISU!" no app (Capacitor em `mobile/campo`) e no tablet. | Todos |
+
+## 4. Como construir (técnico)
+
+- **Modelo trocável:** um adaptador único no servidor (`apps/api`), com o provedor escolhido por variável de ambiente (ex.: `BISU_PROVIDER=openai|anthropic`, `BISU_MODEL=…`). A chave de API fica só no servidor (Render), nunca no navegador.
+- **Ferramentas (tool calling):** cada especialista é um conjunto de funções que chamam os serviços do BBOS **já existentes**, com o usuário logado (mesmas permissões). Nada de SQL livre gerado pelo modelo.
+- **Endpoint:** `POST /bisu/chat` (stream), autenticado como as outras rotas. Na etapa 1, só ADMIN e EXECUTIVE.
+- **Tela:** componente de painel lateral no `apps/web`, aberto pelo botão ✨ (`bbos-ai-fab`), com histórico da conversa e links clicáveis.
+- **Custos:** limitar tokens por resposta e por dia; registrar o uso.
+- **Testes:** perguntas-padrão com resposta esperada vinda dos dados (ex.: faturamento do mês = `/command-center/sales-groups` → `month.total`).
+
+## 5. Identidade visual
+
+**Ideia aprovada para explorar:** o símbolo é uma **digital** (de indicador ou polegar). Cada sulco da digital é também uma **rua de café plantada em curva de nível**, como nos morros do Paraná, e o traço único lembra uma **assinatura**: a marca de quem decide.
+
+Caminhos em estudo:
+- **A · Digital-lavoura:** sulcos = ruas de café, pontos = pés plantados, grão de café no centro.
+- **B · Assinatura:** uma linha contínua que gira como digital e sai num traço de assinatura sob o nome.
+- **C · Morro em curva de nível:** meia digital que vira um morro plantado ao amanhecer; o ponto é o sol ou o grão.
+
+Cores: tinta quase preta `#111413`, verde Bispo `#1f6b4f`, dourado do grão `#a88a55`, fundo branco ou cinza neutro (sem creme). Nome em caixa alta espaçada: **B I S U**.
+
+## 6. Pendências
+
+- Escolher o caminho do símbolo e desenhar a versão final em vetor.
+- Pesquisa de marca (INPI/EUIPO).
+- Escolher o provedor do modelo e criar a chave de API no Render.
