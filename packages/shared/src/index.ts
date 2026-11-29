@@ -635,6 +635,8 @@ export type ProductionOrderView = {
   productId?: string;
   productVariantId?: string;
   productLine?: "RAROS" | "EPICOS" | "CLASSICOS" | "GOURMET" | "SUPERIOR";
+  /** Para que a torra serve (Gourmet para cima). */
+  roastPurpose?: "ESPRESSO" | "FILTRO" | null;
   product: string;
   sku: string;
   plannedQuantity: number;
