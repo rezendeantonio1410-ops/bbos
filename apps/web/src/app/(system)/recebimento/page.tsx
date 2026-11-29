@@ -281,9 +281,11 @@ function Wizard({
                   l="Região de origem"
                   c={
                     <input
-                      readOnly
+                      readOnly={Boolean(purchase?.originRegion)}
                       className={css}
                       value={d.origin}
+                      placeholder="Ex.: Norte do Paraná, Sul de Minas"
+                      onChange={(e) => set("origin", e.target.value)}
                     />
                   }
                 />
