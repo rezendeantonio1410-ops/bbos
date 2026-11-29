@@ -87,7 +87,7 @@ export default function SalesOverviewPage() {
         <OverviewCard title="Por grupo de venda" sub="valor e nº de pedidos · toque para filtrar">
           <OverviewRows max={groups[0]?.revenue ?? 1} rows={groups.map((g) => ({ key: g.name, label: <span className={group === g.name ? "font-extrabold text-[#1f6b4f]" : ""}>{short(g.name)}</span>, value: brl.format(g.revenue), bar: g.revenue, count: g.orders, onClick: () => setGroup(group === g.name ? "Todos" : g.name) }))} />
         </OverviewCard>
-        <OverviewCard title="Pedidos em aberto" sub="por situação" foot={{ label: "Abrir pedidos", href: "/pedidos" }}>
+        <OverviewCard title="Pedidos em aberto" sub="por situação" action={(() => { const r = byStatus.find(([st]) => st === "READY_TO_SHIP"); return r ? { label: `Emitir ${r[1].n} NF-e`, href: "/pedidos?filtro=emitir-nf", why: "Emitir libera a expedição e o e-mail com PDF e XML.", tone: "attention" as const } : null; })()} foot={{ label: "Abrir pedidos", href: "/pedidos" }}>
           {byStatus.length ? <>
             <MiniDonut parts={byStatus.map(([s, v]) => [STATUS[s]?.label ?? s, v.n, STATUS[s]?.color ?? "#9aa09d"])} />
             <OverviewRows max={Math.max(...byStatus.map(([, v]) => v.total))} rows={byStatus.map(([s, v]) => ({ key: s, label: STATUS[s]?.label ?? s, value: brl.format(v.total), bar: v.total, count: v.n, href: STATUS[s]?.href ?? "/pedidos" }))} />
@@ -99,7 +99,7 @@ export default function SalesOverviewPage() {
         <OverviewCard title="Ticket médio" sub="por grupo · mês" kpi={brl.format(ticket)} note={<>geral<br />{data.month.orders} pedidos</>}>
           <OverviewRows max={Math.max(...groups.map((g) => (g.orders ? g.revenue / g.orders : 0)))} rows={groups.filter((g) => g.orders).map((g) => ({ key: g.name, label: short(g.name), value: brl.format(g.revenue / g.orders), bar: g.revenue / g.orders, onClick: () => setGroup(g.name) }))} />
         </OverviewCard>
-        <OverviewCard title="A receber das vendas" sub="por semana de vencimento" kpi={brl.format(receivableTotal)} note={overdue > 0 ? <span className="font-bold text-red-700">{brl.format(overdue)} vencidos</span> : <>nada vencido</>} foot={{ label: "Abrir contas a receber", href: "/financeiro/receber" }}>
+        <OverviewCard title="A receber das vendas" sub="por semana de vencimento" kpi={brl.format(receivableTotal)} note={overdue > 0 ? <span className="font-bold text-red-700">{brl.format(overdue)} vencidos</span> : <>nada vencido</>} action={overdue > 0 ? { label: "Cobrar com Pix ou boleto", href: "/financeiro/receber", why: `Desafio: ${brl.format(overdue)} vencidos. Cobrar hoje protege o caixa.`, tone: "urgent" } : null} foot={{ label: "Abrir contas a receber", href: "/financeiro/receber" }}>
           <OverviewRows max={Math.max(...data.receivables.map((r) => r.amount), 1)} rows={data.receivables.map((r) => ({ key: r.week, label: `semana de ${ddmm(r.week)}${r.overdue ? " · vencido" : ""}`, value: brl.format(r.amount), bar: r.amount, count: r.count, href: "/financeiro/receber" }))} />
         </OverviewCard>
         <OverviewCard title="Mercado Livre" sub="por dia · últimos 14 dias" kpi={String(mlMonth?.orders ?? 0)} note={<>pedidos<br />no mês</>} foot={{ label: "Ver pedidos do Mercado Livre", href: "/vendas/marketplace" }}>

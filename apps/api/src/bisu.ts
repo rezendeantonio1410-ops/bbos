@@ -40,6 +40,8 @@ const BBOS_GUIDE = `Como o BBOS funciona (use para explicar o sistema; se não s
 - Grupos de venda nos relatórios: Signa (única parceira B2B), Distribuidores, White Label, Pontos de consumo, Mercado Livre, Loja online.
 - Financeiro · visão geral (/financeiro/visao-geral, aberta pelo cartão Caixa da Central): caixa e pior momento previsto, a receber e a pagar por semana, vencidos, despesas fixas, fôlego do caixa e quem mais deve.
 - Financeiro: Fluxo de caixa (/financeiro/fluxo-caixa), Contas a receber (/financeiro/receber, cobrar com Pix ou boleto), Contas a pagar (/financeiro/pagar, pagamento aprovado no app do Itaú e baixa no BBOS), Importar extrato do Itaú (/financeiro/conciliacao/importar: dá baixa nos títulos, aprende as despesas fixas e atualiza o saldo). O caixa é o saldo do extrato mais o que foi lançado depois.
+- Café verde · visão geral (/cafe-verde/visao-geral): estoque livre por lote, cobertura em dias, compras por situação, custo médio por kg e por saca, parcelas a fornecedores, qualidade dos lotes, consumo e rendimento na torra; cada cartão traz a próxima ação.
+- Todas as visões gerais terminam cada cartão com "Próxima ação": o desafio e o botão que resolve.
 - Torra (/producao): programar e registrar torras; perda média de verde para torrado. Estoque (/estoque): café verde por lote e produto acabado. Compras de café verde e recebimento de lotes. Qualidade: laboratório e prova (cupping).
 - Exportações (/exportacoes): clientes no exterior, amostras com rastreio da transportadora (FedEx, DHL), contratos.
 - Prospecção e Campo: o vendedor (Maikon) usa o app BBOS Campo no tablet: "Hoje", "Meu dia" com rota e GPS, "Como foi?" após a visita, "Minha BI". Vendas e clientes ficam atribuídos a ele.

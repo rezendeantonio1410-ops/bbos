@@ -28,10 +28,10 @@ export function journeyStations(input: { greenDays: number | null | undefined; r
   const green: Station = g === null || g === undefined
     ? { key: "green", label: "Café verde", status: "sem leitura", tone: "ok", href: "/estoque" }
     : g < 15
-      ? { key: "green", label: "Café verde", status: "acabando", tone: "bad", href: "/compras" }
+      ? { key: "green", label: "Café verde", status: "acabando", tone: "bad", href: "/cafe-verde/visao-geral" }
       : g < 45
-        ? { key: "green", label: "Café verde", status: "comprar logo", tone: "warn", href: "/compras" }
-        : { key: "green", label: "Café verde", status: "em dia", tone: "ok", href: "/estoque" };
+        ? { key: "green", label: "Café verde", status: "comprar logo", tone: "warn", href: "/cafe-verde/visao-geral" }
+        : { key: "green", label: "Café verde", status: "em dia", tone: "ok", href: "/cafe-verde/visao-geral" };
   const roast: Station = input.roastBehindKg >= 10
     ? { key: "roast", label: "Torra", status: "atrasada", tone: "warn", href: "/producao" }
     : { key: "roast", label: "Torra", status: "em dia", tone: "ok", href: "/producao" };

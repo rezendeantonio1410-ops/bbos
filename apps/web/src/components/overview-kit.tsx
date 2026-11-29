@@ -24,12 +24,26 @@ export function OverviewGrid({ children }: { children: React.ReactNode }) {
   return <div className="mt-3.5 [column-gap:14px] [columns:1] sm:[columns:2] xl:[columns:4]">{children}</div>;
 }
 
-export function OverviewCard({ title, sub, kpi, note, children, foot }: { title: string; sub: string; kpi?: string; note?: React.ReactNode; children?: React.ReactNode; foot?: { label: string; href: string } }) {
+export type NextAction = { label: string; href: string; why?: string; tone?: "urgent" | "attention" | "ok" };
+
+/** Faixa "Próxima ação" no pé do cartão: o desafio e o botão que resolve. */
+export function NextActionBar({ action }: { action: NextAction }) {
+  const tone = action.tone === "urgent" ? "bg-red-50 text-red-900" : action.tone === "ok" ? "bg-[#e5f2eb] text-[#1f6b4f]" : "bg-amber-50 text-amber-900";
+  return (
+    <div className={`flex items-center justify-between gap-3 border-t border-stone-100 px-4 py-2.5 ${tone}`}>
+      <div className="min-w-0"><p className="text-[10.5px] font-extrabold uppercase tracking-[.08em] opacity-70">Próxima ação</p>{action.why && <p className="text-[12.5px] leading-snug">{action.why}</p>}</div>
+      <Link href={action.href} className="shrink-0 rounded-lg bg-stone-900 px-3 py-1.5 text-[12.5px] font-bold text-white">{action.label}</Link>
+    </div>
+  );
+}
+
+export function OverviewCard({ title, sub, kpi, note, children, foot, action }: { title: string; sub: string; kpi?: string; note?: React.ReactNode; children?: React.ReactNode; foot?: { label: string; href: string }; action?: NextAction | null }) {
   return (
     <div className="mb-3.5 break-inside-avoid overflow-hidden rounded-2xl border border-stone-200 bg-white">
       <div className="border-b border-stone-100 px-4 pb-2 pt-3"><b className="text-[14.5px]">{title}</b><p className="text-[12px] text-stone-500">{sub}</p></div>
       {kpi && <div className="flex items-baseline justify-between px-4 pt-2.5"><span className="text-[28px] font-extrabold tracking-tight">{kpi}</span><span className="text-right text-[11.5px] text-stone-500">{note}</span></div>}
       {children}
+      {action && <NextActionBar action={action} />}
       {foot && <Link href={foot.href} className="block border-t border-stone-100 px-4 py-2.5 text-[12.5px] font-extrabold text-[#1f6b4f] hover:bg-stone-50">{foot.label} ›</Link>}
     </div>
   );
