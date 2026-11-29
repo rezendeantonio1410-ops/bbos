@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Delete, ForbiddenException, Get, Header, Post, Query, Req, UnauthorizedException } from "@nestjs/common";
+import { BadRequestException, Body, Controller, Delete, ForbiddenException, Get, Header, Logger, Param, Post, Query, Req, UnauthorizedException } from "@nestjs/common";
 import { prisma } from "@bbos/database";
 import type { Request } from "express";
 import { randomUUID } from "node:crypto";
@@ -250,6 +250,26 @@ export class FieldController {
   }
 
   /** Relatório "Equipe em campo" (liderança): um dia ou a semana de um vendedor. */
+  /**
+   * Descarta um dia de campo registrado por teste (some do relatório e da BI;
+   * os pontos de GPS do dia vão junto). Só José ou Suzi (liderança), com
+   * registro no log. Visitas e pedidos não são apagados.
+   */
+  @Delete("day/:id")
+  async discardDay(@Req() req: Request, @Param("id") id: string) {
+    const actor = await this.actor(req);
+    if (!["ADMIN", "EXECUTIVE"].includes(String(actor.role))) throw new ForbiddenException("Só a liderança descarta dias de campo.");
+    const rows = await this.db.$queryRawUnsafe<Array<{ id: string; userName: string | null; startedAt: Date; status: string }>>(
+      `SELECT id,"userName","startedAt",status FROM "FieldDay" WHERE id=$1 AND "companyId"=$2 LIMIT 1`, id, actor.companyId,
+    );
+    const day = rows[0];
+    if (!day) throw new BadRequestException("Dia de campo não encontrado.");
+    if (day.status !== "ENDED") throw new BadRequestException("Encerre o dia antes de descartar.");
+    await this.db.$executeRawUnsafe(`DELETE FROM "FieldDay" WHERE id=$1 AND "companyId"=$2`, id, actor.companyId);
+    new Logger("FieldController").log(`Dia de campo ${id} (${day.userName ?? "?"}, ${day.startedAt.toISOString()}) descartado por ${actor.name ?? actor.id}.`);
+    return { ok: true };
+  }
+
   @Get("report")
   @Header("Cache-Control", "private, no-store")
   async report(@Req() req: Request, @Query("userId") userIdParam?: string, @Query("date") dateParam?: string, @Query("days") daysParam?: string) {
