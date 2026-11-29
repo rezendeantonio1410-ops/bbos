@@ -671,7 +671,7 @@ function CommandCenter({
       onAct={onTask}
       today={today}
       month={{ key: localNow.toISOString().slice(0, 7), revenue: salesMonthAll, previousRevenue: geo?.previousRevenue ?? 0, goal: insights?.goal.salesTarget ?? null, volumeGoalKg: insights?.goal.volumeTargetKg ?? null, dayOfMonth, daysInMonth }}
-      margin={{ percent: insights?.margin.marginPercent ?? null, coverage: insights?.margin.coveragePercent ?? 0 }}
+      margin={{ percent: insights?.margin.full?.percent ?? insights?.margin.marginPercent ?? null, coverage: insights?.margin.coveragePercent ?? 0, full: insights?.margin.full ?? null }}
       cash={{ balance: finance?.cashStarted ? finance.cash ?? 0 : null, asOf: finance?.cashStartDate ?? null, weeks: forecast8?.weeks ?? null, minimum }}
       week={{
         green: { days: greenDays, freeKg: green.free },

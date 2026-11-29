@@ -50,6 +50,8 @@ const LEVEL_KEY = "bbos.center.level";
  * Operacional (o que fazer hoje). Cada número aparece uma vez e cada cartão
  * leva ao detalhe.
  */
+const brlFull = (n: number) => n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+
 export function CentralLevels(props: {
   greeting: string;
   firstName: string;
@@ -58,7 +60,10 @@ export function CentralLevels(props: {
   onAct: (task: CenterTask, action: SnoozeAction | "DISMISS") => Promise<boolean>;
   today: CleanToday | null;
   month: { key: string; revenue: number; previousRevenue: number; goal: number | null; volumeGoalKg: number | null; dayOfMonth: number; daysInMonth: number };
-  margin: { percent: number | null; coverage: number };
+  margin: {
+    percent: number | null; coverage: number;
+    full?: { contribution: number; missing: string[]; parts: Array<{ key: string; label: string; amount: number | null; note?: string }> } | null;
+  };
   cash: { balance: number | null; asOf: string | null; weeks: ForecastWeek[] | null; minimum: number };
   week: { green: { days: number | null | undefined; freeKg: number }; receive7: { amount: number; count: number }; pay14: { amount: number; count: number }; overdue: { amount: number; count: number } };
   journey: { greenDays: number | null | undefined; roastBehindKg: number; late: number };
@@ -245,7 +250,12 @@ function Strategic(props: Parameters<typeof CentralLevels>[0] & { groups: Groups
     <>
       <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
         <Kpi href="/vendas/visao-geral" title={`Faturamento · ${monthName}`} value={compact(revenue)} note={previous > 0 ? <>{times(revenue, previous)}o mês passado no mesmo período</> : "sem o mês anterior para comparar"} />
-        <Kpi href="/bi" title="Margem de contribuição" tag="estimada" value={margin.percent === null ? "—" : `${Math.round(margin.percent)}%`} note={margin.percent === null ? "sem torra com custo para estas vendas" : `depois do café e da embalagem · ${margin.coverage}% das vendas com custo`} />
+        <Kpi href="/bi" title="Margem de contribuição" tag="estimada" value={margin.percent === null ? "—" : `${Math.round(margin.percent)}%`}
+          note={margin.percent === null ? "sem torra com custo para estas vendas"
+            : margin.full ? <span title={margin.full.parts.map((p) => `${p.label}: ${p.amount === null ? (p.note ?? "sem dado") : brlFull(p.amount)}`).join("\n")}>
+                {compact(margin.full.contribution)} depois de café, embalagem, torra, frete, tarifas, comissão e imposto{margin.full.missing.length ? <> · <b className="text-amber-700">falta {margin.full.missing.join(", ").toLowerCase()}</b></> : null}
+              </span>
+            : `depois do café e da embalagem · ${margin.coverage}% das vendas com custo`} />
         <Kpi href="/producao" title={`Café torrado · ${monthName}`} value={roastNow ? kg(roastNow.kg) : "—"} note={roastNow ? <>{roastPrev && roastPrev.kg > 0 ? <>{times(roastNow.kg, roastPrev.kg)}{monthShort(roastPrev.key)} ({kg(roastPrev.kg)}) · </> : null}{roastNow.batches} torras</> : "nenhuma torra no mês"} />
         <Kpi href="/financeiro/visao-geral" title="Caixa hoje" value={cash.balance === null ? "—" : brl.format(cash.balance)} note={cash.asOf ? `extrato de ${ddmm(cash.asOf)} + o que foi lançado depois` : "importe o extrato do Itaú"} />
       </div>
