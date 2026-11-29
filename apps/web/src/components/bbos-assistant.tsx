@@ -53,7 +53,9 @@ export function BbosAssistant() {
   const [input, setInput] = React.useState("");
   const [messages, setMessages] = React.useState<Message[]>([]);
   const [sending, setSending] = React.useState(false);
-  const isSystem = pathname === "/home" || pathname === "/dashboard" || pathname === "/dashboard-industrial" || pathname.startsWith("/cafe-verde") || pathname.startsWith("/producao") || pathname.startsWith("/clientes") || pathname.startsWith("/atendimento") || pathname.startsWith("/pedidos") || pathname.startsWith("/vendas") || pathname.startsWith("/commerce") || pathname.startsWith("/financeiro") || pathname.startsWith("/produtos") || pathname.startsWith("/blends") || pathname.startsWith("/laboratorio") || pathname.startsWith("/custos") || pathname.startsWith("/exportacoes") || pathname.startsWith("/bi") || pathname.startsWith("/campo") || pathname.startsWith("/por-perto") || pathname.startsWith("/prospeccao") || pathname.startsWith("/minha-bi") || pathname.startsWith("/aplicativo");
+  // Todas as telas do sistema (pasta app/(system)); a loja e o portal do parceiro têm as suas.
+  const SYSTEM_PREFIXES = ["/home", "/aplicativo", "/atendimento", "/bi", "/blends", "/cafe-verde", "/campo", "/clientes", "/commerce", "/compras-cafe-verde", "/configuracao-signa-email", "/corretores", "/custos", "/dashboard", "/estoque", "/exportacoes", "/financeiro", "/fornecedores", "/integracoes", "/laboratorio", "/minha-bi", "/notas-entrada", "/pedidos", "/perfil", "/por-perto", "/producao", "/produtos", "/prospeccao", "/recebimento", "/sobre", "/usuarios", "/vendas"];
+  const isSystem = SYSTEM_PREFIXES.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`) || pathname.startsWith(`${prefix}-`));
 
   // BISU: quando ativa e liberada para este perfil (diretoria), assume o botão.
   const bisu = useBisuStatus(`${getApiBaseUrl()}/bisu/status`);
@@ -98,6 +100,7 @@ export function BbosAssistant() {
     return (
       <BisuFloating
         chatUrl={`${getApiBaseUrl()}/bisu/chat`}
+        screen={`${context.title} (${pathname})`}
         subtitle={bisu?.scope === "seller" ? "Inteligência da Bispo · sua carteira" : `Inteligência da Bispo · ${context.title}`}
         greeting={bisu?.scope === "seller"
           ? "Oi! Sou a **BISU**. Ajudo você no campo com os números da **sua carteira** (seus clientes, pedidos, visitas e meta) e explico como o BBOS funciona."

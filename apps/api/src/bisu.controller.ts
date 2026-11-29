@@ -5,6 +5,7 @@ import { AuthService } from "./auth.service";
 import { BisuService, bisuHistory, bisuSystem, saoPauloToday, type BisuTool } from "./bisu";
 import { CommandCenterController } from "./command-center.controller";
 import { FinanceService } from "./finance.service";
+import { DashboardService } from "./dashboard.service";
 import { FieldController } from "./field.controller";
 import { SellerPortfolioController } from "./seller-portfolio.controller";
 import { SellerPortfolioService } from "./seller-portfolio.service";
@@ -19,7 +20,7 @@ const LEADERSHIP = ["ADMIN", "EXECUTIVE"];
  */
 @Controller("bisu")
 export class BisuController {
-  constructor(private readonly auth: AuthService, private readonly finance: FinanceService, private readonly bisu: BisuService, private readonly portfolios: SellerPortfolioService) {}
+  constructor(private readonly auth: AuthService, private readonly finance: FinanceService, private readonly bisu: BisuService, private readonly portfolios: SellerPortfolioService, private readonly dashboard: DashboardService) {}
 
   private async actor(req: Request) {
     const actor = await this.auth.resolve(this.auth.readToken(req));
@@ -42,7 +43,7 @@ export class BisuController {
   }
 
   @Post("chat")
-  async chat(@Body() body: { messages?: unknown }, @Req() req: Request) {
+  async chat(@Body() body: { messages?: unknown; screen?: unknown }, @Req() req: Request) {
     const actor = await this.actor(req);
     if (this.sellerScope(actor)) return this.sellerChat(body, req, actor);
     if (!LEADERSHIP.includes(String(actor.role))) throw new ForbiddenException("A BISU está disponível para a diretoria e para vendedores com carteira.");
@@ -93,8 +94,63 @@ export class BisuController {
           };
         },
       },
+      {
+        name: "visao_de_vendas",
+        description: "Vendas · visão geral: vendas do mês por grupo, margem, meta, maiores clientes (com faturamento e pedidos), pedidos em aberto por situação e contas a receber por semana.",
+        link: "/vendas/visao-geral",
+        run: () => center.salesOverview(req),
+      },
+      {
+        name: "todos_os_canais_e_envios",
+        description: "Vendas por canal (Mercado Livre, Amazon, Loja Bispo, Equipe por vendedor, Signa) no mês contra o mesmo período do mês anterior, contratos de café verde para exportação e a fila do que falta despachar (Mercado Livre e loja), com atrasados.",
+        link: "/vendas/online",
+        run: () => center.onlineOverview(req),
+      },
+      {
+        name: "cafe_verde",
+        description: "Café verde: estoque livre, cobertura em dias no ritmo da torra, lotes (qualidade, linha de uso), compras por situação, custo médio, parcelas a pagar, consumo por mês e custo da matéria-prima por linha (Gourmet, Clássicos, Épicos, Raros) por kg verde e torrado.",
+        link: "/cafe-verde/visao-geral",
+        run: () => center.greenOverview(req),
+      },
+      {
+        name: "torra",
+        description: "Torra: kg torrados por dia (30 dias), perda de torra por máquina, ordens por etapa, ordens atrasadas, torradas esperando empacotar, produção do mês por produto e custo do café verde por kg torrado.",
+        link: "/producao/visao-geral",
+        run: () => center.roastOverview(req),
+      },
+      {
+        name: "industria_e_estoque",
+        description: "Indicadores industriais do mês: produção, estoque de produto acabado, eficiência, ordens e alertas da operação.",
+        link: "/dashboard-industrial",
+        run: () => this.dashboard.industrial(actor.companyId, "month" as never),
+      },
+      {
+        name: "painel_executivo",
+        description: "Painel executivo do mês: indicadores consolidados de vendas, clientes, financeiro e operação, com comparação de períodos.",
+        link: "/dashboard",
+        run: () => this.dashboard.executive(actor.companyId, "month" as never),
+      },
+      {
+        name: "exportacoes",
+        description: "Exportações: compradores no exterior por país e situação, amostras (a caminho, entregues, avaliadas, com ocorrência de envio) e contratos de café verde (kg, preço, moeda, situação).",
+        link: "/exportacoes",
+        run: async () => {
+          const [buyers, samples, contracts] = await Promise.all([
+            prisma.$queryRawUnsafe<any[]>(`SELECT name,country,city,currency,status::text AS status FROM "ExportBuyer" WHERE "companyId"=$1 ORDER BY "createdAt" DESC LIMIT 50`, actor.companyId).catch(() => []),
+            prisma.$queryRawUnsafe<any[]>(
+              `SELECT b.name AS buyer,b.country,s.status::text AS status,s.result::text AS result,s.carrier::text AS carrier,s."coffeeType"::text AS "coffeeType",s."weightGrams",s."lotReference",to_char(s."createdAt",'YYYY-MM-DD') AS "createdAt"
+                 FROM "ExportSample" s JOIN "ExportBuyer" b ON b.id=s."buyerId" WHERE s."companyId"=$1 ORDER BY s."createdAt" DESC LIMIT 50`, actor.companyId).catch(() => []),
+            prisma.$queryRawUnsafe<any[]>(
+              `SELECT b.name AS buyer,c.code,c.product,c."quantityKg"::float AS "quantityKg",c."unitPrice"::float AS "unitPrice",c."priceUnit"::text AS "priceUnit",c.currency::text AS currency,c.status::text AS status
+                 FROM "ExportContract" c JOIN "ExportBuyer" b ON b.id=c."buyerId" WHERE c."companyId"=$1 ORDER BY c."createdAt" DESC LIMIT 50`, actor.companyId).catch(() => []),
+          ]);
+          return { compradores: buyers, amostras: samples, contratos: contracts };
+        },
+      },
     ];
-    return this.bisu.chat({ history, tools, system: bisuSystem("bispo"), userKey: `bispo:${actor.id}`, today: saoPauloToday() });
+    const screen = typeof body?.screen === "string" ? body.screen.slice(0, 120) : "";
+    const system = bisuSystem("bispo") + (screen ? `\n\nA pessoa está agora na tela ${screen} do BBOS. Se a pergunta for vaga ("isso", "aqui", "essa tela"), entenda que ela fala desta tela e comece pelos dados dela.` : "");
+    return this.bisu.chat({ history, tools, system, userKey: `bispo:${actor.id}`, today: saoPauloToday() });
   }
 
   /** BISU do vendedor: só a carteira dele. Nada de caixa, faturamento geral, margem ou outros vendedores. */
