@@ -445,7 +445,12 @@ export class CommandCenterController {
       this.database.$queryRawUnsafe<Array<{ due: string | null; amount: number; payable: boolean }>>(
         `SELECT to_char(i."dueDate",'YYYY-MM-DD') AS due,i.amount::float AS amount,(i."accountsPayableId" IS NOT NULL) AS payable
            FROM "GreenCoffeePurchaseInstallment" i JOIN "GreenCoffeePurchase" p ON p.id=i."purchaseId"
-          WHERE p."companyId"=$1 AND i.status::text IN ('PLANNED','COMMITTED') ORDER BY i."dueDate" NULLS LAST LIMIT 20`, c).catch(() => []),
+          WHERE p."companyId"=$1 AND i.status::text IN ('PLANNED','COMMITTED')
+            -- Mesma regra do Financeiro: parcela com conta a pagar já está lá (e pode estar paga);
+            -- vencida antes do início do caixa já foi acertada fora do extrato.
+            AND i."accountsPayableId" IS NULL
+            AND i."dueDate" >= COALESCE((SELECT "cashStartDate" FROM "FinanceSettings" WHERE "companyId"=$1), '1900-01-01'::date)
+          ORDER BY i."dueDate" NULLS LAST LIMIT 20`, c).catch(() => []),
       this.database.$queryRawUnsafe<Array<{ green: number }>>(
         `SELECT COALESCE(SUM("greenInputKg"),0)::float AS green FROM "ProductionBatch" WHERE "companyId"=$1 AND "completedAt">=$2`, c, since30),
       this.database.$queryRawUnsafe<Array<{ key: string; green: number; roasted: number }>>(
