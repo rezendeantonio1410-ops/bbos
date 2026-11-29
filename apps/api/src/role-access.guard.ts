@@ -126,6 +126,9 @@ export const CONTROLLER_ROLE_POLICY: Readonly<
   StorefrontCouponsController: MARKETPLACE,
   StorefrontPartnersController: ["ADMIN", "EXECUTIVE", "SALES"],
   PartnerPortalController: ["PARTNER"],
+  // BISU: o status é visto por todos (para o botão saber o que mostrar); a conversa, só pela diretoria.
+  BisuController: ALL,
+  BisuPartnerController: ["PARTNER"],
   StorefrontOperationsController: LEADERSHIP,
   FiscalInboundController: OPERATIONS_FINANCE,
   MarketplacesController: MARKETPLACE,
@@ -137,6 +140,7 @@ export const CONTROLLER_ROLE_POLICY: Readonly<
 const HANDLER_ROLE_POLICY: Readonly<
   Record<string, Readonly<Record<string, readonly BbosRole[]>>>
 > = {
+  BisuController: { chat: LEADERSHIP },
   DashboardController: {
     home: [...CORE, "ACCOUNTANT"],
     executive: LEADERSHIP,
