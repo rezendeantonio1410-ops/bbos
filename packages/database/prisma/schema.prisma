@@ -286,6 +286,12 @@ enum InventoryReservationStatus {
   RELEASED
 }
 
+/// Para que a torra serve (da Gourmet para cima).
+enum RoastPurpose {
+  ESPRESSO
+  FILTRO
+}
+
 enum ProductLineCode {
   GREEN_COFFEE
   RAROS
@@ -1710,6 +1716,8 @@ model ProductionOrder {
   priority               ProductionPriority        @default(NORMAL)
   status                 ProductionStatus          @default(PLANNED)
   plannedWeightKg        Decimal                   @db.Decimal(14, 3)
+  /// Espresso ou Filtro (obrigatório da Gourmet para cima; Superior não tem).
+  roastPurpose           RoastPurpose?
   actualInputKg          Decimal?                  @db.Decimal(14, 3)
   actualOutputKg         Decimal?                  @db.Decimal(14, 3)
   plannedAt              DateTime
