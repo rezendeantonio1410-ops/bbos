@@ -9,6 +9,7 @@ import { signaStatePurchases } from "@/lib/signa-region-map";
 import { BispoSeal } from "@/components/bispo-seal";
 import { SignaPixButton } from "@/components/signa-pix-dialog";
 import { SignaShellBar } from "@/components/signa-shell-bar";
+import { SignaOverview } from "@/components/signa-overview";
 import { SignaOrderPanel, paymentLabel } from "@/components/signa-order-panel";
 import { PortalToaster, showToast } from "@/components/portal-toast";
 import { useCnpjRegistryAutofill } from "@/lib/use-cnpj-registry-autofill";
@@ -273,9 +274,6 @@ export function SignaEnterpriseDashboard({orders,partnerName,events=[],onLogout}
   const receivableOrders = useMemo(()=>orders.filter(o=>Boolean(o.receivableStatus)),[orders]);
   const openOrder = orders.find(o=>o.id===openOrderId) ?? null;
   const orderEvents = useMemo(()=>getSignaOrderTimelineEvents(events,openOrderId),[events,openOrderId]);
-  const sum=orders.reduce((s,o)=>s+Number(o.totalAmount||0),0);
-  const invoiced = orders.filter(o=>o.invoiceStatus==="AUTHORIZED").reduce((s,o)=>s+Number(o.totalAmount||0),0);
-  const openBalance = receivableOrders.filter(o=>["OPEN","PARTIALLY_PAID","OVERDUE"].includes(o.receivableStatus??"")).reduce((s,o)=>s+Number(o.openAmount||0),0);
   const sortBy=(key:SortKey)=>setSort(current=>current.key===key?{key,dir:current.dir==="asc"?"desc":"asc"}:{key,dir:key==="orderedAt"||key==="totalAmount"?"desc":"asc"});
   const ariaSort=(key:SortKey)=>sort.key===key?(sort.dir==="asc"?"ascending":"descending"):"none";
   // A column that is empty on every row only adds noise; it comes back as soon as one order has it.
@@ -317,18 +315,7 @@ export function SignaEnterpriseDashboard({orders,partnerName,events=[],onLogout}
         <button type="button" onClick={()=>window.dispatchEvent(new Event("bbos:partner-order:new"))} className="hidden min-h-11 items-center gap-2 rounded-lg bg-[#0A0A0A] px-4 text-sm font-semibold text-white transition hover:bg-[#262626] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0A0A0A] sm:inline-flex"><Plus size={16} aria-hidden/> Novo pedido</button>
       </div>
 
-      <dl aria-label="Indicadores" className="grid grid-cols-2 overflow-hidden [&>div:last-child]:col-span-2 sm:[&>div:last-child]:col-span-1 rounded-xl border border-[#e6e6e1] bg-white sm:grid-cols-5 sm:divide-x sm:divide-[#ececE7]">
-        {[
-          ["Pedidos",String(orders.length)],
-          ["Volume",`${orders.reduce((s,o)=>s+Number(o.volumeKg||0),0).toLocaleString("pt-BR",{maximumFractionDigits:1})} kg`],
-          ["Valor dos pedidos",currency.format(sum)],
-          ["Com NF autorizada",currency.format(invoiced)],
-          ["Saldo a pagar",currency.format(openBalance)],
-        ].map(([label,value])=><div key={label} className="min-w-0 border-b border-[#ececE7] px-4 py-3 sm:border-b-0">
-          <dt className="text-[11px] font-medium text-[#6b6b66]">{label}</dt>
-          <dd className="mt-0.5 truncate font-display text-lg font-semibold tracking-tight text-[#0A0A0A]" title={value}>{value}</dd>
-        </div>)}
-      </dl>
+      <SignaOverview orders={orders} stages={PIPELINE} onFilter={setFilter}/>
 
       <section id="pedidos-signa" className="scroll-mt-20 overflow-hidden rounded-xl border border-[#e6e6e1] bg-white" aria-labelledby="pedidos-title">
         <div className="flex flex-wrap items-center justify-between gap-3 px-4 pt-4 sm:px-5">
