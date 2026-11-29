@@ -140,11 +140,11 @@ export function CentralLevels(props: {
 
 function Band({ color, name, question, when, children }: { color: string; name: string; question: string; when: string; children: React.ReactNode }) {
   return (
-    <section className="mt-4 grid gap-3 lg:grid-cols-[160px_1fr] lg:gap-4">
-      <div className="flex items-baseline gap-3 px-1 pt-1 lg:block">
-        <p className="flex items-center gap-2 text-[19px] font-extrabold tracking-tight"><i className="size-2.5 rounded-[3px]" style={{ background: color }} />{name}</p>
-        <p className="text-[14px] text-stone-500 lg:mt-1.5">{question}</p>
-        <span className="mt-2.5 hidden rounded-full border border-stone-200 bg-white px-2 py-0.5 text-[11px] font-extrabold uppercase tracking-[.06em] text-stone-500 lg:inline-block">{when}</span>
+    <section className="mt-5">
+      <div className="mb-2.5 flex flex-wrap items-baseline gap-x-3 gap-y-1 px-1">
+        <p className="flex items-center gap-2 text-[18px] font-extrabold tracking-tight"><i className="size-2.5 rounded-[3px]" style={{ background: color }} />{name}</p>
+        <p className="text-[14px] text-stone-500">{question}</p>
+        <span className="rounded-full border border-stone-200 bg-white px-2 py-0.5 text-[11px] font-extrabold uppercase tracking-[.06em] text-stone-500">{when}</span>
       </div>
       <div className="min-w-0">{children}</div>
     </section>
@@ -182,7 +182,7 @@ function Strategic(props: Parameters<typeof CentralLevels>[0] & { groups: Groups
         <Kpi href="/pedidos" title={`Faturamento · ${monthName}`} value={compact(revenue)} note={previous > 0 ? <>{times(revenue, previous)}o mês passado no mesmo período</> : "sem o mês anterior para comparar"} />
         <Kpi href="/bi" title="Margem de contribuição" tag="estimada" value={margin.percent === null ? "—" : `${Math.round(margin.percent)}%`} note={margin.percent === null ? "falta custo nos lotes" : `depois do café, embalagem, taxas e frete · ${margin.coverage}% das vendas com custo`} />
         <Kpi href="/producao" title={`Café torrado · ${monthName}`} value={roastNow ? kg(roastNow.kg) : "—"} note={roastNow ? <>{roastPrev && roastPrev.kg > 0 ? <>{times(roastNow.kg, roastPrev.kg)}{monthShort(roastPrev.key)} ({kg(roastPrev.kg)}) · </> : null}{roastNow.batches} torras</> : "nenhuma torra no mês"} />
-        <Kpi href="/financeiro/fluxo-caixa" title="Caixa hoje" value={cash.balance === null ? "—" : brl.format(cash.balance)} note={cash.asOf ? `saldo do extrato de ${ddmm(cash.asOf)}` : "importe o extrato do Itaú"} />
+        <Kpi href="/financeiro/fluxo-caixa" title="Caixa hoje" value={cash.balance === null ? "—" : brl.format(cash.balance)} note={cash.asOf ? `extrato de ${ddmm(cash.asOf)} + o que foi lançado depois` : "importe o extrato do Itaú"} />
       </div>
       <Goals {...props} revenue={revenue} />
       <div className="mt-3 grid gap-3 xl:grid-cols-[1.55fr_1fr]">
@@ -255,6 +255,7 @@ function Goals(props: Parameters<typeof CentralLevels>[0] & { groups: GroupsData
               <span className="mt-auto text-[12px] text-stone-400">meta: em breve</span>
             </div>
           ))}
+          <div className="grid min-h-[110px] place-items-center rounded-[14px] border border-dashed border-stone-300 bg-stone-50/60 p-3 text-center text-[13px] font-bold text-stone-400">+ nova meta<br /><span className="text-[11.5px] font-medium">em breve</span></div>
         </div>
         <GoalChart period={period} groups={groups} month={month} goal={period === "m" ? month.goal : null} projection={period === "m" ? projection : yearProjection} />
       </div>
