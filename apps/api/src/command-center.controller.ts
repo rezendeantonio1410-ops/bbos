@@ -3,7 +3,7 @@ import { prisma } from "@bbos/database";
 import type { Request } from "express";
 import { AuthService } from "./auth.service";
 import { NOT_INTERNAL } from "./bi-data";
-import { SALES_GROUPS, dailySalesGroups, groupSales } from "./sales-group";
+import { SALES_GROUPS, dailySalesGroups, groupSales, monthlySalesGroups } from "./sales-group";
 import {
   itemLabel,
   marketplaceOrderList,
@@ -307,7 +307,10 @@ export class CommandCenterController {
     const since = new Date(Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate() - dow - 49, 3, 0, 0));
     // Também o mês passado inteiro, para comparar no mesmo período (1 até o dia de hoje).
     const previousStart = new Date(Date.UTC(local.getUTCFullYear(), local.getUTCMonth() - 1, 1, 3, 0, 0));
-    const queryFrom = previousStart < since ? previousStart : since;
+    // E o ano inteiro e os 3 últimos meses, para o mês a mês e as metas do ano.
+    const yearStart = new Date(Date.UTC(local.getUTCFullYear(), 0, 1, 3, 0, 0));
+    const threeMonths = new Date(Date.UTC(local.getUTCFullYear(), local.getUTCMonth() - 2, 1, 3, 0, 0));
+    const queryFrom = new Date(Math.min(previousStart.getTime(), since.getTime(), yearStart.getTime(), threeMonths.getTime()));
     const day = (column: string) => `to_char((${column} AT TIME ZONE 'UTC') AT TIME ZONE 'America/Sao_Paulo','YYYY-MM-DD')`;
     const rows = await this.database.$queryRawUnsafe<Array<{ day: string; segment: string | null; partnerB2B: boolean; webStore: boolean; marketplace: boolean; revenue: number; orders: number }>>(
       `SELECT ${day('o."orderedAt"')} AS day,c.segment,
@@ -328,6 +331,12 @@ export class CommandCenterController {
         GROUP BY 1`,
       actor.companyId, queryFrom,
     );
+    const roast = await this.database.$queryRawUnsafe<Array<{ key: string; kg: number; green: number; batches: number }>>(
+      `SELECT to_char((b."completedAt" AT TIME ZONE 'UTC') AT TIME ZONE 'America/Sao_Paulo','YYYY-MM') AS key,
+              COALESCE(SUM(b."roastedOutputKg"),0)::float AS kg,COALESCE(SUM(b."greenInputKg"),0)::float AS green,COUNT(*)::int AS batches
+         FROM "ProductionBatch" b WHERE b."companyId"=$1 AND b."completedAt">=$2 GROUP BY 1 ORDER BY 1`,
+      actor.companyId, queryFrom,
+    ).catch(() => []);
     const month = saoPauloMonth(now).key;
     const iso = (d: Date) => d.toISOString().slice(0, 10);
     const todayIso = iso(local);
@@ -348,6 +357,13 @@ export class CommandCenterController {
         previousTotal: Math.round(rows.filter((r) => r.day.startsWith(prevKey) && r.day <= prevUntil).reduce((sum, r) => sum + Number(r.revenue || 0), 0) * 100) / 100,
         groups: monthGroups.map((g) => ({ name: g.name, revenue: Math.round(g.revenue * 100) / 100, orders: g.orders })),
       },
+      months: monthlySalesGroups(rows, iso(threeMonths).slice(0, 7), todayIso),
+      year: {
+        key: String(local.getUTCFullYear()),
+        total: Math.round(rows.filter((r) => r.day.startsWith(String(local.getUTCFullYear())) && r.day <= todayIso).reduce((sum, r) => sum + Number(r.revenue || 0), 0) * 100) / 100,
+        months: monthlySalesGroups(rows, `${local.getUTCFullYear()}-01`, todayIso).map((m) => ({ key: m.key, total: m.total })),
+      },
+      roast: roast.map((r) => ({ key: r.key, kg: Math.round(Number(r.kg) * 10) / 10, green: Math.round(Number(r.green) * 10) / 10, batches: Number(r.batches) })),
     };
   }
 

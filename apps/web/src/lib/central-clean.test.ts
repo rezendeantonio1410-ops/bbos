@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { founderPhotos, goalProgress, groupBars, journeyStations, monthReading, productPhoto, stuckStation, type DayGroups } from "./central-clean";
+import { cashScenario, founderPhotos, goalProgress, groupBars, journeyStations, monthProjection, monthReading, productPhoto, stuckStation, trendLine, type DayGroups } from "./central-clean";
 
 test("foto do produto pelo nome; sem foto quando não reconhece", () => {
   assert.equal(productPhoto("2× Caramelo Chocolate"), "/brand/products/frontal/caramelo.jpg");
@@ -62,4 +62,16 @@ test("leitura do mês e fotos de quem está logado", () => {
   assert.equal(founderPhotos("Suzi").me?.name, "Suzi");
   assert.equal(founderPhotos("José").partner?.name, "Suzi");
   assert.equal(founderPhotos("Maikon").me, null);
+});
+
+test("tendência, cenário de caixa e projeção do mês", () => {
+  const t = trendLine([100, 200, 300]);
+  assert.equal(t.slope, 100);
+  assert.equal(t.at(3), 400);
+  assert.equal(trendLine([]).slope, 0);
+  const sc = cashScenario([1000, 900, 800, -100], 2000, 50)!;
+  assert.equal(sc.perWeek, 1000);
+  assert.deepEqual(sc.values, [1000, 900, 1800, 1900]);
+  assert.equal(cashScenario([1], 2000, null), null);
+  assert.equal(monthProjection(2800, 28, 30), 3000);
 });

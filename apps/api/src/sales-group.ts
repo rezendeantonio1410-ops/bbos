@@ -43,3 +43,17 @@ export function dailySalesGroups(rows: Array<{ day: string; partnerB2B: boolean;
   }
   return [...days.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([day, groups]) => ({ day, groups }));
 }
+
+/** Vendas por mês e grupo a partir do mês `fromKey` (AAAA-MM) até `untilDay` (AAAA-MM-DD), meses em ordem. */
+export function monthlySalesGroups(rows: Array<{ day: string; partnerB2B: boolean; webStore: boolean; marketplace?: boolean; segment: string | null; revenue: number; orders: number }>, fromKey: string, untilDay: string) {
+  const months = new Map<string, typeof rows>();
+  for (const r of rows) {
+    const key = r.day.slice(0, 7);
+    if (key < fromKey || r.day > untilDay) continue;
+    months.set(key, [...(months.get(key) ?? []), r]);
+  }
+  return [...months.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([key, list]) => {
+    const groups = groupSales(list).map((g) => ({ name: g.name, revenue: Math.round(g.revenue * 100) / 100, orders: g.orders }));
+    return { key, total: Math.round(groups.reduce((s, g) => s + g.revenue, 0) * 100) / 100, groups };
+  });
+}

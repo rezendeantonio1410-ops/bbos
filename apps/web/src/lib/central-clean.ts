@@ -129,3 +129,30 @@ export function founderPhotos(firstName: string) {
   if (name.startsWith("suzi")) return { me: suzi, partner: jose };
   return { me: null, partner: null };
 }
+
+/** Reta de tendência (mínimos quadrados): inclinação por passo e o valor em cada posição. */
+export function trendLine(values: number[]) {
+  const n = values.length;
+  if (!n) return { slope: 0, at: () => 0 };
+  const xm = (n - 1) / 2;
+  const ym = values.reduce((a, b) => a + b, 0) / n;
+  let num = 0, den = 0;
+  values.forEach((y, i) => { num += (i - xm) * (y - ym); den += (i - xm) ** 2; });
+  const slope = den ? num / den : 0;
+  return { slope, at: (i: number) => ym + slope * (i - xm) };
+}
+
+/**
+ * Cenário de caixa: soma, a partir da 3ª semana, o que as vendas no ritmo do mês
+ * deixam no caixa (venda média por semana × margem de contribuição).
+ */
+export function cashScenario(weekEnds: number[], weeklySales: number, marginPercent: number | null) {
+  if (!marginPercent || weeklySales <= 0) return null;
+  const perWeek = weeklySales * (marginPercent / 100);
+  return { perWeek, values: weekEnds.map((bal, i) => bal + Math.max(0, i - 1) * perWeek) };
+}
+
+/** Projeção simples do mês: o ritmo diário até hoje vezes os dias do mês. */
+export function monthProjection(value: number, dayOfMonth: number, daysInMonth: number) {
+  return dayOfMonth > 0 ? (value / dayOfMonth) * daysInMonth : value;
+}

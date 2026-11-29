@@ -127,7 +127,7 @@ function readDone(): string[] {
   }
 }
 
-function DayRing({ tasks }: { tasks: TodayTask[] }) {
+export function DayRing({ tasks }: { tasks: TodayTask[] }) {
   const [done, setDone] = React.useState<string[]>([]);
   React.useEffect(() => {
     setDone(readDone());
@@ -224,7 +224,7 @@ function MonthTile({ month, canSetGoal, onSaveGoal }: {
 
 const TONE_TAG = { critical: "bg-red-50 text-red-700", attention: "bg-amber-50 text-amber-800", ok: "bg-stone-100 text-stone-600" };
 
-function Decisions({ tasks, onAct }: { tasks: TodayTask[]; onAct: (task: CenterTask, action: SnoozeAction | "DISMISS") => Promise<boolean> }) {
+export function Decisions({ tasks, onAct }: { tasks: TodayTask[]; onAct: (task: CenterTask, action: SnoozeAction | "DISMISS") => Promise<boolean> }) {
   const [gone, setGone] = React.useState<Set<string>>(new Set());
   const [first, setFirst] = React.useState<string | null>(null);
   const [leaving, setLeaving] = React.useState<"out" | "later" | null>(null);
@@ -293,7 +293,7 @@ function Decisions({ tasks, onAct }: { tasks: TodayTask[]; onAct: (task: CenterT
 
 const SHIP_TONE = { amber: "bg-amber-50 text-amber-800", gray: "bg-stone-100 text-stone-600", green: "bg-[#e5f2eb] text-[#1f6b4f]" };
 
-function TodaySales({ today, partner }: { today: CleanToday | null; partner: { name: string; src: string } | null }) {
+export function TodaySales({ today, partner }: { today: CleanToday | null; partner: { name: string; src: string } | null }) {
   return (
     <div className={`${card} flex flex-col p-4`}>
       <p className={label}><span className="mr-1.5 inline-block size-2 animate-pulse rounded-full bg-green-600 align-middle" aria-hidden />Vendas de hoje</p>
@@ -336,7 +336,7 @@ function bean(cx: number, cy: number, rot: number, fill: string, crease: string,
   );
 }
 
-function Journey({ stations }: { stations: Station[] }) {
+export function Journey({ stations }: { stations: Station[] }) {
   const [motion, setMotion] = React.useState(false);
   React.useEffect(() => { setMotion(!window.matchMedia("(prefers-reduced-motion: reduce)").matches); }, []);
   const xs = [130, 463, 796, 1070];
