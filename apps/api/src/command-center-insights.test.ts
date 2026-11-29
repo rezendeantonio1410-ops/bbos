@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { itemLabel, marketplaceOrderList, marketplaceShipState, monthMargin, orderShipState, salesOfTheDay, payerDelays, repurchaseHealth, snoozeUntil, validateGoal, validateTaskKey } from "./command-center-insights";
+import { itemLabel, marketplaceOrderList, marketplaceShipState, monthMargin, orderShipState, salesOfTheDay, payerDelays, repurchaseHealth, snoozeUntil, validateGoalUpdate, titleKg, validateTaskKey } from "./command-center-insights";
 
 const now = new Date("2026-11-27T12:00:00Z");
 const d = (iso: string) => new Date(`${iso}T12:00:00Z`);
@@ -47,10 +47,13 @@ test("adiar: amanhã 6h, 7 dias ou 30 dias quando feito", () => {
 });
 
 test("meta do mês aceita formato brasileiro e remove com zero", () => {
-  assert.deepEqual(validateGoal({ month: "2026-12", salesTarget: "30.000,50" }), { month: "2026-12", salesTarget: 30000.5 });
-  assert.deepEqual(validateGoal({ month: "2026-12", salesTarget: 0 }), { month: "2026-12", salesTarget: null });
-  assert.throws(() => validateGoal({ month: "2026-13", salesTarget: 1 }), /Mês/);
-  assert.throws(() => validateGoal({ month: "2026-12", salesTarget: "abc" }), /meta/);
+  assert.deepEqual(validateGoalUpdate({ month: "2026-12", salesTarget: "30.000,50" }), { month: "2026-12", salesTarget: 30000.5, volumeTargetKg: undefined });
+  assert.deepEqual(validateGoalUpdate({ month: "2026-12", salesTarget: 0 }), { month: "2026-12", salesTarget: null, volumeTargetKg: undefined });
+  assert.deepEqual(validateGoalUpdate({ month: "2026-12", volumeTargetKg: "450,5" }), { month: "2026-12", salesTarget: undefined, volumeTargetKg: 450.5 });
+  assert.deepEqual(validateGoalUpdate({ month: "2026-12", volumeTargetKg: "" }), { month: "2026-12", salesTarget: undefined, volumeTargetKg: null });
+  assert.throws(() => validateGoalUpdate({ month: "2026-13", salesTarget: 1 }), /Mês/);
+  assert.throws(() => validateGoalUpdate({ month: "2026-12", salesTarget: "abc" }), /meta/);
+  assert.throws(() => validateGoalUpdate({ month: "2026-12", volumeTargetKg: -3 }), /kg/);
 });
 
 test("margem usa só itens com custo e informa a cobertura", () => {
@@ -98,4 +101,12 @@ test("vendas de hoje: produto resumido e situação do envio", () => {
   assert.equal(marketplaceShipState(["paid", "not_delivered"]), "TO_SHIP");
   assert.equal(marketplaceShipState(["paid", "delivered"]), "DELIVERED");
   assert.equal(marketplaceShipState(null), "TO_SHIP");
+});
+
+test("titleKg lê o peso do título do anúncio", () => {
+  assert.equal(titleKg("Café Especial Torrado em Grãos 500g", 2), 1);
+  assert.equal(titleKg("Café Moído 1kg"), 1);
+  assert.equal(titleKg("Kit 3 pacotes Café 250g"), 0.75);
+  assert.equal(titleKg("Café 2 x 250 g"), 0.5);
+  assert.equal(titleKg("Caneca de cerâmica"), 0);
 });

@@ -429,10 +429,10 @@ function CommandCenter({
     setSnoozed((current) => { const next = new Set(current); next.delete(key); return next; });
     await fetch(`${getApiBaseUrl()}/command-center/tasks/snooze/${encodeURIComponent(key)}`, { method: "DELETE", credentials: "include" }).catch(() => null);
   };
-  const saveGoal = async (month: string, salesTarget: number | null) => {
+  const saveGoal = async (month: string, patch: { salesTarget?: number | null; volumeTargetKg?: number | null }) => {
     const response = await fetch(`${getApiBaseUrl()}/command-center/goal`, {
       method: "PUT", credentials: "include", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ month, salesTarget }),
+      body: JSON.stringify({ month, ...patch }),
     }).catch(() => null);
     if (!response) return "Sem conexão. Tente de novo.";
     if (response.status === 403) return "Só a liderança (administrador ou executivo) define a meta.";
@@ -670,7 +670,7 @@ function CommandCenter({
       tasks={todayTasks}
       onAct={onTask}
       today={today}
-      month={{ key: localNow.toISOString().slice(0, 7), revenue: salesMonthAll, previousRevenue: geo?.previousRevenue ?? 0, goal: insights?.goal.salesTarget ?? null, dayOfMonth, daysInMonth }}
+      month={{ key: localNow.toISOString().slice(0, 7), revenue: salesMonthAll, previousRevenue: geo?.previousRevenue ?? 0, goal: insights?.goal.salesTarget ?? null, volumeGoalKg: insights?.goal.volumeTargetKg ?? null, dayOfMonth, daysInMonth }}
       margin={{ percent: insights?.margin.marginPercent ?? null, coverage: insights?.margin.coveragePercent ?? 0 }}
       cash={{ balance: finance?.cashStarted ? finance.cash ?? 0 : null, asOf: finance?.cashStartDate ?? null, weeks: forecast8?.weeks ?? null, minimum }}
       week={{

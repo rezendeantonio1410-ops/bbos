@@ -14,7 +14,8 @@ import {
   payerDelays,
   repurchaseHealth,
   snoozeUntil,
-  validateGoal,
+  validateGoalUpdate,
+  titleKg,
   validateTaskKey,
   type CustomerOrderDates,
   type PaidReceivable,
@@ -84,7 +85,7 @@ export class CommandCenterController {
         companyId, month.start,
       ),
       db.$queryRawUnsafe<any[]>(
-        `SELECT month,"salesTarget"::float AS "salesTarget","updatedByName","updatedAt"
+        `SELECT month,"salesTarget"::float AS "salesTarget","volumeTargetKg"::float AS "volumeTargetKg","updatedByName","updatedAt"
            FROM "CommandCenterGoal" WHERE "companyId"=$1 AND month IN ($2,$3)`,
         companyId, month.key, month.nextKey,
       ),
@@ -172,7 +173,7 @@ export class CommandCenterController {
       generatedAt: now.toISOString(),
       month: month.key,
       margin,
-      goal: { month: month.key, salesTarget: goal?.salesTarget ?? null, updatedByName: goal?.updatedByName ?? null },
+      goal: { month: month.key, salesTarget: goal?.salesTarget ?? null, volumeTargetKg: goal?.volumeTargetKg ?? null, updatedByName: goal?.updatedByName ?? null },
       nextGoal: { month: month.nextKey, salesTarget: nextGoal?.salesTarget ?? null },
       wins: {
         deliveredOrders: Number(deliveredRows[0]?.count ?? 0),
@@ -337,6 +338,38 @@ export class CommandCenterController {
          FROM "ProductionBatch" b WHERE b."companyId"=$1 AND b."completedAt">=$2 GROUP BY 1 ORDER BY 1`,
       actor.companyId, queryFrom,
     ).catch(() => []);
+    // Volume vendido (kg de café) por mês do ano: BBOS pelo peso da embalagem; Mercado Livre pelo título do anúncio.
+    const [kgRows, mlItems] = await Promise.all([
+      this.database.$queryRawUnsafe<Array<{ key: string; kg: number; unknown: number }>>(
+        `SELECT to_char((o."orderedAt" AT TIME ZONE 'UTC') AT TIME ZONE 'America/Sao_Paulo','YYYY-MM') AS key,
+                COALESCE(SUM(COALESCE(v."netWeightGrams",0)*i.quantity/1000.0),0)::float AS kg,
+                COUNT(*) FILTER (WHERE COALESCE(v."netWeightGrams",0)=0)::int AS unknown
+           FROM "SalesOrderItem" i JOIN "SalesOrder" o ON o.id=i."salesOrderId" JOIN "Customer" c ON c.id=o."customerId"
+           LEFT JOIN "ProductVariant" v ON v.id=i."productVariantId"
+          WHERE o."companyId"=$1 AND o."orderType"='COMMERCIAL' AND o.status::text<>'CANCELLED' AND o."orderedAt">=$2 AND ${NOT_INTERNAL}
+          GROUP BY 1`,
+        actor.companyId, yearStart,
+      ).catch(() => []),
+      this.database.$queryRawUnsafe<Array<{ key: string; title: string | null; quantity: number }>>(
+        `SELECT to_char((COALESCE(moi."orderedAt",moi."firstSeenAt") AT TIME ZONE 'UTC') AT TIME ZONE 'America/Sao_Paulo','YYYY-MM') AS key,
+                oi->'item'->>'title' AS title,COALESCE((oi->>'quantity')::numeric,1)::float AS quantity
+           FROM "MarketplaceOrderInbox" moi,
+                jsonb_array_elements(CASE WHEN jsonb_typeof(moi.payload->'order_items')='array' THEN moi.payload->'order_items' ELSE '[]'::jsonb END) oi
+          WHERE moi."companyId"=$1 AND moi."salesOrderId" IS NULL
+            AND LOWER(COALESCE(moi."externalStatus",'')) NOT IN ('cancelled','canceled','cancelado')
+            AND COALESCE(moi."orderedAt",moi."firstSeenAt")>=$2`,
+        actor.companyId, yearStart,
+      ).catch(() => []),
+    ]);
+    const volume = new Map<string, { kg: number; marketplaceKg: number; unknownItems: number }>();
+    for (const r of kgRows) volume.set(r.key, { kg: r.kg, marketplaceKg: 0, unknownItems: r.unknown });
+    for (const r of mlItems) {
+      const cur = volume.get(r.key) ?? { kg: 0, marketplaceKg: 0, unknownItems: 0 };
+      const kg = titleKg(r.title, r.quantity);
+      volume.set(r.key, { kg: cur.kg + kg, marketplaceKg: cur.marketplaceKg + kg, unknownItems: cur.unknownItems + (kg ? 0 : 1) });
+    }
+    const round1 = (n: number) => Math.round(n * 10) / 10;
+    const volumeMonths = [...volume.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([key, v]) => ({ key, kg: round1(v.kg), marketplaceKg: round1(v.marketplaceKg), unknownItems: v.unknownItems }));
     const month = saoPauloMonth(now).key;
     const iso = (d: Date) => d.toISOString().slice(0, 10);
     const todayIso = iso(local);
@@ -356,12 +389,16 @@ export class CommandCenterController {
         orders: monthGroups.reduce((sum, g) => sum + g.orders, 0),
         previousTotal: Math.round(rows.filter((r) => r.day.startsWith(prevKey) && r.day <= prevUntil).reduce((sum, r) => sum + Number(r.revenue || 0), 0) * 100) / 100,
         groups: monthGroups.map((g) => ({ name: g.name, revenue: Math.round(g.revenue * 100) / 100, orders: g.orders })),
+        volumeKg: volumeMonths.find((v) => v.key === month)?.kg ?? 0,
+        volumeUnknownItems: volumeMonths.find((v) => v.key === month)?.unknownItems ?? 0,
       },
       months: monthlySalesGroups(rows, iso(threeMonths).slice(0, 7), todayIso),
       year: {
         key: String(local.getUTCFullYear()),
         total: Math.round(rows.filter((r) => r.day.startsWith(String(local.getUTCFullYear())) && r.day <= todayIso).reduce((sum, r) => sum + Number(r.revenue || 0), 0) * 100) / 100,
         months: monthlySalesGroups(rows, `${local.getUTCFullYear()}-01`, todayIso).map((m) => ({ key: m.key, total: m.total })),
+        volumeKg: round1(volumeMonths.reduce((sum, v) => sum + v.kg, 0)),
+        volumeMonths,
       },
       roast: roast.map((r) => ({ key: r.key, kg: Math.round(Number(r.kg) * 10) / 10, green: Math.round(Number(r.green) * 10) / 10, batches: Number(r.batches) })),
     };
@@ -462,28 +499,31 @@ export class CommandCenterController {
   }
 
   @Put("goal")
-  async saveGoal(@Body() body: { month?: string; salesTarget?: number | string | null }, @Req() req: Request) {
+  async saveGoal(@Body() body: { month?: string; salesTarget?: number | string | null; volumeTargetKg?: number | string | null }, @Req() req: Request) {
     const actor = await this.actor(req);
-    let goal;
+    let update;
     try {
-      goal = validateGoal(body);
+      update = validateGoalUpdate(body ?? {});
     } catch (error) {
       badRequest(error);
     }
-    if (goal.salesTarget === null) {
-      await this.database.$executeRawUnsafe(
-        `DELETE FROM "CommandCenterGoal" WHERE "companyId"=$1 AND month=$2`,
-        actor.companyId, goal.month,
-      );
+    const current = (await this.database.$queryRawUnsafe<Array<{ salesTarget: number | null; volumeTargetKg: number | null }>>(
+      `SELECT "salesTarget"::float AS "salesTarget","volumeTargetKg"::float AS "volumeTargetKg" FROM "CommandCenterGoal" WHERE "companyId"=$1 AND month=$2`,
+      actor.companyId, update.month,
+    ))[0];
+    const salesTarget = update.salesTarget === undefined ? current?.salesTarget ?? null : update.salesTarget;
+    const volumeTargetKg = update.volumeTargetKg === undefined ? current?.volumeTargetKg ?? null : update.volumeTargetKg;
+    if (salesTarget === null && volumeTargetKg === null) {
+      await this.database.$executeRawUnsafe(`DELETE FROM "CommandCenterGoal" WHERE "companyId"=$1 AND month=$2`, actor.companyId, update.month);
     } else {
       await this.database.$executeRawUnsafe(
-        `INSERT INTO "CommandCenterGoal" ("companyId",month,"salesTarget","updatedByName","updatedAt")
-         VALUES ($1,$2,$3::numeric,$4,NOW())
-         ON CONFLICT ("companyId",month) DO UPDATE SET "salesTarget"=EXCLUDED."salesTarget","updatedByName"=EXCLUDED."updatedByName","updatedAt"=NOW()`,
-        actor.companyId, goal.month, goal.salesTarget.toFixed(2), String(actor.name ?? "").slice(0, 120),
+        `INSERT INTO "CommandCenterGoal" ("companyId",month,"salesTarget","volumeTargetKg","updatedByName","updatedAt")
+         VALUES ($1,$2,$3::numeric,$4::numeric,$5,NOW())
+         ON CONFLICT ("companyId",month) DO UPDATE SET "salesTarget"=EXCLUDED."salesTarget","volumeTargetKg"=EXCLUDED."volumeTargetKg","updatedByName"=EXCLUDED."updatedByName","updatedAt"=NOW()`,
+        actor.companyId, update.month, salesTarget === null ? null : salesTarget.toFixed(2), volumeTargetKg === null ? null : volumeTargetKg.toFixed(1), String(actor.name ?? "").slice(0, 120),
       );
     }
-    return goal;
+    return { month: update.month, salesTarget, volumeTargetKg };
   }
 
   @Post("tasks/snooze")

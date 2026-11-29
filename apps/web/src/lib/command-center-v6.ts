@@ -5,7 +5,7 @@ export type CommandInsights = {
   generatedAt: string;
   month: string;
   margin: { revenue: number; marginPercent: number | null; marginAmount: number | null; coveragePercent: number };
-  goal: { month: string; salesTarget: number | null; updatedByName: string | null };
+  goal: { month: string; salesTarget: number | null; volumeTargetKg?: number | null; updatedByName: string | null };
   nextGoal: { month: string; salesTarget: number | null };
   wins: { deliveredOrders: number; received: number; newCustomers: number; directShipmentsPosted: number };
   growth: { activeProspects: number; proposals: number; visitsMonth: number; newCustomersMonth: number; newCustomerNames: string[] };
