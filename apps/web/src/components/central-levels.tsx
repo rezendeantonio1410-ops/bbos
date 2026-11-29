@@ -89,8 +89,12 @@ export function CentralLevels(props: {
 
   return (
     <div className="-mx-1 pb-10 text-stone-900">
-      <header className="relative overflow-hidden rounded-[22px] bg-[#2a3a2f] bg-cover bg-[center_62%] text-white" style={{ backgroundImage: "url(/brand/story/parana-dia-amanhecer.webp)" }}>
-        <div className="absolute inset-0 bg-gradient-to-r from-black/70 via-black/35 to-black/10" />
+      {/* A foto fica numa camada própria (com o corte arredondado) para que o
+          menu "+ Novo" possa abrir por cima da página sem ser cortado. */}
+      <header className="relative z-20 rounded-[22px] text-white">
+        <div aria-hidden className="absolute inset-0 overflow-hidden rounded-[22px] bg-[#2a3a2f] bg-cover bg-[center_62%]" style={{ backgroundImage: "url(/brand/story/parana-dia-amanhecer.webp)" }}>
+          <div className="absolute inset-0 bg-gradient-to-r from-black/70 via-black/35 to-black/10" />
+        </div>
         <div className="relative flex min-h-[124px] flex-wrap items-end justify-between gap-3 px-5 pb-4 pt-6 sm:px-7">
           <div className="flex items-center gap-3.5">
             {photos.me && <img src={photos.me.src} alt="" className="size-[52px] rounded-full border-2 border-white/80 object-cover object-[50%_25%]" />}
