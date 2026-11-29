@@ -4,7 +4,7 @@ import type { Request } from "express";
 import { AuthService } from "./auth.service";
 import { NOT_INTERNAL } from "./bi-data";
 import { SALES_GROUPS, dailySalesGroups, groupSales, monthlySalesGroups, salesGroup } from "./sales-group";
-import { channelPanel, dailySeries, orderChannel, roastedCostPerKg, shipQueue, shortItem, weightedLoss } from "./performance-overview";
+import { channelPanel, dailySeries, lineCosts, orderChannel, roastedCostPerKg, shipQueue, shortItem, weightedLoss } from "./performance-overview";
 import {
   itemLabel,
   marketplaceOrderList,
@@ -472,9 +472,10 @@ export class CommandCenterController {
     const since30 = new Date(Date.now() - 30 * 86_400_000);
     const sixMonths = new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth() - 5, 1, 3));
     const [lots, purchases, installments, used30, monthly] = await Promise.all([
-      this.database.$queryRawUnsafe<Array<{ id: string; code: string | null; origin: string | null; variety: string | null; status: string; current: number; reserved: number; cost: number; score: number | null }>>(
+      this.database.$queryRawUnsafe<Array<{ id: string; code: string | null; origin: string | null; variety: string | null; status: string; current: number; reserved: number; cost: number; score: number | null; initial: number; lines: string[] | null }>>(
         `SELECT id,code,origin,variety,status::text AS status,"currentWeightKg"::float AS current,"reservedWeightKg"::float AS reserved,
-                "purchaseCost"::float AS cost,"qualityScore"::float AS score
+                COALESCE(NULLIF("landedCost",0),"purchaseCost")::float AS cost,"qualityScore"::float AS score,
+                "initialWeightKg"::float AS initial,"intendedLines"::text[] AS lines
            FROM "CoffeeLot" WHERE "companyId"=$1 AND "currentWeightKg">0 ORDER BY "receivedAt" DESC LIMIT 40`, c),
       this.database.$queryRawUnsafe<Array<{ approval: string; operational: string; acceptance: string; n: number; kg: number; value: number }>>(
         `SELECT "approvalStatus"::text AS approval,"operationalStatus"::text AS operational,"externalAcceptanceStatus"::text AS acceptance,
@@ -496,6 +497,10 @@ export class CommandCenterController {
                 COALESCE(SUM("greenInputKg"),0)::float AS green,COALESCE(SUM("roastedOutputKg"),0)::float AS roasted
            FROM "ProductionBatch" WHERE "companyId"=$1 AND "completedAt">=$2 GROUP BY 1 ORDER BY 1`, c, sixMonths),
     ]);
+    const loss90 = await this.database.$queryRawUnsafe<Array<{ green: number; roasted: number }>>(
+      `SELECT COALESCE(SUM("greenInputKg"),0)::float AS green,COALESCE(SUM("roastedOutputKg"),0)::float AS roasted
+         FROM "ProductionBatch" WHERE "companyId"=$1 AND "completedAt">=NOW()-INTERVAL '90 days'`, c).catch(() => []);
+    const lossPercent = weightedLoss(loss90);
     const freeKg = lots.filter((l) => l.status === "APPROVED").reduce((s, l) => s + Math.max(0, l.current - l.reserved), 0);
     const perDay = (used30[0]?.green ?? 0) / 30;
     const kgBought = purchases.reduce((s, p) => s + p.kg, 0);
@@ -506,6 +511,8 @@ export class CommandCenterController {
       used30: Math.round((used30[0]?.green ?? 0) * 10) / 10,
       avgPricePerKg: kgBought > 0 ? Math.round((valueBought / kgBought) * 100) / 100 : null,
       lots,
+      lossPercent,
+      lineCosts: lineCosts(lots, lossPercent),
       purchases,
       installments,
       monthly,

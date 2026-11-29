@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { channelPanel, dailySeries, orderChannel, roastedCostPerKg, shipQueue, shortItem, weightedLoss } from "./performance-overview";
+import { channelPanel, dailySeries, lineCosts, orderChannel, roastedCostPerKg, shipQueue, shortItem, weightedLoss } from "./performance-overview";
 
 const now = new Date("2026-11-29T15:00:00Z");
 
@@ -60,4 +60,19 @@ test("channelPanel soma o mês, compara com o mesmo período e separa a equipe p
   assert.deepEqual(eq.sellers.map((s) => [s.name, s.gross]), [["Vendedor A", 100], ["Direto (diretoria)", 50]]);
   assert.equal(p.channels.find((c) => c.key === "amazon")!.orders, 0);
   assert.equal(p.total.days.length, 14);
+});
+
+test("lineCosts: custo por linha ponderado pelo kg livre, lote em duas linhas conta nas duas", () => {
+  const r = lineCosts([
+    { status: "APPROVED", current: 60, reserved: 0, initial: 60, cost: 1500, lines: ["GOURMET"] },
+    { status: "APPROVED", current: 30, reserved: 10, initial: 60, cost: 1800, lines: ["GOURMET", "CLASSICOS"] },
+    { status: "APPROVED", current: 40, reserved: 0, initial: 40, cost: 1000, lines: [] },
+    { status: "QUARANTINE", current: 50, reserved: 0, initial: 50, cost: 2000, lines: ["RAROS"] },
+  ], 15);
+  const g = r.lines.find((l) => l.key === "GOURMET")!;
+  assert.deepEqual([g.lots, g.kg, g.greenCostPerKg, g.shared], [2, 80, 26.25, 1]);
+  assert.equal(g.roastedCostPerKg, 30.88);
+  assert.equal(r.lines.find((l) => l.key === "CLASSICOS")!.greenCostPerKg, 30);
+  assert.equal(r.lines.find((l) => l.key === "RAROS")!.lots, 0);
+  assert.deepEqual(r.unclassified, { lots: 1, kg: 40 });
 });
