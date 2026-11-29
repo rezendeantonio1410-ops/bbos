@@ -32,7 +32,9 @@ import {
   type SnoozeAction,
   type TodaySales,
 } from "@/lib/command-center-v6";
-import { CommandCenterToday, type Area, type TodayTask, type Vital } from "./command-center-today";
+import type { Area, TodayTask, Vital } from "./command-center-today";
+import { CentralLevels } from "./central-levels";
+import { daysUntil } from "@/lib/receivable-agenda";
 import { SellerToday } from "./seller-today";
 
 const kg = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 0 });
@@ -649,23 +651,40 @@ function CommandCenter({
     return snooze(task, action === "DISMISS" ? "DONE" : action);
   };
   void undoSnooze;
-  void saveGoal;
   void freshIds;
   void brief;
   void summary;
+  void vitals;
+  // Oito semanas de caixa (mesma previsão do Fluxo de caixa) para o nível estratégico.
+  const forecast8 = finance && finance.cashStarted
+    ? buildForecast({ startBalance: finance.cash ?? 0, lines: finance.lines, recurring: finance.recurring ?? [], horizonDays: 56, minimum })
+    : null;
+  const receivables = (finance?.lines ?? []).filter((line) => line.kind === "RECEIVABLE");
+  const next7 = receivables.filter((line) => { const d = daysUntil(line.dueDate); return d >= 0 && d <= 7; });
+  const out14 = (forecast8?.days ?? []).slice(0, 15).flatMap((day) => day.events).filter((e) => e.amount < 0);
   return (
-    <CommandCenterToday
+    <CentralLevels
       greeting={greeting}
       firstName={firstName}
       dateLabel={dateLabel}
       tasks={todayTasks}
-      vitals={vitals}
-      timeline={timeline}
-      glance={{ revenue: salesMonthAll, projection: salesPace(salesMonthAll).projection, previousRevenue: geo?.previousRevenue ?? 0, marginPercent: insights?.margin.marginPercent ?? null, goal: insights?.goal.salesTarget ?? null, daysLeft: Math.max(0, daysInMonth - dayOfMonth) }}
-      freshness={freshness}
-      newMenu={<NewMenu />}
-      onSnooze={onTask}
+      onAct={onTask}
+      today={today}
+      month={{ key: localNow.toISOString().slice(0, 7), revenue: salesMonthAll, previousRevenue: geo?.previousRevenue ?? 0, goal: insights?.goal.salesTarget ?? null, dayOfMonth, daysInMonth }}
+      margin={{ percent: insights?.margin.marginPercent ?? null, coverage: insights?.margin.coveragePercent ?? 0 }}
+      cash={{ balance: finance?.cashStarted ? finance.cash ?? 0 : null, asOf: finance?.cashStartDate ?? null, weeks: forecast8?.weeks ?? null, minimum }}
+      week={{
+        green: { days: greenDays, freeKg: green.free },
+        receive7: { amount: next7.reduce((sum, line) => sum + line.amount, 0), count: next7.length },
+        pay14: { amount: -out14.reduce((sum, e) => sum + e.amount, 0), count: out14.length },
+        overdue: { amount: receivable.overdue, count: receivable.overdueCount },
+      }}
+      journey={{ greenDays, roastBehindKg: pace.behindKg, late: today?.shipping?.late ?? home.overdueOrders }}
       canSeeBi={canSeeBi}
+      canSetGoal={canSeeBi}
+      onSaveGoal={saveGoal}
+      newMenu={<NewMenu />}
+      freshness={freshness}
     />
   );
 }
