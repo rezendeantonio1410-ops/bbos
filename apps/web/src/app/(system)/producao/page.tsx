@@ -81,7 +81,8 @@ const PURPOSE_LABEL: Record<string, string> = { ESPRESSO: "Espresso", FILTRO: "F
 const roastTitle = (order: { productLine?: string | null; product: string; roastPurpose?: string | null }) =>
   [
     order.productLine ? PRODUCT_LINE_LABELS[order.productLine as ProductLine] : null,
-    order.product,
+    // Superior é um só café: torra pela linha, sem nome de pacote.
+    order.productLine === "SUPERIOR" ? "café a granel" : order.product,
     order.roastPurpose ? PURPOSE_LABEL[order.roastPurpose] : null,
   ]
     .filter(Boolean)
@@ -662,10 +663,10 @@ function NewOrderWizard({
                 <div className="text-xs font-semibold">
                   Café
                   <p className={`${field} flex items-center bg-stone-50 font-bold`}>
-                    {productsForLine[0]!.name}
+                    {line === "SUPERIOR" ? "Superior · café a granel" : productsForLine[0]!.name}
                   </p>
                   <span className="mt-1 block font-normal text-stone-500">
-                    Único café da linha · vai a granel para o estoque
+                    Um só café na linha · o pacote (moído, grãos, 500 g ou 1 kg) é escolhido na venda
                   </span>
                 </div>
               ) : (
