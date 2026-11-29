@@ -68,6 +68,9 @@ import { SampleTrackingService } from "./sample-tracking.service";
 import { NearbyController } from "./nearby.controller";
 import { VisitTextController } from "./visit-text.controller";
 import { VisitTextPolishService } from "./visit-text-polish";
+import { BisuService } from "./bisu";
+import { BisuController } from "./bisu.controller";
+import { BisuPartnerController } from "./bisu-partner.controller";
 import { GeocodingService } from "./geocoding.service";
 import { CuppingController } from "./cupping.controller";
 import { CuppingTrainingController } from "./cupping-training.controller";
@@ -114,6 +117,8 @@ import { BillingEmailService } from "./billing-email.service";
 
 @Module({
   controllers: [
+    BisuController,
+    BisuPartnerController,
     CnpjRegistryController,
     HealthController,
     NotificationsController,
@@ -209,6 +214,7 @@ import { BillingEmailService } from "./billing-email.service";
     BillingEmailService,
     GeocodingService,
     VisitTextPolishService,
+    BisuService,
     SalesOrderCustomerLifecycleService,
     SalesOrderPaymentsService,
     SalesOrderTermApprovalService,

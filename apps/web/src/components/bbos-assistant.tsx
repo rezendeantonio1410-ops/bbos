@@ -4,6 +4,7 @@ import * as React from "react";
 import { usePathname } from "next/navigation";
 import { ArrowRight, BrainCircuit, Send, Sparkles, X } from "lucide-react";
 import { getApiBaseUrl } from "@/lib/api-url";
+import { BisuFloating, useBisuStatus } from "./bisu-chat";
 
 type IntelligenceFact = { label: string; value: string; href: string };
 type Message = { role: "assistant" | "user"; text: string; facts?: IntelligenceFact[] };
@@ -52,6 +53,10 @@ export function BbosAssistant() {
   const [sending, setSending] = React.useState(false);
   const isSystem = pathname === "/home" || pathname === "/dashboard" || pathname === "/dashboard-industrial" || pathname.startsWith("/cafe-verde") || pathname.startsWith("/producao") || pathname.startsWith("/clientes") || pathname.startsWith("/atendimento") || pathname.startsWith("/pedidos") || pathname.startsWith("/vendas") || pathname.startsWith("/commerce") || pathname.startsWith("/financeiro") || pathname.startsWith("/produtos") || pathname.startsWith("/blends") || pathname.startsWith("/laboratorio") || pathname.startsWith("/custos") || pathname.startsWith("/exportacoes") || pathname.startsWith("/bi");
 
+  // BISU: quando ativa e liberada para este perfil (diretoria), assume o botão.
+  const bisu = useBisuStatus(`${getApiBaseUrl()}/bisu/status`);
+  const bisuOn = Boolean(bisu?.enabled && bisu.allowed);
+
   React.useEffect(() => { setMessages([{ role: "assistant", text: context.intro }]); }, [pathname, context.intro]);
 
   React.useEffect(() => {
@@ -87,6 +92,16 @@ export function BbosAssistant() {
   }, []);
 
   if (!isSystem) return null;
+  if (bisuOn) {
+    return (
+      <BisuFloating
+        chatUrl={`${getApiBaseUrl()}/bisu/chat`}
+        subtitle={`Inteligência da Bispo · ${context.title}`}
+        greeting={"Oi! Sou a **BISU**. Respondo com os números do BBOS e explico como o sistema funciona. Pergunte do jeito que falaria com alguém da equipe."}
+        prompts={["Como estão os negócios hoje?", "Como está o caixa nas próximas semanas?", "De onde veio o faturamento do mês?", "Como faço para remarcar uma entrega?"]}
+      />
+    );
+  }
 
   const ask = async (text: string) => {
     const trimmed = text.trim();

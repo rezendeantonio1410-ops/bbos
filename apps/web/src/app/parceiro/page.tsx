@@ -19,6 +19,7 @@ import { Logo } from "@/components/logo";
 import type { SessionIdentity } from "@/lib/auth-session";
 import { PartnerOrderWorkspace } from "./PartnerOrderWorkspace";
 import { SignaEnterpriseDashboard } from "./SignaEnterpriseDashboard";
+import { BisuFloating, useBisuStatus } from "@/components/bisu-chat";
 
 type PortalData = {
   partner: {
@@ -607,6 +608,7 @@ export default function PartnerPortalPage() {
           </>
         )}
       </div>
+      {data && <PartnerBisu />}
     </main>
   );
 }
@@ -1112,5 +1114,19 @@ function Empty({ text }: { text: string }) {
       <TicketPercent size={22} className="mx-auto text-stone-300" />
       <p className="mt-3">{text}</p>
     </div>
+  );
+}
+
+/** BISU no portal do parceiro: só aparece quando está ativa; lê só os dados da própria parceira. */
+function PartnerBisu() {
+  const status = useBisuStatus("/api/partner-portal/bisu/status");
+  if (!status?.enabled) return null;
+  return (
+    <BisuFloating
+      chatUrl="/api/partner-portal/bisu"
+      subtitle="Inteligência da Bispo para a sua operação"
+      greeting={"Oi! Sou a **BISU**, a inteligência da Bispo. Posso responder sobre os seus pedidos, pagamentos e entregas, e explicar como usar o portal."}
+      prompts={["Como estão meus pedidos?", "Tenho algum pagamento pendente?", "Quando chega meu próximo pedido?", "Como faço um novo pedido?"]}
+    />
   );
 }
