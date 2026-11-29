@@ -292,6 +292,7 @@ enum ProductLineCode {
   EPICOS
   CLASSICOS
   GOURMET
+  SUPERIOR
 }
 
 enum EventType {

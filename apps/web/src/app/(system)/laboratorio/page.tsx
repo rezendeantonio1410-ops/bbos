@@ -380,6 +380,7 @@ function SampleDrawer({
               Indicação de uso na Bispo · não restritiva
               <select value={recommendedLine} onChange={(e) => setRecommendedLine(e.target.value)} className="mt-1 min-h-11 w-full rounded-xl border bg-stone-50 px-3 py-2 text-base sm:py-3 sm:text-sm">
                 <option value="">Sem indicação definida</option>
+                <option value="SUPERIOR">Superior</option>
                 <option value="GOURMET">Gourmet</option>
                 <option value="CLASSICOS">Clássicos</option>
                 <option value="EPICOS">Épicos</option>

@@ -4,13 +4,16 @@ export const PRODUCT_LINES = [
   "EPICOS",
   "CLASSICOS",
   "GOURMET",
+  "SUPERIOR",
 ] as const;
 export type ProductLine = (typeof PRODUCT_LINES)[number];
+/** Linhas torradas em qualidade crescente (da esquerda para a direita). */
 export const ROASTED_PRODUCT_LINES = [
-  "RAROS",
-  "EPICOS",
-  "CLASSICOS",
+  "SUPERIOR",
   "GOURMET",
+  "CLASSICOS",
+  "EPICOS",
+  "RAROS",
 ] as const;
 export type ProductPresentationWeightG = 250 | 500 | 1000 | 30000 | 60000;
 export const PRODUCT_LINE_LABELS: Record<ProductLine, string> = {
@@ -19,6 +22,7 @@ export const PRODUCT_LINE_LABELS: Record<ProductLine, string> = {
   EPICOS: "Épicos",
   CLASSICOS: "Clássicos",
   GOURMET: "Gourmet",
+  SUPERIOR: "Superior",
 };
 export const PRODUCT_LINE_META: Record<
   ProductLine,
@@ -29,7 +33,7 @@ export const PRODUCT_LINE_META: Record<
     description:
       "Café verde comercializável, com cadastro fiscal e logístico próprio.",
     positioning: "Matéria-prima e exportação",
-    sortOrder: 5,
+    sortOrder: 6,
   },
   RAROS: {
     slug: "raros",
@@ -56,6 +60,12 @@ export const PRODUCT_LINE_META: Record<
     positioning: "Qualidade cotidiana",
     sortOrder: 4,
   },
+  SUPERIOR: {
+    slug: "superior",
+    description: "Cafés de entrada, bem torrados, para o dia a dia com o melhor custo.",
+    positioning: "Entrada e custo",
+    sortOrder: 5,
+  },
 };
 export const PRODUCT_PRESENTATION_RULES: Readonly<
   Record<ProductLine, readonly ProductPresentationWeightG[]>
@@ -65,6 +75,7 @@ export const PRODUCT_PRESENTATION_RULES: Readonly<
   EPICOS: [250],
   CLASSICOS: [250, 500, 1000],
   GOURMET: [250, 500, 1000],
+  SUPERIOR: [250, 500, 1000],
 };
 export type CreateProductSkuInput = {
   line: ProductLine;

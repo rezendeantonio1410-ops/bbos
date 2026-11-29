@@ -135,7 +135,7 @@ export class ReceiptsController {
         (body.qualityStatus === GreenCoffeeQualityStatus.APPROVED || body.qualityStatus === GreenCoffeeQualityStatus.APPROVED_WITH_RESTRICTION)
       )
         throw new BadRequestException("A divergência precisa ser aprovada antes da liberação do lote.");
-      const allowedLines = new Set(["GOURMET", "CLASSICOS", "EPICOS", "RAROS"]);
+      const allowedLines = new Set(["SUPERIOR", "GOURMET", "CLASSICOS", "EPICOS", "RAROS"]);
       if (body.recommendedLine && !allowedLines.has(body.recommendedLine))
         throw new BadRequestException("Escolha uma indicação de linha válida.");
       const updated = await transaction.greenCoffeeReceipt.update({

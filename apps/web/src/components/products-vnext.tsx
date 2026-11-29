@@ -104,6 +104,12 @@ const lineMeta: Record<
     soft: "bg-lime-50",
     strong: "text-lime-800",
   },
+  SUPERIOR: {
+    label: "Superior",
+    eyebrow: "Entrada",
+    soft: "bg-stone-100",
+    strong: "text-stone-700",
+  },
   GOURMET: {
     label: "Gourmet",
     eyebrow: "Cotidiano",

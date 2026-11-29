@@ -93,13 +93,20 @@ const OFFICIAL_LINES: Record<
     positioning: "Qualidade cotidiana",
     sortOrder: 4,
   },
+  SUPERIOR: {
+    name: "Superior",
+    slug: "superior",
+    description: "Cafés de entrada, bem torrados, para o dia a dia com o melhor custo.",
+    positioning: "Entrada e custo",
+    sortOrder: 5,
+  },
   GREEN_COFFEE: {
     name: "Café Verde",
     slug: "cafe-verde",
     description:
       "Café verde comercializável, com cadastro fiscal e logístico próprio.",
     positioning: "Matéria-prima e exportação",
-    sortOrder: 5,
+    sortOrder: 6,
   },
 };
 

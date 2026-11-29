@@ -634,7 +634,7 @@ export type ProductionOrderView = {
   code: string;
   productId?: string;
   productVariantId?: string;
-  productLine?: "RAROS" | "EPICOS" | "CLASSICOS" | "GOURMET";
+  productLine?: "RAROS" | "EPICOS" | "CLASSICOS" | "GOURMET" | "SUPERIOR";
   product: string;
   sku: string;
   plannedQuantity: number;
