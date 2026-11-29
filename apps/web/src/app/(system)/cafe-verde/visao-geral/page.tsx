@@ -10,6 +10,8 @@ type Green = {
   purchases: Array<{ approval: string; operational: string; acceptance: string; n: number; kg: number; value: number }>;
   installments: Array<{ due: string | null; amount: number; payable: boolean }>;
   monthly: Array<{ key: string; green: number; roasted: number }>;
+  lossPercent?: number | null;
+  lineCosts?: { lines: Array<{ key: string; label: string; lots: number; kg: number; greenCostPerKg: number | null; roastedCostPerKg: number | null; shared: number }>; unclassified: { lots: number; kg: number } };
 };
 
 const brl = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
@@ -75,6 +77,20 @@ export default function GreenOverviewPage() {
         <OverviewCard title="Compras" sub="por situação · kg e valor" kpi={`${data.purchases.reduce((s, p) => s + p.n, 0)}`} note={<>compras<br />registradas</>} action={awaiting.length ? { label: "Registrar recebimento", href: "/recebimento", why: `${kg(awaitingKg)} comprados aguardando entrega.`, tone: "attention" } : null} foot={{ label: "Abrir compras de café verde", href: "/compras-cafe-verde" }}>
           <OverviewRows max={Math.max(...statusRows.map(([, v]) => v.v), 1)} rows={statusRows.map(([k, v]) => ({ key: k, label: `${k} · ${kg(v.kg)}`, value: brl.format(v.v), bar: v.v, count: v.n, href: "/compras-cafe-verde" }))} />
         </OverviewCard>
+        {data.lineCosts && (() => {
+          const lc = data.lineCosts;
+          const priced = lc.lines.filter((l) => l.roastedCostPerKg !== null);
+          const shared = lc.lines.reduce((t, l) => t + l.shared, 0);
+          return (
+            <OverviewCard title="Custo da matéria-prima por linha" sub={`café verde por kg torrado · perda de ${data.lossPercent == null ? "15% (estimada)" : `${data.lossPercent.toLocaleString("pt-BR")}%`}`}
+              kpi={priced.length ? `${brl2.format(Math.min(...priced.map((l) => l.roastedCostPerKg!)))}–${brl2.format(Math.max(...priced.map((l) => l.roastedCostPerKg!)))}` : "—"} note={<>por kg torrado<br />Gourmet → Raros</>}
+              action={lc.unclassified.lots ? { label: `Classificar ${lc.unclassified.lots} lote(s)`, href: "/estoque", why: `${kg(lc.unclassified.kg)} de café verde ainda sem linha (Gourmet, Clássicos, Épicos ou Raros). Classificar mostra quanto custa cada linha.`, tone: "attention" } : null}
+              foot={{ label: "Abrir lotes no estoque", href: "/estoque" }}>
+              <OverviewRows max={Math.max(...lc.lines.map((l) => l.roastedCostPerKg ?? 0), 1)} rows={lc.lines.map((l) => ({ key: l.key, label: <>{l.label}<span className="text-stone-400"> · {l.lots ? `${l.lots} lote(s) · ${kg(l.kg)}${l.greenCostPerKg !== null ? ` · verde ${brl2.format(l.greenCostPerKg)}` : ""}` : "sem lote"}</span></>, value: l.roastedCostPerKg === null ? "—" : `${brl2.format(l.roastedCostPerKg)}/kg`, bar: l.roastedCostPerKg ?? 0, href: "/estoque" }))} />
+              {shared > 0 && <p className="px-4 pb-3 text-[12px] text-stone-500">Lote marcado em mais de uma linha conta em cada uma delas.</p>}
+            </OverviewCard>
+          );
+        })()}
         <OverviewCard title="Custo médio do verde" sub="valor das compras ÷ kg contratados" kpi={data.avgPricePerKg === null ? "—" : brl2.format(data.avgPricePerKg) + "/kg"} note={data.avgPricePerKg === null ? null : <>{brl.format(data.avgPricePerKg * 60)}<br />por saca de 60 kg</>} foot={{ label: "Abrir custos", href: "/custos" }} />
         <OverviewCard title="Parcelas a fornecedores" sub="a pagar, fora do Contas a pagar" kpi={brl.format(data.installments.reduce((s, i) => s + i.amount, 0))} note={<>{data.installments.length} parcela(s)</>} action={instAction}>
           {data.installments.length === 0 ? <p className="px-4 py-6 text-center text-[13px] text-stone-500">Nenhuma parcela pendente. As compras pagas já estão no Contas a pagar.</p> : <OverviewRows max={Math.max(...data.installments.map((i) => i.amount), 1)} rows={data.installments.map((i, k) => ({ key: `${i.due}-${k}`, label: <span className={i.due && i.due < today ? "font-bold text-amber-800" : ""}>{i.due ? `vence ${ddmm(i.due)}` : "sem data"}{i.due && i.due < today ? " · passou" : ""}{i.payable ? "" : " · fora do contas a pagar"}</span>, value: brl.format(i.amount), bar: i.amount, href: "/compras-cafe-verde" }))} />}

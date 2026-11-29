@@ -121,3 +121,38 @@ export function channelPanel(sales: Sale[], o: { today: string; monthKey: string
   });
   return { total: sum(sales), channels };
 }
+
+export const LINE_ORDER = [
+  { key: "GOURMET", label: "Gourmet" },
+  { key: "CLASSICOS", label: "Clássicos" },
+  { key: "EPICOS", label: "Épicos" },
+  { key: "RAROS", label: "Raros" },
+] as const;
+
+/**
+ * Custo da matéria-prima por linha de uso. Cada lote entra em todas as
+ * linhas marcadas nele (`shared` conta quantos servem a mais de uma).
+ * R$/kg verde = custo do lote ÷ peso inicial, ponderado pelo kg livre;
+ * R$/kg torrado = verde ÷ (1 − perda).
+ */
+export function lineCosts(
+  lots: Array<{ status: string; current: number; reserved: number; initial: number; cost: number; lines: string[] | null }>,
+  lossPercent: number | null,
+) {
+  const usable = lots.filter((l) => l.status === "APPROVED" && l.current - l.reserved > 0);
+  const lines = LINE_ORDER.map(({ key, label }) => {
+    const mine = usable.filter((l) => (l.lines ?? []).includes(key));
+    const kg = mine.reduce((s, l) => s + (l.current - l.reserved), 0);
+    const priced = mine.filter((l) => l.cost > 0 && l.initial > 0);
+    const pkg = priced.reduce((s, l) => s + (l.current - l.reserved), 0);
+    const green = pkg > 0 ? priced.reduce((s, l) => s + (l.cost / l.initial) * (l.current - l.reserved), 0) / pkg : null;
+    return {
+      key, label, lots: mine.length, kg: Math.round(kg * 10) / 10,
+      greenCostPerKg: green === null ? null : Math.round(green * 100) / 100,
+      roastedCostPerKg: roastedCostPerKg(green, lossPercent),
+      shared: mine.filter((l) => (l.lines ?? []).length > 1).length,
+    };
+  });
+  const unclassified = usable.filter((l) => !(l.lines ?? []).length);
+  return { lines, unclassified: { lots: unclassified.length, kg: Math.round(unclassified.reduce((s, l) => s + (l.current - l.reserved), 0) * 10) / 10 } };
+}
