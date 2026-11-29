@@ -26,9 +26,9 @@ type MonthGroups = { key: string; total: number; groups: Array<{ name: string; r
 export type GroupsData = {
   since: string;
   days: DayGroups[];
-  month: { key: string; total: number; orders: number; previousTotal: number; groups: Array<{ name: string; revenue: number; orders: number }> };
+  month: { key: string; total: number; orders: number; previousTotal: number; groups: Array<{ name: string; revenue: number; orders: number }>; volumeKg?: number; volumeUnknownItems?: number };
   months: MonthGroups[];
-  year: { key: string; total: number; months: Array<{ key: string; total: number }> };
+  year: { key: string; total: number; months: Array<{ key: string; total: number }>; volumeKg?: number; volumeMonths?: Array<{ key: string; kg: number; marketplaceKg: number; unknownItems: number }> };
   roast: Array<{ key: string; kg: number; green: number; batches: number }>;
 };
 type Level = "all" | "E" | "T" | "O";
@@ -57,14 +57,14 @@ export function CentralLevels(props: {
   tasks: TodayTask[];
   onAct: (task: CenterTask, action: SnoozeAction | "DISMISS") => Promise<boolean>;
   today: CleanToday | null;
-  month: { key: string; revenue: number; previousRevenue: number; goal: number | null; dayOfMonth: number; daysInMonth: number };
+  month: { key: string; revenue: number; previousRevenue: number; goal: number | null; volumeGoalKg: number | null; dayOfMonth: number; daysInMonth: number };
   margin: { percent: number | null; coverage: number };
   cash: { balance: number | null; asOf: string | null; weeks: ForecastWeek[] | null; minimum: number };
   week: { green: { days: number | null | undefined; freeKg: number }; receive7: { amount: number; count: number }; pay14: { amount: number; count: number }; overdue: { amount: number; count: number } };
   journey: { greenDays: number | null | undefined; roastBehindKg: number; late: number };
   canSeeBi: boolean;
   canSetGoal: boolean;
-  onSaveGoal: (month: string, value: number | null) => Promise<string | null>;
+  onSaveGoal: (month: string, patch: { salesTarget?: number | null; volumeTargetKg?: number | null }) => Promise<string | null>;
   newMenu: React.ReactNode;
   freshness: string;
 }) {
@@ -193,30 +193,75 @@ function Strategic(props: Parameters<typeof CentralLevels>[0] & { groups: Groups
   );
 }
 
-const GOAL_SLOTS = ["Café torrado", "Margem de contribuição", "Pontos de consumo", "Clientes novos"];
+const GOAL_SLOTS = ["Margem de contribuição", "Pontos de consumo", "Clientes novos"];
+const kgFmt = (n: number) => `${n.toLocaleString("pt-BR", { maximumFractionDigits: n < 100 ? 1 : 0 })} kg`;
+
+/** Uma meta do mês: feito até hoje, tendência, barra com a linha de onde deveria estar e edição. */
+function GoalTile({ name, done, target, fmt, short, dayOfMonth, daysInMonth, canEdit, placeholder, ariaLabel, onSave, note }: {
+  name: string; done: number; target: number | null; fmt: (n: number) => string; short: (n: number) => string;
+  dayOfMonth: number; daysInMonth: number; canEdit: boolean; placeholder: string; ariaLabel: string;
+  onSave: (value: number | null) => Promise<string | null>; note?: string;
+}) {
+  const [editing, setEditing] = React.useState(false);
+  const [value, setValue] = React.useState("");
+  const [error, setError] = React.useState("");
+  const goal = goalProgress(done, target, dayOfMonth, daysInMonth);
+  const projection = monthProjection(done, dayOfMonth, daysInMonth);
+  const hit = target !== null && projection >= target;
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const n = Number(value.replace(/\./g, "").replace(",", ".").replace(/[^\d.]/g, ""));
+    if (!n) return setError(`Digite um valor, por exemplo ${placeholder.replace("ex.: ", "")}.`);
+    const problem = await onSave(n);
+    if (problem) return setError(problem);
+    setEditing(false); setError("");
+  };
+  return (
+    <div className={`flex min-h-[110px] flex-col rounded-[14px] border p-3 ${goal ? "border-stone-200" : "border-dashed border-stone-300 bg-stone-50/60"}`}>
+      <b className="text-[13px]">{name}</b>
+      <span className="text-[12.5px] text-stone-500">{goal ? `${short(done)} de ${fmt(target!)}` : `até hoje: ${short(done)}`}</span>
+      <span className="text-[12.5px] text-stone-500">tendência: fecha em <b className="text-stone-700">{short(projection)}</b></span>
+      {note && <span className="text-[11.5px] text-stone-400">{note}</span>}
+      {goal ? (<>
+        <div className="relative mt-auto h-2 rounded-full bg-stone-100"><i className="block h-full rounded-full" style={{ width: `${Math.min(100, goal.percent)}%`, background: hit ? "#1f6b4f" : "#d9a91a" }} /><u className="absolute -bottom-[3px] -top-[3px] w-0.5 bg-stone-900" style={{ left: `${goal.expected}%` }} /></div>
+        <span className="mt-1 flex justify-between text-[12px]"><b className={hit ? "text-[#1f6b4f]" : "text-amber-700"}>{goal.percent}%</b>{canEdit && !editing && <button type="button" onClick={() => { setValue(String(target)); setEditing(true); }} className="font-bold text-[#1f6b4f]">mudar</button>}</span>
+      </>) : canEdit && !editing && <button type="button" onClick={() => setEditing(true)} className="mt-auto self-start rounded-[9px] border border-stone-200 bg-white px-2.5 py-1 text-[12.5px] font-extrabold text-[#1f6b4f]">definir meta</button>}
+      {editing && (
+        <form onSubmit={save} className="mt-2 flex flex-wrap gap-1.5">
+          <input autoFocus inputMode="decimal" value={value} onChange={(e) => setValue(e.target.value)} placeholder={placeholder} aria-label={ariaLabel} className="h-8 w-24 rounded-lg border border-stone-300 px-2 text-sm" />
+          <button className="h-8 rounded-lg bg-stone-900 px-2.5 text-[12.5px] font-bold text-white">Salvar</button>
+          {target !== null && <button type="button" onClick={async () => { const p = await onSave(null); if (p) setError(p); else setEditing(false); }} className="h-8 px-1 text-[12px] font-bold text-stone-500">tirar meta</button>}
+          {error && <span role="alert" className="w-full text-[12px] text-red-700">{error}</span>}
+        </form>
+      )}
+    </div>
+  );
+}
 
 function Goals(props: Parameters<typeof CentralLevels>[0] & { groups: GroupsData | null; revenue: number }) {
   const { month, groups, revenue, canSetGoal, onSaveGoal } = props;
   const [period, setPeriod] = React.useState<"m" | "y">("m");
-  const [editing, setEditing] = React.useState(false);
-  const [value, setValue] = React.useState("");
-  const [error, setError] = React.useState("");
-  const goal = goalProgress(revenue, month.goal, month.dayOfMonth, month.daysInMonth);
   const projection = monthProjection(revenue, month.dayOfMonth, month.daysInMonth);
   const yearTotal = groups?.year.total ?? null;
   const yearMonths = groups?.year.months ?? [];
   const yTrend = trendLine(yearMonths.map((m) => m.total));
   const monthsLeft = 12 - Number(month.key.slice(5, 7));
   const yearProjection = yearTotal === null ? null : yearTotal + (projection - revenue) + Array.from({ length: monthsLeft }, (_, i) => Math.max(0, yTrend.at(yearMonths.length + i))).reduce((a, b) => a + b, 0);
-  const save = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const n = Number(value.replace(/\D/g, ""));
-    if (!n) return setError("Digite um valor, por exemplo 35000.");
-    const problem = await onSaveGoal(month.key, n);
-    if (problem) return setError(problem);
-    setEditing(false); setError("");
-  };
+  const kgMonth = groups?.month.volumeKg ?? 0;
+  const kgUnknown = groups?.month.volumeUnknownItems ?? 0;
+  const kgYear = groups?.year.volumeKg ?? null;
+  const kgMonths = groups?.year.volumeMonths ?? [];
+  const kgTrend = trendLine(kgMonths.map((m) => m.kg));
+  const kgYearProjection = kgYear === null ? null : kgYear + (monthProjection(kgMonth, month.dayOfMonth, month.daysInMonth) - kgMonth) + Array.from({ length: monthsLeft }, (_, i) => Math.max(0, kgTrend.at(kgMonths.length + i))).reduce((a, b) => a + b, 0);
   const monthName = new Date(`${month.key}-15T12:00:00Z`).toLocaleDateString("pt-BR", { month: "long" });
+  const yearTile = (name: string, total: number | null, proj: number | null, fmt: (n: number) => string) => (
+    <div className="flex min-h-[110px] flex-col rounded-[14px] border border-dashed border-stone-300 bg-stone-50/60 p-3">
+      <b className="text-[13px]">{name}</b>
+      <span className="text-[12.5px] text-stone-500">até hoje: {total === null ? "—" : fmt(total)}</span>
+      {proj !== null && <span className="text-[12.5px] text-stone-500">tendência: fecha em <b className="text-stone-700">{fmt(proj)}</b></span>}
+      <span className="mt-auto text-[12px] text-stone-400">meta do ano: em breve</span>
+    </div>
+  );
   return (
     <div className={`${card} mt-3 p-4`}>
       <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -227,28 +272,13 @@ function Goals(props: Parameters<typeof CentralLevels>[0] & { groups: GroupsData
       </div>
       <div className="mt-2.5 grid gap-3 lg:grid-cols-[1.25fr_1fr]">
         <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
-          <div className={`flex min-h-[110px] flex-col rounded-[14px] border p-3 ${period === "m" && goal ? "border-stone-200" : "border-dashed border-stone-300 bg-stone-50/60"}`}>
-            <b className="text-[13px]">Faturamento</b>
-            {period === "m" ? (<>
-              <span className="text-[12.5px] text-stone-500">{goal ? `${compact(revenue)} de ${brl.format(month.goal!)}` : `até hoje: ${compact(revenue)}`}</span>
-              <span className="text-[12.5px] text-stone-500">tendência: fecha em <b className="text-stone-700">{compact(projection)}</b></span>
-              {goal ? (<>
-                <div className="relative mt-auto h-2 rounded-full bg-stone-100"><i className="block h-full rounded-full" style={{ width: `${Math.min(100, goal.percent)}%`, background: projection >= month.goal! ? "#1f6b4f" : "#d9a91a" }} /><u className="absolute -bottom-[3px] -top-[3px] w-0.5 bg-stone-900" style={{ left: `${goal.expected}%` }} /></div>
-                <span className="mt-1 flex justify-between text-[12px]"><b className={projection >= month.goal! ? "text-[#1f6b4f]" : "text-amber-700"}>{goal.percent}%</b>{canSetGoal && <button type="button" onClick={() => { setValue(String(month.goal)); setEditing(true); }} className="font-bold text-[#1f6b4f]">mudar</button>}</span>
-              </>) : canSetGoal && !editing && <button type="button" onClick={() => setEditing(true)} className="mt-auto self-start rounded-[9px] border border-stone-200 bg-white px-2.5 py-1 text-[12.5px] font-extrabold text-[#1f6b4f]">definir meta</button>}
-              {editing && (
-                <form onSubmit={save} className="mt-2 flex flex-wrap gap-1.5">
-                  <input autoFocus inputMode="numeric" value={value} onChange={(e) => setValue(e.target.value)} placeholder="ex.: 35000" aria-label="Meta de faturamento do mês" className="h-8 w-24 rounded-lg border border-stone-300 px-2 text-sm" />
-                  <button className="h-8 rounded-lg bg-stone-900 px-2.5 text-[12.5px] font-bold text-white">Salvar</button>
-                  {error && <span role="alert" className="w-full text-[12px] text-red-700">{error}</span>}
-                </form>
-              )}
-            </>) : (<>
-              <span className="text-[12.5px] text-stone-500">até hoje: {yearTotal === null ? "—" : compact(yearTotal)}</span>
-              {yearProjection !== null && <span className="text-[12.5px] text-stone-500">tendência: fecha em <b className="text-stone-700">{compact(yearProjection)}</b></span>}
-              <span className="mt-auto text-[12px] text-stone-400">meta do ano: em breve</span>
-            </>)}
-          </div>
+          {period === "m" ? (<>
+            <GoalTile name="Faturamento" done={revenue} target={month.goal} fmt={(n) => brl.format(n)} short={compact} dayOfMonth={month.dayOfMonth} daysInMonth={month.daysInMonth} canEdit={canSetGoal} placeholder="ex.: 35000" ariaLabel="Meta de faturamento do mês" onSave={(v) => onSaveGoal(month.key, { salesTarget: v })} />
+            <GoalTile name="Volume de café" done={kgMonth} target={month.volumeGoalKg} fmt={kgFmt} short={kgFmt} dayOfMonth={month.dayOfMonth} daysInMonth={month.daysInMonth} canEdit={canSetGoal} placeholder="ex.: 400" ariaLabel="Meta de volume do mês em kg" onSave={(v) => onSaveGoal(month.key, { volumeTargetKg: v })} note={kgUnknown ? `${kgUnknown} item(ns) sem peso cadastrado` : "kg vendidos, com Mercado Livre"} />
+          </>) : (<>
+            {yearTile("Faturamento", yearTotal, yearProjection, compact)}
+            {yearTile("Volume de café", kgYear, kgYearProjection, kgFmt)}
+          </>)}
           {GOAL_SLOTS.map((name) => (
             <div key={name} className="flex min-h-[110px] flex-col rounded-[14px] border border-dashed border-stone-300 bg-stone-50/60 p-3">
               <b className="text-[13px]">{name}</b>

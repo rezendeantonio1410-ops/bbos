@@ -89,16 +89,25 @@ export function validateTaskKey(value: unknown) {
   return key;
 }
 
-/** Meta de vendas de um mês (AAAA-MM). Zero ou vazio remove a meta. */
-export function validateGoal(input: { month?: unknown; salesTarget?: unknown }) {
+/**
+ * Atualização das metas do mês (faturamento em R$ e volume em kg). Campo
+ * ausente = não muda; vazio ou zero = apaga aquela meta.
+ */
+export function validateGoalUpdate(input: { month?: unknown; salesTarget?: unknown; volumeTargetKg?: unknown }) {
   const month = String(input.month ?? "").trim();
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw new Error("Mês inválido (use AAAA-MM).");
-  const raw = typeof input.salesTarget === "string" ? input.salesTarget.replace(/\./g, "").replace(",", ".") : input.salesTarget;
-  const target = raw === null || raw === undefined || raw === "" ? null : Number(raw);
-  if (target !== null && (!Number.isFinite(target) || target < 0 || target > 100_000_000)) {
-    throw new Error("Informe a meta em reais, por exemplo 30000.");
-  }
-  return { month, salesTarget: target && target > 0 ? Math.round(target * 100) / 100 : null };
+  const parse = (value: unknown, max: number, message: string) => {
+    if (value === undefined) return undefined;
+    const raw = typeof value === "string" ? value.replace(/\./g, "").replace(",", ".") : value;
+    const n = raw === null || raw === "" ? null : Number(raw);
+    if (n !== null && (!Number.isFinite(n) || n < 0 || n > max)) throw new Error(message);
+    return n && n > 0 ? Math.round(n * 100) / 100 : null;
+  };
+  return {
+    month,
+    salesTarget: parse(input.salesTarget, 100_000_000, "Informe a meta em reais, por exemplo 30000."),
+    volumeTargetKg: parse(input.volumeTargetKg, 1_000_000, "Informe a meta em kg, por exemplo 400."),
+  };
 }
 
 /** Margem do mês só com itens de custo conhecido; diz quanto das vendas tem custo. */
@@ -217,4 +226,15 @@ export function marketplaceOrderList(rows: Array<{
     },
     orders,
   };
+}
+
+/** Peso de café de um anúncio pelo título ("Café ... 500g", "1kg", "2 x 250 g"); 0 quando não diz. */
+export function titleKg(title: string | null | undefined, quantity = 1) {
+  const text = String(title ?? "").toLowerCase().replace(",", ".");
+  const kg = text.match(/(\d+(?:\.\d+)?)\s*kg\b/);
+  const g = text.match(/(\d+(?:\.\d+)?)\s*g(?:r|ramas|ramos)?\b/);
+  const each = kg ? Number(kg[1]) : g ? Number(g[1]) / 1000 : 0;
+  const pack = text.match(/(?:kit|com|c\/)\s*(\d+)\s*(?:un|unid|pacotes|pct)?/) ?? text.match(/(\d+)\s*x\s*\d/);
+  const units = pack ? Math.max(1, Number(pack[1])) : 1;
+  return Math.round(each * units * Math.max(0, quantity) * 1000) / 1000;
 }
