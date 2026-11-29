@@ -144,8 +144,10 @@ export class BiReadingController {
     const day = 86_400_000;
     const since90 = new Date(now.getTime() - 90 * day);
     const [goals, sales, previous, margin, fixedRows, items, itemsPrev] = await Promise.all([
-      db.$queryRawUnsafe<Array<{ month: string; salesTarget: number | null; volumeTargetKg: number | null; strategy: string | null; updatedByName: string | null }>>(
-        `SELECT month,"salesTarget"::float AS "salesTarget","volumeTargetKg"::float AS "volumeTargetKg",strategy,"updatedByName"
+      db.$queryRawUnsafe<Array<{ month: string; salesTarget: number | null; volumeTargetKg: number | null; strategy: string | null; updatedByName: string | null; baselineSalesTarget: number | null; baselineVolumeTargetKg: number | null; baselineLockedAt: Date | null; baselineLockedBy: string | null }>>(
+        `SELECT month,"salesTarget"::float AS "salesTarget","volumeTargetKg"::float AS "volumeTargetKg",strategy,"updatedByName",
+                "baselineSalesTarget"::float AS "baselineSalesTarget","baselineVolumeTargetKg"::float AS "baselineVolumeTargetKg",
+                "baselineLockedAt","baselineLockedBy"
            FROM "CommandCenterGoal" WHERE "companyId"=$1 AND month LIKE $2`, companyId, `${year}-%`),
       this.monthlySales(companyId, utc(year, 0), utc(year + 1, 0)),
       this.monthlySales(companyId, utc(year - 1, 0), utc(year, 0)),
@@ -171,6 +173,8 @@ export class BiReadingController {
         volumeTargetKg: g?.volumeTargetKg ?? null,
         strategy: g?.strategy ?? null,
         updatedByName: g?.updatedByName ?? null,
+        baselineSalesTarget: g?.baselineSalesTarget ?? null,
+        baselineVolumeTargetKg: g?.baselineVolumeTargetKg ?? null,
         executedRevenue: m <= currentMonth ? Math.round((exec?.revenue ?? 0) * 100) / 100 : null,
         executedKg: m <= currentMonth ? Math.round((exec?.kg ?? 0) * 10) / 10 : null,
         previousRevenue: prev ? Math.round(prev.revenue) : null,
@@ -204,10 +208,12 @@ export class BiReadingController {
     const revenue90 = margin.full.revenue;
     const kg90 = items.reduce((s, i) => s + i.kg, 0);
     const orders90 = new Set(items.map((i) => i.orderId)).size;
+    const locked = goals.find((g) => g.baselineLockedAt);
     return {
       year,
       currentMonth,
       canEdit: true,
+      baseline: locked ? { lockedAt: new Date(locked.baselineLockedAt!).toISOString(), lockedBy: locked.baselineLockedBy } : null,
       months: rows,
       progress,
       stress: {
@@ -223,10 +229,108 @@ export class BiReadingController {
     };
   }
 
+  /**
+   * Um mês do plano em detalhe: meta, realizado e de onde veio a receita
+   * (linha, produto, cidade, vendedor e canal), para o clique na barra.
+   */
+  @Get("plan/month")
+  @Header("Cache-Control", "private, no-store")
+  async planMonth(@Query("month") monthParam: string | undefined, @Req() req: Request) {
+    const { companyId } = await this.actor(req);
+    const month = String(monthParam ?? "");
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw new BadRequestException("Mês inválido (use AAAA-MM).");
+    const [y, m] = month.split("-").map(Number) as [number, number];
+    const from = new Date(Date.UTC(y, m - 1, 1, 3));
+    const until = new Date(Date.UTC(y, m, 1, 3));
+    const db = this.database;
+    const titleCase = (v: string | null) => (v ? v.trim().toLocaleLowerCase("pt-BR").replace(/(^|\s)\S/g, (c) => c.toLocaleUpperCase("pt-BR")) : null);
+    const LINE: Record<string, string> = { SUPERIOR: "Superior", GOURMET: "Gourmet", CLASSICOS: "Clássicos", EPICOS: "Épicos", RAROS: "Raros", GREEN_COFFEE: "Café verde" };
+    const [items, ml, goalRows] = await Promise.all([
+      db.$queryRawUnsafe<Array<{ orderId: string; revenue: number; kg: number; product: string | null; line: string | null; city: string | null; seller: string | null; segment: string | null; partner: boolean; web: boolean }>>(
+        `SELECT o.id AS "orderId",i."totalAmount"::float AS revenue,(i.quantity*COALESCE(v."netWeightGrams",0)/1000.0)::float AS kg,
+                COALESCE(bp.name,i."productName") AS product,bl.code::text AS line,NULLIF(TRIM(c.city),'') AS city,c.segment,
+                (SELECT su.name FROM "StorefrontPartnerCustomer" sl JOIN "User" su ON su."storefrontPartnerId"=sl."partnerId"
+                  WHERE sl."customerId"=o."customerId" AND su.role::text='SALES' ORDER BY su.name LIMIT 1) AS seller,
+                (EXISTS (SELECT 1 FROM "StorefrontPartnerCustomer" l JOIN "User" pu ON pu."storefrontPartnerId"=l."partnerId"
+                          WHERE l."customerId"=o."customerId" AND pu.role::text='PARTNER')
+                 OR EXISTS (SELECT 1 FROM "User" pu WHERE pu."storefrontPartnerId"=o."createdByStorefrontPartnerId" AND pu.role::text='PARTNER')) AS partner,
+                (COALESCE(o."orderNumber",'') LIKE 'WEB-%') AS web
+           FROM "SalesOrderItem" i JOIN "SalesOrder" o ON o.id=i."salesOrderId" JOIN "Customer" c ON c.id=o."customerId"
+           LEFT JOIN "ProductVariant" v ON v.id=i."productVariantId" LEFT JOIN "Product" p ON p.id=v."productId"
+           LEFT JOIN "Product" bp ON bp.id=COALESCE(p."baseCoffeeProductId",p.id) LEFT JOIN "ProductLine" bl ON bl.id=bp."productLineId"
+          WHERE o."companyId"=$1 AND o."orderType"='COMMERCIAL' AND o.status::text<>'CANCELLED'
+            AND o."orderedAt">=$2 AND o."orderedAt"<$3 AND ${NOT_INTERNAL}`, companyId, from, until),
+      db.$queryRawUnsafe<Array<{ id: string; title: string | null; quantity: number; gross: number; first: boolean; city: string | null }>>(
+        `SELECT moi.id,oi->'item'->>'title' AS title,COALESCE((oi->>'quantity')::numeric,1)::float AS quantity,
+                COALESCE(moi."grossAmount",0)::float AS gross,(ordinality=1) AS first,
+                (SELECT d.city FROM "MarketplaceOrderDestination" d WHERE d."inboxId"=moi.id) AS city
+           FROM "MarketplaceOrderInbox" moi,
+                jsonb_array_elements(CASE WHEN jsonb_typeof(moi.payload->'order_items')='array' THEN moi.payload->'order_items' ELSE '[]'::jsonb END) WITH ORDINALITY AS t(oi,ordinality)
+          WHERE moi."companyId"=$1 AND moi."salesOrderId" IS NULL AND LOWER(COALESCE(moi."externalStatus",'')) NOT IN ('cancelled','canceled','cancelado')
+            AND COALESCE(moi."orderedAt",moi."firstSeenAt")>=$2 AND COALESCE(moi."orderedAt",moi."firstSeenAt")<$3`, companyId, from, until).catch(() => []),
+      db.$queryRawUnsafe<Array<{ salesTarget: number | null; volumeTargetKg: number | null; baselineSalesTarget: number | null; strategy: string | null }>>(
+        `SELECT "salesTarget"::float AS "salesTarget","volumeTargetKg"::float AS "volumeTargetKg","baselineSalesTarget"::float AS "baselineSalesTarget",strategy
+           FROM "CommandCenterGoal" WHERE "companyId"=$1 AND month=$2`, companyId, month),
+    ]);
+    type Row = { revenue: number; kg: number; orders: Set<string> };
+    const dims = { line: new Map<string, Row>(), product: new Map<string, Row>(), city: new Map<string, Row>(), seller: new Map<string, Row>(), channel: new Map<string, Row>() };
+    const add = (dim: keyof typeof dims, key: string, revenue: number, kg: number, orderId: string) => {
+      const r = dims[dim].get(key) ?? dims[dim].set(key, { revenue: 0, kg: 0, orders: new Set() }).get(key)!;
+      r.revenue += revenue; r.kg += kg; r.orders.add(orderId);
+    };
+    for (const i of items) {
+      const channel = salesGroup({ partnerB2B: i.partner, webStore: i.web, segment: i.segment }) as string;
+      add("line", i.line ? LINE[i.line] ?? i.line : "Sem linha", i.revenue, i.kg, i.orderId);
+      add("product", i.product ?? "Sem produto", i.revenue, i.kg, i.orderId);
+      add("city", titleCase(i.city) ?? "Sem cidade", i.revenue, i.kg, i.orderId);
+      add("seller", i.seller ?? (i.web ? "Loja online" : i.partner ? "Parceiro (Signa)" : "Equipe Bispo"), i.revenue, i.kg, i.orderId);
+      add("channel", channel, i.revenue, i.kg, i.orderId);
+    }
+    for (const r of ml) {
+      const revenue = r.first ? r.gross : 0;
+      const kg = titleKg(r.title, r.quantity);
+      const id = `ml:${r.id}`;
+      add("line", "Mercado Livre (sem linha)", revenue, kg, id);
+      add("product", shortItem(r.title, 1).replace(/^1× /, ""), revenue, kg, id);
+      add("city", titleCase(r.city) ?? "Sem cidade", revenue, kg, id);
+      add("seller", "Mercado Livre", revenue, kg, id);
+      add("channel", "Mercado Livre", revenue, kg, id);
+    }
+    const list = (map: Map<string, Row>) => [...map.entries()]
+      .map(([name, r]) => ({ name, revenue: Math.round(r.revenue * 100) / 100, kg: Math.round(r.kg * 10) / 10, orders: r.orders.size }))
+      .sort((a, b) => b.revenue - a.revenue);
+    const revenue = items.reduce((s, i) => s + i.revenue, 0) + ml.reduce((s, r) => s + (r.first ? r.gross : 0), 0);
+    const goal = goalRows[0];
+    return {
+      month,
+      revenue: Math.round(revenue * 100) / 100,
+      kg: Math.round((items.reduce((s, i) => s + i.kg, 0) + ml.reduce((s, r) => s + titleKg(r.title, r.quantity), 0)) * 10) / 10,
+      orders: new Set([...items.map((i) => i.orderId), ...ml.map((r) => r.id)]).size,
+      salesTarget: goal?.salesTarget ?? null,
+      baselineSalesTarget: goal?.baselineSalesTarget ?? null,
+      volumeTargetKg: goal?.volumeTargetKg ?? null,
+      strategy: goal?.strategy ?? null,
+      breakdown: { line: list(dims.line), product: list(dims.product), city: list(dims.city), seller: list(dims.seller), channel: list(dims.channel) },
+    };
+  }
+
   /** Salva metas do plano (uma ou várias linhas). Só diretoria (José e Suzi): controller é LEADERSHIP. */
   @Put("plan")
-  async savePlan(@Body() body: { months?: unknown[]; distribute?: { year?: number; total?: number; growthPercent?: number } }, @Req() req: Request) {
+  async savePlan(@Body() body: { months?: unknown[]; distribute?: { year?: number; total?: number; growthPercent?: number }; lock?: { year?: number } }, @Req() req: Request) {
     const actor = await this.actor(req);
+    if (body?.lock) {
+      // Trava o plano original do ano: guarda a meta atual de cada mês como a aprovada.
+      const year = Number(body.lock.year);
+      if (!(year >= 2024 && year <= 2100)) throw new BadRequestException("Ano inválido.");
+      const saved = await this.database.$executeRawUnsafe(
+        `UPDATE "CommandCenterGoal" SET "baselineSalesTarget"="salesTarget","baselineVolumeTargetKg"="volumeTargetKg",
+                "baselineLockedAt"=NOW(),"baselineLockedBy"=$3
+          WHERE "companyId"=$1 AND month LIKE $2 AND ("salesTarget" IS NOT NULL OR "volumeTargetKg" IS NOT NULL)`,
+        actor.companyId, `${year}-%`, String(actor.name ?? "").slice(0, 120),
+      );
+      if (!saved) throw new BadRequestException("Coloque as metas do ano antes de travar o plano original.");
+      return { locked: saved };
+    }
     let rows: Array<ReturnType<typeof validatePlanMonth>>;
     try {
       if (body?.distribute) {
