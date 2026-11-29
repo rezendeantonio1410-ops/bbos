@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
+import { useBackToClose } from "@/lib/use-back-to-close";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
@@ -155,11 +156,13 @@ export function AppShellV2({ children }: { children: ReactNode }) {
   >("checking");
   const [sessionAttempt, setSessionAttempt] = useState(0);
   const [mobileOpen, setMobileOpen] = useState(false);
+  useBackToClose(mobileOpen, () => setMobileOpen(false));
   const [profileOpen, setProfileOpen] = useState(false);
   const [frictionHelp, setFrictionHelp] = useState<string | null>(null);
   const [commandOpen, setCommandOpen] = useState(false);
   const [commandQuery, setCommandQuery] = useState("");
   const [notificationOpen, setNotificationOpen] = useState(false);
+  useBackToClose(notificationOpen, () => setNotificationOpen(false));
   const [notifications, setNotifications] = useState<ShellNotification[]>([]);
   const [notificationsAvailable, setNotificationsAvailable] = useState(true);
 
@@ -627,6 +630,15 @@ export function AppShellV2({ children }: { children: ReactNode }) {
           <aside className="relative h-full w-[min(88vw,320px)] bg-[var(--surface-sidebar)] shadow-xl">
             <Sidebar mobile />
           </aside>
+          <button
+            type="button"
+            onClick={() => setMobileOpen(false)}
+            aria-label="Fechar menu"
+            className="absolute left-[min(88vw,320px)] top-[calc(.75rem+env(safe-area-inset-top))] ml-2 inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-white px-3 text-[13px] font-bold text-stone-800 shadow-lg"
+          >
+            <X size={17} />
+            Fechar
+          </button>
         </div>
       )}
       <div className="lg:pl-60">
@@ -729,7 +741,7 @@ export function AppShellV2({ children }: { children: ReactNode }) {
                     <div className="fixed inset-x-2 top-[calc(3.75rem_+_env(safe-area-inset-top))] z-40 max-h-[min(72vh,560px)] overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-2xl sm:absolute sm:inset-x-auto sm:right-0 sm:top-auto sm:mt-2 sm:w-[min(360px,calc(100vw-2rem))]">
                       <div className="flex items-center justify-between border-b border-stone-100 px-4 py-3">
                         <div>
-                          <p className="text-sm font-bold">Notificações</p>
+                          <p className="flex items-center gap-2 text-sm font-bold">Notificações<button type="button" onClick={() => setNotificationOpen(false)} aria-label="Fechar notificações" className="ml-1 inline-flex size-9 items-center justify-center rounded-lg border border-stone-200 sm:hidden"><X size={15} /></button></p>
                           <p className="mt-0.5 text-[10px] text-stone-400">
                             {isSales
                               ? "Avisos e decisões comerciais"
@@ -1045,6 +1057,7 @@ function CommandCenter({
   onAsk: () => void;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
+  useBackToClose(open, onClose);
   useEffect(() => {
     if (open) setTimeout(() => inputRef.current?.focus(), 0);
   }, [open]);
@@ -1077,11 +1090,11 @@ function CommandCenter({
   return (
     <div
       className="fixed inset-0 z-[80] flex justify-center bg-black/30 px-2 pt-[max(.5rem,env(safe-area-inset-top))] backdrop-blur-[2px] sm:px-4 sm:pt-[10vh]"
-      onMouseDown={onClose}
+      onClick={onClose}
     >
       <div
         className="h-fit max-h-[calc(100dvh_-_1rem_-_env(safe-area-inset-top)_-_env(safe-area-inset-bottom))] w-full max-w-2xl overflow-hidden rounded-[20px] border border-stone-200 bg-white shadow-2xl sm:rounded-[24px]"
-        onMouseDown={(event) => event.stopPropagation()}
+        onClick={(event) => event.stopPropagation()}
       >
         <div className="flex items-center gap-3 border-b border-stone-100 px-5 py-4">
           <Search size={19} className="text-stone-400" />
@@ -1092,9 +1105,15 @@ function CommandCenter({
             placeholder="Buscar área, ação ou perguntar ao BBOS…"
             className="min-w-0 flex-1 bg-transparent text-base font-semibold outline-none placeholder:text-stone-300"
           />
-          <kbd className="rounded-lg bg-stone-100 px-2 py-1 text-[10px] font-bold text-stone-400">
-            ESC
-          </kbd>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Fechar a busca"
+            className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl border border-stone-200 bg-white px-3 text-[13px] font-bold text-stone-700 active:bg-stone-100"
+          >
+            <X size={17} />
+            Fechar
+          </button>
         </div>
         <div className="max-h-[56vh] overflow-y-auto p-3">
           {filtered.length > 0 ? (

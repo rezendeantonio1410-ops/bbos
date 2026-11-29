@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { ArrowRight, BrainCircuit, Send, Sparkles, X } from "lucide-react";
 import { getApiBaseUrl } from "@/lib/api-url";
 import { BisuFloating, useBisuStatus } from "./bisu-chat";
+import { useBackToClose } from "@/lib/use-back-to-close";
 
 type IntelligenceFact = { label: string; value: string; href: string };
 type Message = { role: "assistant" | "user"; text: string; facts?: IntelligenceFact[] };
@@ -48,6 +49,7 @@ export function BbosAssistant() {
   const pathname = usePathname();
   const context = getContext(pathname);
   const [open, setOpen] = React.useState(false);
+  useBackToClose(open, () => setOpen(false));
   const [input, setInput] = React.useState("");
   const [messages, setMessages] = React.useState<Message[]>([]);
   const [sending, setSending] = React.useState(false);
