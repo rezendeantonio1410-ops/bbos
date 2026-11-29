@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { AlertTriangle, CheckCircle2, Flame, MessageCircle, Pencil, RefreshCw, Users, Wheat } from "lucide-react";
 import { BiPerformance } from "./bi-performance";
+import { BiPlan } from "@/components/bi-plan";
 import { getApiBaseUrl } from "@/lib/api-url";
 import { BiReading } from "@/components/bi-reading";
 import { BiPanels } from "@/components/bi-panels";
@@ -115,8 +116,8 @@ function CostEditor({ material, onSaved }: { material: Material; onSaved: () => 
   );
 }
 
-type Tab = "performance" | "leitura" | "margem" | "clientes" | "materia" | "vendas" | "caixa" | "operacao";
-const TABS: Array<[Tab, string]> = [["performance", "Performance"], ["leitura", "Leitura"], ["margem", "Margem"], ["clientes", "Clientes"], ["materia", "Matéria-prima"], ["vendas", "Vendas"], ["caixa", "Caixa"], ["operacao", "Operação"]];
+type Tab = "performance" | "plano" | "leitura" | "margem" | "clientes" | "materia" | "vendas" | "caixa" | "operacao";
+const TABS: Array<[Tab, string]> = [["performance", "Performance"], ["plano", "Plano e metas"], ["leitura", "Leitura"], ["margem", "Margem"], ["clientes", "Clientes"], ["materia", "Matéria-prima"], ["vendas", "Vendas"], ["caixa", "Caixa"], ["operacao", "Operação"]];
 const OVERVIEW_TABS: Tab[] = ["margem", "clientes", "materia"];
 
 export function BusinessIntelligence() {
@@ -162,7 +163,7 @@ export function BusinessIntelligence() {
           <h1 className="mt-2 text-3xl font-bold">Inteligência</h1>
           <p className="mt-1 text-sm text-stone-500">O que deu resultado, o que segurou e o que vem pela frente. Cada número mostra de onde vem.</p>
         </div>
-        <div className={`flex gap-1 rounded-xl border border-stone-200 bg-white p-1 ${tab === "leitura" || tab === "performance" ? "invisible" : ""}`} role="group" aria-label="Período">
+        <div className={`flex gap-1 rounded-xl border border-stone-200 bg-white p-1 ${tab === "leitura" || tab === "performance" || tab === "plano" ? "invisible" : ""}`} role="group" aria-label="Período">
           {[30, 90, 365].map((d) => (
             <button key={d} type="button" onClick={() => setDays(d)} className={`rounded-lg px-3 py-1.5 text-xs font-bold ${days === d ? "bg-stone-100 text-stone-900" : "text-stone-500"}`}>{d === 365 ? "Ano" : `${d} dias`}</button>
           ))}
@@ -176,6 +177,7 @@ export function BusinessIntelligence() {
       </nav>
 
       {tab === "performance" && <BiPerformance />}
+      {tab === "plano" && <BiPlan />}
       {tab === "leitura" && <BiReading />}
       {(tab === "vendas" || tab === "caixa" || tab === "operacao") && <BiPanels tab={tab} days={days} />}
 

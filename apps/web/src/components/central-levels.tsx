@@ -1,5 +1,6 @@
 "use client";
 
+import { PlanCard } from "@/components/plan-chart";
 import * as React from "react";
 import Link from "next/link";
 import { getApiBaseUrl } from "@/lib/api-url";
@@ -123,6 +124,7 @@ export function CentralLevels(props: {
       {canSeeBi && show("E") && (
         <Band color="#1f6b4f" name="Estratégico" question="Como está a empresa?" when="mês e ano">
           <Strategic {...props} groups={groups} />
+          <div className="mt-3"><PlanCard /></div>
         </Band>
       )}
       {show("T") && (

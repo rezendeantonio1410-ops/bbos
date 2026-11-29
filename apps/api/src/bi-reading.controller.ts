@@ -2,6 +2,8 @@ import { BadRequestException, Body, Controller, Get, Header, Put, Query, Req, Un
 import { prisma } from "@bbos/database";
 import type { Request } from "express";
 import { AuthService } from "./auth.service";
+import { loadMarginWindow } from "./margin-data";
+import { distributeAnnual, planProgress, validatePlanMonth, yearMonths } from "./annual-plan";
 import { groupSales, salesGroup } from "./sales-group";
 import { applyFilters, facets, monthBottleneck, planActualForecast, priceVolumeMix, unitEconomics, type Filters, type GroupSales, type SaleFact } from "./bi-performance";
 import { titleKg } from "./command-center-insights";
@@ -90,6 +92,172 @@ export class BiReadingController {
     const actor = await this.auth.resolve(this.auth.readToken(req));
     if (!actor) throw new UnauthorizedException("Sessão inválida.");
     return actor;
+  }
+
+  /** Receita e kg por mês (pedidos sem contas internas + Mercado Livre ainda não importado), horário de Brasília. */
+  private async monthlySales(companyId: string, from: Date, until: Date) {
+    const db = this.database;
+    const month = (col: string) => `to_char((${col} AT TIME ZONE 'UTC') AT TIME ZONE 'America/Sao_Paulo','YYYY-MM')`;
+    const [orders, kgRows, ml] = await Promise.all([
+      db.$queryRawUnsafe<Array<{ month: string; revenue: number; orders: number }>>(
+        `SELECT ${month('o."orderedAt"')} AS month,SUM(o."totalAmount")::float AS revenue,COUNT(*)::int AS orders
+           FROM "SalesOrder" o WHERE o."companyId"=$1 AND o."orderType"='COMMERCIAL' AND o.status::text<>'CANCELLED'
+            AND o."orderedAt">=$2 AND o."orderedAt"<$3 AND ${NOT_INTERNAL} GROUP BY 1`, companyId, from, until),
+      db.$queryRawUnsafe<Array<{ month: string; kg: number }>>(
+        `SELECT ${month('o."orderedAt"')} AS month,SUM(i.quantity*COALESCE(v."netWeightGrams",0)/1000.0)::float AS kg
+           FROM "SalesOrderItem" i JOIN "SalesOrder" o ON o.id=i."salesOrderId" LEFT JOIN "ProductVariant" v ON v.id=i."productVariantId"
+          WHERE o."companyId"=$1 AND o."orderType"='COMMERCIAL' AND o.status::text<>'CANCELLED'
+            AND o."orderedAt">=$2 AND o."orderedAt"<$3 AND ${NOT_INTERNAL} GROUP BY 1`, companyId, from, until),
+      db.$queryRawUnsafe<Array<{ month: string; title: string | null; quantity: number; gross: number; first: boolean }>>(
+        `SELECT ${month('COALESCE(moi."orderedAt",moi."firstSeenAt")')} AS month,oi->'item'->>'title' AS title,
+                COALESCE((oi->>'quantity')::numeric,1)::float AS quantity,COALESCE(moi."grossAmount",0)::float AS gross,(ordinality=1) AS first
+           FROM "MarketplaceOrderInbox" moi,
+                jsonb_array_elements(CASE WHEN jsonb_typeof(moi.payload->'order_items')='array' THEN moi.payload->'order_items' ELSE '[]'::jsonb END) WITH ORDINALITY AS t(oi,ordinality)
+          WHERE moi."companyId"=$1 AND moi."salesOrderId" IS NULL AND LOWER(COALESCE(moi."externalStatus",'')) NOT IN ('cancelled','canceled','cancelado')
+            AND COALESCE(moi."orderedAt",moi."firstSeenAt")>=$2 AND COALESCE(moi."orderedAt",moi."firstSeenAt")<$3`, companyId, from, until).catch(() => []),
+    ]);
+    const out = new Map<string, { revenue: number; kg: number; orders: number }>();
+    const at = (m: string) => out.get(m) ?? out.set(m, { revenue: 0, kg: 0, orders: 0 }).get(m)!;
+    for (const r of orders) { const x = at(r.month); x.revenue += r.revenue; x.orders += r.orders; }
+    for (const r of kgRows) at(r.month).kg += r.kg;
+    for (const r of ml) { const x = at(r.month); if (r.first) { x.revenue += r.gross; x.orders += 1; } x.kg += titleKg(r.title, r.quantity); }
+    return out;
+  }
+
+  /**
+   * Plano anual: metas mês a mês (José e Suzi editam), executado das vendas,
+   * o mesmo mês do ano anterior, e os números reais para o teste de estresse
+   * (margem com todos os custos variáveis, preço por kg, ticket, despesas fixas)
+   * e a leitura por linha de onde dá para crescer com mais margem.
+   */
+  @Get("plan")
+  @Header("Cache-Control", "private, no-store")
+  async plan(@Query("year") yearParam: string | undefined, @Req() req: Request) {
+    const { companyId } = await this.actor(req);
+    const now = new Date();
+    const current = new Date(now.getTime() - 3 * 3_600_000);
+    const currentMonth = `${current.getUTCFullYear()}-${String(current.getUTCMonth() + 1).padStart(2, "0")}`;
+    const year = Number(yearParam) >= 2024 && Number(yearParam) <= 2100 ? Number(yearParam) : current.getUTCFullYear() + (current.getUTCMonth() >= 9 ? 1 : 0);
+    const months = yearMonths(year);
+    const utc = (y: number, m: number) => new Date(Date.UTC(y, m, 1, 3));
+    const db = this.database;
+    const day = 86_400_000;
+    const since90 = new Date(now.getTime() - 90 * day);
+    const [goals, sales, previous, margin, fixedRows, items, itemsPrev] = await Promise.all([
+      db.$queryRawUnsafe<Array<{ month: string; salesTarget: number | null; volumeTargetKg: number | null; strategy: string | null; updatedByName: string | null }>>(
+        `SELECT month,"salesTarget"::float AS "salesTarget","volumeTargetKg"::float AS "volumeTargetKg",strategy,"updatedByName"
+           FROM "CommandCenterGoal" WHERE "companyId"=$1 AND month LIKE $2`, companyId, `${year}-%`),
+      this.monthlySales(companyId, utc(year, 0), utc(year + 1, 0)),
+      this.monthlySales(companyId, utc(year - 1, 0), utc(year, 0)),
+      loadMarginWindow(db, companyId, since90, new Date(now.getTime() + day), new Date(now.getTime() - 365 * day)),
+      db.$queryRawUnsafe<Array<{ category: string; total: number }>>(
+        `SELECT category,SUM(amount)::float AS total FROM "AccountsPayable"
+          WHERE "companyId"=$1 AND "dueDate">=$2 AND "dueDate"<$3 AND status::text<>'CANCELLED'
+            AND category NOT IN ('COMPRA_CAFE_VERDE','Embalagens','COMISSAO_VENDA','Comissões') AND category NOT ILIKE 'Frete%'
+          GROUP BY category`, companyId, since90, now),
+      loadSaleItems(db, companyId, since90, new Date(now.getTime() + day)),
+      loadSaleItems(db, companyId, new Date(now.getTime() - 180 * day), since90),
+    ]);
+    const ctx = await loadCostContext(db, companyId, new Date(now.getTime() - 365 * day));
+    const goal = new Map(goals.map((g) => [g.month, g]));
+    const rows = months.map((m) => {
+      const g = goal.get(m);
+      const exec = sales.get(m);
+      const prevKey = `${year - 1}${m.slice(4)}`;
+      const prev = previous.get(prevKey);
+      return {
+        month: m,
+        salesTarget: g?.salesTarget ?? null,
+        volumeTargetKg: g?.volumeTargetKg ?? null,
+        strategy: g?.strategy ?? null,
+        updatedByName: g?.updatedByName ?? null,
+        executedRevenue: m <= currentMonth ? Math.round((exec?.revenue ?? 0) * 100) / 100 : null,
+        executedKg: m <= currentMonth ? Math.round((exec?.kg ?? 0) * 10) / 10 : null,
+        previousRevenue: prev ? Math.round(prev.revenue) : null,
+        previousKg: prev ? Math.round(prev.kg * 10) / 10 : null,
+      };
+    });
+    const progress = planProgress(rows.map((r) => ({ month: r.month, target: r.salesTarget, executed: r.executedRevenue })), currentMonth);
+    // Despesas fixas: média por mês dos últimos ~3 meses, em grupos editáveis na tela.
+    const group = (c: string) => /aluguel/i.test(c) ? "rent" : /marketing|consultoria|publicidade/i.test(c) ? "marketing" : /sal[aá]rio|folha|pr[oó]-?labore|encargo/i.test(c) ? "payroll" : "other";
+    const fixed = { rent: 0, marketing: 0, payroll: 0, other: 0 };
+    for (const r of fixedRows) fixed[group(r.category)] += r.total / 3;
+    // Por linha: receita, kg, margem do café + embalagem (90 dias) e crescimento vs 90 dias anteriores.
+    const lineOf = (coffeeId: string | null) => (coffeeId ? ctx.costs.get(coffeeId)?.line ?? null : null);
+    const byLine = new Map<string, { revenue: number; kg: number; cost: number; previous: number }>();
+    for (const i of items) {
+      const line = lineOf(i.coffeeId); if (!line) continue;
+      const perKg = ctx.costs.get(i.coffeeId!)?.costPerRoastedKg ?? null;
+      const b = byLine.get(line) ?? byLine.set(line, { revenue: 0, kg: 0, cost: 0, previous: 0 }).get(line)!;
+      b.revenue += i.revenue; b.kg += i.kg; b.cost += perKg === null ? 0 : i.kg * perKg + i.units * ctx.packagingPerUnit;
+    }
+    for (const i of itemsPrev) { const line = lineOf(i.coffeeId); if (line && byLine.has(line)) byLine.get(line)!.previous += i.revenue; }
+    const lines = [...byLine.entries()].map(([line, b]) => ({
+      line,
+      revenue: Math.round(b.revenue),
+      kg: Math.round(b.kg * 10) / 10,
+      pricePerKg: b.kg > 0 ? Math.round((b.revenue / b.kg) * 100) / 100 : null,
+      marginPercent: b.revenue > 0 ? Math.round(((b.revenue - b.cost) / b.revenue) * 1000) / 10 : null,
+      marginPerKg: b.kg > 0 ? Math.round(((b.revenue - b.cost) / b.kg) * 100) / 100 : null,
+      growthPercent: b.previous > 0 ? Math.round(((b.revenue - b.previous) / b.previous) * 1000) / 10 : null,
+    })).sort((a, b) => (b.marginPerKg ?? 0) - (a.marginPerKg ?? 0));
+    const revenue90 = margin.full.revenue;
+    const kg90 = items.reduce((s, i) => s + i.kg, 0);
+    const orders90 = new Set(items.map((i) => i.orderId)).size;
+    return {
+      year,
+      currentMonth,
+      canEdit: true,
+      months: rows,
+      progress,
+      stress: {
+        window: "últimos 90 dias",
+        marginPercent: margin.full.percent,
+        marginParts: margin.full.parts,
+        pricePerKg: kg90 > 0 ? Math.round((margin.totals.revenue / kg90) * 100) / 100 : null,
+        ticket: orders90 > 0 ? Math.round(margin.totals.revenue / orders90) : null,
+        monthlyRevenue: Math.round(revenue90 / 3),
+        fixed: { rent: Math.round(fixed.rent), marketing: Math.round(fixed.marketing), payroll: Math.round(fixed.payroll), other: Math.round(fixed.other) },
+      },
+      lines,
+    };
+  }
+
+  /** Salva metas do plano (uma ou várias linhas). Só diretoria (José e Suzi): controller é LEADERSHIP. */
+  @Put("plan")
+  async savePlan(@Body() body: { months?: unknown[]; distribute?: { year?: number; total?: number; growthPercent?: number } }, @Req() req: Request) {
+    const actor = await this.actor(req);
+    let rows: Array<ReturnType<typeof validatePlanMonth>>;
+    try {
+      if (body?.distribute) {
+        const year = Number(body.distribute.year);
+        if (!(year >= 2024 && year <= 2100)) throw new Error("Ano inválido.");
+        const values = distributeAnnual(Number(body.distribute.total), Number(body.distribute.growthPercent ?? 0));
+        rows = yearMonths(year).map((month, i) => ({ month, salesTarget: values[i]!, volumeTargetKg: undefined, strategy: undefined }));
+      } else {
+        if (!Array.isArray(body?.months) || !body.months.length || body.months.length > 12) throw new Error("Envie de 1 a 12 meses.");
+        rows = body.months.map((m) => validatePlanMonth((m ?? {}) as Record<string, unknown>));
+      }
+    } catch (error) {
+      throw new BadRequestException(error instanceof Error ? error.message : "Plano inválido.");
+    }
+    for (const r of rows) {
+      await this.database.$executeRawUnsafe(
+        `INSERT INTO "CommandCenterGoal" ("companyId",month,"salesTarget","volumeTargetKg",strategy,"updatedByName","updatedAt")
+         VALUES ($1,$2,$3::numeric,$4::numeric,$5,$6,NOW())
+         ON CONFLICT ("companyId",month) DO UPDATE SET
+           "salesTarget"=CASE WHEN $7 THEN EXCLUDED."salesTarget" ELSE "CommandCenterGoal"."salesTarget" END,
+           "volumeTargetKg"=CASE WHEN $8 THEN EXCLUDED."volumeTargetKg" ELSE "CommandCenterGoal"."volumeTargetKg" END,
+           strategy=CASE WHEN $9 THEN EXCLUDED.strategy ELSE "CommandCenterGoal".strategy END,
+           "updatedByName"=EXCLUDED."updatedByName","updatedAt"=NOW()`,
+        actor.companyId, r.month,
+        r.salesTarget == null ? null : r.salesTarget.toFixed(2),
+        r.volumeTargetKg == null ? null : r.volumeTargetKg.toFixed(1),
+        r.strategy ?? null, String(actor.name ?? "").slice(0, 120),
+        r.salesTarget !== undefined, r.volumeTargetKg !== undefined, r.strategy !== undefined,
+      );
+    }
+    return { saved: rows.length };
   }
 
   @Get("reading")
