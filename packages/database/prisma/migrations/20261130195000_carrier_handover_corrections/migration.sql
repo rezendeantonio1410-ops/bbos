@@ -1,3 +1,5 @@
+BEGIN;
+
 -- Correction requested by the operator: this confirmation was handover to Jadlog,
 -- not delivery to the recipient. Preserve the old manual confirmation in metadata.
 -- Keep all existing shipment integrity checks, with one narrowly scoped audited
@@ -98,3 +100,5 @@ UPDATE "ExportSample" s SET "trackingProblem"=NULL,"updatedAt"=NOW()
      AND e.note LIKE '%departed%SAO PAULO%'
      AND NOT EXISTS (SELECT 1 FROM "ExportSampleEvent" newer WHERE newer."sampleId"=s.id AND newer.source='TRACKING'
        AND newer."occurredAt">e."occurredAt" AND newer.note ~* 'on hold|exception|missing|clearance delay'));
+
+COMMIT;
