@@ -98,6 +98,16 @@ function PlanTable({ data, onSave }: { data: PlanData; onSave: (body: unknown, d
           <span className="mt-0.5 flex items-center gap-1"><input value={copyPct} onChange={(e) => setCopyPct(e.target.value)} inputMode="decimal" className="w-16 rounded-lg border px-2 py-1.5 text-[13px] font-semibold text-stone-900" />%</span>
         </label>
         <button type="button" disabled={!prevYearTotal} onClick={copyPrevious} className="rounded-lg border border-[#1f6b4f] px-3 py-2 font-bold text-[#1f6b4f] disabled:opacity-40" title={prevYearTotal ? `${data.year - 1}: ${brl0(prevYearTotal)}` : `Sem vendas em ${data.year - 1}`}>Copiar {data.year - 1} + %</button>
+        <span className="mx-1 text-stone-300">|</span>
+        {data.baseline ? (
+          <span className="rounded-lg bg-[#f1f6f3] px-3 py-2 font-semibold text-[#1f6b4f]">
+            🔒 Plano original travado em {new Date(data.baseline.lockedAt).toLocaleDateString("pt-BR")}{data.baseline.lockedBy ? ` por ${data.baseline.lockedBy}` : ""}
+            <button type="button" onClick={() => { if (window.confirm(`Travar de novo? A meta original de ${data.year} passa a ser a meta atual de cada mês.`)) void onSave({ lock: { year: data.year } }, "Plano original atualizado."); }} className="ml-2 underline">travar de novo</button>
+          </span>
+        ) : (
+          <button type="button" disabled={!sum("salesTarget")} onClick={() => { if (window.confirm(`Travar o plano original de ${data.year}? As metas de hoje ficam guardadas como a meta aprovada; as correções do ano viram a meta revisada.`)) void onSave({ lock: { year: data.year } }, "Plano original travado."); }}
+            className="rounded-lg bg-[#111413] px-3 py-2 font-bold text-white disabled:opacity-40" title="Guarda as metas de hoje como a meta aprovada (padrão SAP/Oracle)">🔒 Travar plano original</button>
+        )}
       </div>
       <div className="mt-3 overflow-x-auto">
         <table className="w-full min-w-[820px] text-[13px]">
