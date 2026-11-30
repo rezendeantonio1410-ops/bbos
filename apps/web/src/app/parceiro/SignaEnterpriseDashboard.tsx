@@ -220,6 +220,7 @@ const PIPELINE = [
 type OrderTimelineEvent = {id:string;orderId:string;title:string;detail:string;occurredAt:string;eventType?:string;invoiceNumber?:string|null};
 export function SignaEnterpriseDashboard({orders:receivedOrders,partnerName,events=[],onLogout}:{orders:SignaOrderSummary[];partnerName:string;events?:OrderTimelineEvent[];onLogout:()=>void}) {
   const orders = useMemo(() => receivedOrders.map(order => ({ ...order, status: signaDisplayStatus(order) })), [receivedOrders]);
+  const readyForShipping = orders.filter(order => order.status === "INVOICED" && order.invoiceStatus === "AUTHORIZED");
   const seenEvents = useRef<Set<string> | null>(null);
   useEffect(() => {
     if (!seenEvents.current) {
@@ -354,6 +355,22 @@ export function SignaEnterpriseDashboard({orders:receivedOrders,partnerName,even
           <h2 id="pedidos-title" className="text-lg font-semibold text-[#0A0A0A]">Pedidos</h2>
           <label className="flex h-10 items-center gap-2 rounded-lg border border-[#e2e2dd] px-3"><Search size={16} aria-hidden className="text-[#8a8a84]"/><span className="sr-only">Filtrar pedidos</span><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Filtrar por pedido ou cliente" className="w-48 bg-transparent text-sm outline-none sm:w-64"/></label>
         </div>
+        {isSigna && readyForShipping.length > 0 && (
+          <div className="space-y-2 px-4 pt-4 sm:px-5" aria-label="Pedidos prontos para envio">
+            {readyForShipping.map(order => (
+              <div key={order.id} role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#cfe4d8] bg-[#f2f8f4] px-4 py-3">
+                <div className="flex items-start gap-3">
+                  <Package size={20} aria-hidden className="mt-0.5 shrink-0 text-[#25734c]" />
+                  <div>
+                    <p className="text-sm font-semibold text-[#1d5c3a]">Seu pedido está pronto para envio</p>
+                    <p className="mt-1 text-xs text-[#3d3d39]">{order.code}{order.invoiceNumber ? ` · NF-e ${order.invoiceNumber} autorizada` : " · NF-e autorizada"} · Aguardando expedição.</p>
+                  </div>
+                </div>
+                <button type="button" onClick={() => setOpenOrderId(order.id)} aria-label={`Ver pedido ${order.code} e NF-e`} className="min-h-11 rounded-lg border border-[#bdd5c7] bg-white px-4 text-xs font-semibold text-[#1d5c3a] transition hover:bg-[#e8f2ec] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#25734c]">Ver pedido e NF-e</button>
+              </div>
+            ))}
+          </div>
+        )}
         <div role="group" aria-label="Etapas dos pedidos" className="mt-3 flex gap-1 overflow-x-auto px-4 pb-3 sm:px-5" id="pedidos-em-andamento">
           {[{label:"Todos",count:orders.length},...PIPELINE.map(stage=>({label:stage.label,count:orders.filter(o=>stage.match(o.status)).length}))].map(item=>
             <button key={item.label} type="button" aria-pressed={filter===item.label} onClick={()=>{setFilter(item.label);setShowAllOrders(false);}}
