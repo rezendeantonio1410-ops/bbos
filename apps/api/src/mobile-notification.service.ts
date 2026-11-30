@@ -7,6 +7,7 @@ import { prisma, UserRole } from "@bbos/database";
 import webPush from "web-push";
 import { buildPushPayload, safePushHref } from "./mobile-push";
 import { notificationHref } from "./notification-links";
+import { SIGNA_INVOICE_PUSH_SQL, signaInvoicePush, type SignaInvoicePushRow } from "./signa-invoice-push";
 
 type QueueInput = {
   companyId: string;
@@ -25,6 +26,7 @@ type QueueInput = {
 export class MobileNotificationService {
   private readonly logger = new Logger(MobileNotificationService.name);
   private readonly db = prisma;
+  private nextSignaInvoiceSyncAt = 0;
   private readonly publicKey =
     process.env.WEB_PUSH_VAPID_PUBLIC_KEY?.trim() ?? "";
   private readonly privateKey =
@@ -94,6 +96,12 @@ export class MobileNotificationService {
       data: { enabled: false },
     });
     return { ok: true, updated: result.count };
+  }
+
+  async subscriptionStatus(userId: string, endpoint: string) {
+    if (!endpoint || endpoint.length > 2048) return { enabled: false };
+    const subscription = await this.db.pushSubscription.findFirst({ where: { userId, endpoint, enabled: true }, select: { id: true } });
+    return { enabled: Boolean(subscription) };
   }
 
   async list(userId: string) {
@@ -196,7 +204,7 @@ export class MobileNotificationService {
     const delivered = await this.deliver(notification.id);
     if (!delivered)
       throw new ServiceUnavailableException(
-        "Nenhum iPhone ativo recebeu a notificação de teste.",
+        "Nenhum aparelho ativo recebeu a notificação de teste.",
       );
     return { ok: true, notificationId: notification.id };
   }
@@ -204,6 +212,7 @@ export class MobileNotificationService {
   async processNext() {
     if (!this.configured) return false;
     await this.bridgeOperationalNotifications();
+    await this.bridgeSignaInvoices();
     const enabledAt = process.env.WEB_PUSH_ENABLED_AT
       ? new Date(process.env.WEB_PUSH_ENABLED_AT)
       : new Date(Date.now() - 86400000);
@@ -218,6 +227,20 @@ export class MobileNotificationService {
     });
     if (!notification) return false;
     return this.deliver(notification.id);
+  }
+
+  private async bridgeSignaInvoices() {
+    const now = Date.now();
+    if (now < this.nextSignaInvoiceSyncAt) return;
+    this.nextSignaInvoiceSyncAt = now + 3000;
+    // Keep the existing mobile outbox and avoid flooding devices with old invoices.
+    const enabledAt = Date.parse(process.env.WEB_PUSH_ENABLED_AT ?? "");
+    const since = new Date(Math.max(now - 86400000, Number.isFinite(enabledAt) ? enabledAt : 0));
+    const rows = await this.db.$queryRawUnsafe<SignaInvoicePushRow[]>(SIGNA_INVOICE_PUSH_SQL, since);
+    for (const row of rows) {
+      const notification = signaInvoicePush(row);
+      if (notification) await this.queue(notification);
+    }
   }
 
   private async salesNotificationUserIds(companyId: string, type: string) {

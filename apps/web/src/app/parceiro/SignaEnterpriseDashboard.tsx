@@ -19,6 +19,7 @@ import { useBrazilianCepAutofill } from "@/lib/use-brazilian-cep-autofill";
 import { getSignaOrderTimelineEvents } from "@/lib/signa-order-timeline";
 import { signaDisplayStatus, SIGNA_STATUS_LABELS } from "@/lib/signa-operational-status";
 import { newSignaInvoiceEvents, signaInvoiceTitle } from "@/lib/signa-invoice-notification";
+import { SignaMobileNotifications } from "@/components/signa-mobile-notifications";
 import { emptySignaEndCustomerForm, formatCnpj, validateSignaEndCustomerForm, type SignaEndCustomerForm } from "@/lib/signa-end-customer-form";
 
 export type SignaOrderSummary = {
@@ -236,6 +237,14 @@ export function SignaEnterpriseDashboard({orders:receivedOrders,partnerName,even
   const [filter,setFilter] = useState("Todos");
   const [menuOpen,setMenuOpen] = useState(false);
   const [openOrderId,setOpenOrderId] = useState<string | null>(null);
+  const openedFromNotification = useRef<string | null>(null);
+  useEffect(() => {
+    const requested = new URLSearchParams(window.location.search).get("pedido");
+    if (requested && requested !== openedFromNotification.current && receivedOrders.some(order => order.id === requested)) {
+      openedFromNotification.current = requested;
+      setOpenOrderId(requested);
+    }
+  }, [receivedOrders]);
   const [showAllOrders,setShowAllOrders] = useState(false);
   const [sort,setSort] = useState<{key:SortKey;dir:"asc"|"desc"}>({key:"orderedAt",dir:"desc"});
   const [activeSection,setActiveSection] = useState("inicio");
@@ -337,6 +346,7 @@ export function SignaEnterpriseDashboard({orders:receivedOrders,partnerName,even
         <button type="button" onClick={()=>window.dispatchEvent(new Event("bbos:partner-order:new"))} className="hidden min-h-11 items-center gap-2 rounded-lg bg-[#0A0A0A] px-4 text-sm font-semibold text-white transition hover:bg-[#262626] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0A0A0A] sm:inline-flex"><Plus size={16} aria-hidden/> Novo pedido</button>
       </div>
 
+      {isSigna && <SignaMobileNotifications />}
       <SignaOverview orders={orders} stages={PIPELINE} onFilter={setFilter}/>
 
       <section id="pedidos-signa" className="scroll-mt-20 overflow-hidden rounded-xl border border-[#e6e6e1] bg-white" aria-labelledby="pedidos-title">
