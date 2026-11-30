@@ -1,4 +1,3 @@
-import { normalizeCustomerSegment } from "@bbos/shared";
 // Prospect → cliente: o que a visita já levantou vira o cadastro do cliente,
 // sem digitar de novo. O pedido de crédito sai junto, se o vendedor quiser.
 
@@ -14,7 +13,7 @@ export type CustomerDraft = {
   tradeName: string; legalName: string; taxId: string; email: string; phone: string;
   postalCode: string; address: string; addressNumber: string; addressComplement: string;
   district: string; city: string; state: string;
-  stateRegistrationType: "NUMBER" | "EXEMPT" | "NON_TAXPAYER"; stateRegistration: string;
+  stateRegistrationType: "" | "NUMBER" | "EXEMPT" | "NON_TAXPAYER"; stateRegistration: string;
   paymentTerms: string;
   askCredit: boolean; requestedLimit: string; requestedTerms: string; monthlyVolume: string; rationale: string;
 };
@@ -36,7 +35,7 @@ export function customerDraftFromProspect(p: ProspectSource): CustomerDraft {
     district: p.district ?? "",
     city: p.city ?? "",
     state: p.state ?? "",
-    stateRegistrationType: "EXEMPT",
+    stateRegistrationType: "",
     stateRegistration: "",
     paymentTerms: "28 dias",
     askCredit: true,
@@ -53,6 +52,7 @@ export function missingForCustomer(d: CustomerDraft) {
   const doc = d.taxId.replace(/[^0-9A-Za-z]/g, "");
   if (doc.length !== 11 && doc.length !== 14) missing.push("CNPJ ou CPF");
   if (doc.length === 14 && !d.legalName.trim()) missing.push("razão social");
+  if (doc.length === 14 && !d.stateRegistrationType) missing.push("situação da inscrição estadual");
   if (d.postalCode.replace(/\D/g, "").length !== 8) missing.push("CEP");
   if (!d.address.trim()) missing.push("rua");
   if (!d.addressNumber.trim()) missing.push("número");

@@ -4,6 +4,10 @@ import { useState } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import { CheckCircle2, Loader2, UserPlus, X } from "lucide-react";
+import { useCnpjRegistryAutofill } from "@/lib/use-cnpj-registry-autofill";
+import { applyCustomerRegistryRecord } from "@/lib/customer-registry-autofill";
+import { CnpjRegistryPanel, CnpjSearchButton } from "@/components/cnpj-registry-panel";
+import { normalizeCnpj } from "@bbos/shared";
 import {
   customerDraftFromProspect,
   missingForCustomer,
@@ -38,6 +42,14 @@ export function ProspectToCustomer({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [done, setDone] = useState<{ customerId: string; credit: boolean; existing: boolean } | null>(null);
+  const registry = useCnpjRegistryAutofill({
+    cnpj: draft.taxId,
+    enabled: open && !customerId,
+    onResolved: (record, context) => setDraft((current) =>
+      normalizeCnpj(current.taxId) === normalizeCnpj(record.cnpj)
+        ? applyCustomerRegistryRecord(current, record, context)
+        : current),
+  });
 
   if (customerId)
     return (
@@ -141,8 +153,28 @@ export function ProspectToCustomer({
                   <label className={label}>Nome fantasia<input className={input} value={draft.tradeName} onChange={(e) => set("tradeName", e.target.value)} /></label>
                   <label className={label}>Razão social<input className={input} value={draft.legalName} onChange={(e) => set("legalName", e.target.value)} /></label>
                   <label className={label}>CNPJ ou CPF<input className={input} value={draft.taxId} onChange={(e) => set("taxId", e.target.value.toUpperCase())} /></label>
+                  <div className="sm:col-span-2">
+                    <CnpjSearchButton onClick={registry.search} busy={registry.busy} />
+                    {registry.statusText && <p role="status" className="mt-2 text-xs text-stone-600">{registry.statusText}</p>}
+                    {registry.record && normalizeCnpj(registry.record.cnpj) === normalizeCnpj(draft.taxId) && (
+                      <div className="mt-2">
+                        <CnpjRegistryPanel record={registry.record} />
+                        <button type="button" disabled={busy || registry.busy}
+                          className="mt-2 min-h-11 rounded-xl border border-stone-200 px-3 text-sm font-semibold"
+                          onClick={() => {
+                            const record = registry.record;
+                            if (record) setDraft((current) => normalizeCnpj(current.taxId) === normalizeCnpj(record.cnpj)
+                              ? applyCustomerRegistryRecord(current, record, { overwrite: true }) : current);
+                          }}>
+                          Aplicar dados conferidos ao cadastro
+                        </button>
+                        <p className="mt-1 text-xs text-stone-500">Confira os campos e confirme a criação para gravar no cadastro usado na NF-e.</p>
+                      </div>
+                    )}
+                  </div>
                   <label className={label}>Inscrição estadual
                     <select className={input} value={draft.stateRegistrationType} onChange={(e) => set("stateRegistrationType", e.target.value as CustomerDraft["stateRegistrationType"])}>
+                      <option value="">Selecione a situação fiscal</option>
                       <option value="EXEMPT">Isento</option>
                       <option value="NUMBER">Tem inscrição</option>
                       <option value="NON_TAXPAYER">Não contribuinte</option>
