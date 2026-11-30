@@ -52,3 +52,32 @@ test("rota usa o mesmo café-base e não grava nada", () => {
   assert.match(body, /baseCoffeeProductId/);
   assert.doesNotMatch(body, /UPDATE|INSERT|\$executeRaw/);
 });
+
+test("saldo da linha Épicos atende Frutado mesmo sem OP do perfil exato", () => {
+  const [plan] = buildPackagingPlan([{ ...item, lineCode: "EPICOS", lineAvailableKg: 30 }], [op({ coffeeProductId: "outro-epico", wipKg: 30 })]);
+  assert.equal(plan!.state, "LINE_STOCK");
+  assert.equal(plan!.requiredKg, 25);
+  assert.equal(plan!.suggestedGreenKg, 0);
+  assert.equal(plan!.readyOp, null);
+});
+
+test("saldo reservado para o próprio item conta, saldo reservado a terceiros não", () => {
+  const own = { ...item, lineCode: "EPICOS", lineAvailableKg: 0, lineReservedForItemKg: 25 };
+  assert.equal(buildPackagingPlan([own], [])[0]!.state, "LINE_STOCK");
+  assert.equal(buildPackagingPlan([{ ...own, lineReservedForItemKg: 0 }], [op({ wipKg: 40 })])[0]!.state, "NEEDS_ROAST");
+});
+
+test("dois itens da mesma linha não reutilizam o mesmo saldo livre", () => {
+  const first = { ...item, lineCode: "EPICOS", lineAvailableKg: 30 };
+  const second = { ...first, salesOrderItemId: "i2" };
+  const plan = buildPackagingPlan([first, second], []);
+  assert.equal(plan[0]!.state, "LINE_STOCK");
+  assert.equal(plan[1]!.state, "NEEDS_ROAST");
+  assert.equal(plan[1]!.lineAvailableKg, 5);
+});
+
+test("saldo insuficiente da linha continua pedindo reposição", () => {
+  const [plan] = buildPackagingPlan([{ ...item, lineCode: "EPICOS", lineAvailableKg: 10 }], []);
+  assert.equal(plan!.state, "NEEDS_ROAST");
+  assert.equal(plan!.bestAvailableKg, 10);
+});

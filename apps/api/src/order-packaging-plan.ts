@@ -15,6 +15,9 @@ export type PackagingItemRow = {
   lineName: string;
   reservedUnits: number;
   finishedAvailable: number;
+  lineCode?: string;
+  lineAvailableKg?: number;
+  lineReservedForItemKg?: number;
 };
 
 export type PackagingOpRow = {
@@ -41,7 +44,8 @@ export type PackagingPlanItem = {
   packages: number;
   packageWeightG: number;
   requiredKg: number;
-  state: "PACKED" | "FROM_STOCK" | "READY" | "ROASTING" | "NEEDS_ROAST";
+  state: "PACKED" | "FROM_STOCK" | "READY" | "LINE_STOCK" | "ROASTING" | "NEEDS_ROAST";
+  lineAvailableKg: number;
   readyOp: { id: string; code: string; kind: "ROASTED" | "WIP"; availableKg: number } | null;
   roastingOp: { id: string; code: string; status: string; plannedKg: number } | null;
   bestAvailableKg: number;
@@ -54,16 +58,24 @@ export const DEFAULT_ROAST_LOSS = 0.16;
 const kg = (value: number) => Math.round(value * 1000) / 1000;
 
 export function buildPackagingPlan(items: PackagingItemRow[], ops: PackagingOpRow[], roastLoss = DEFAULT_ROAST_LOSS): PackagingPlanItem[] {
+  const freeByLine = new Map<string, number>();
   return items.map((item) => {
     const packages = Math.max(0, item.quantity - item.reservedUnits);
     const missing = Math.max(0, packages - item.finishedAvailable);
     const requiredKg = kg((missing * item.packageWeightG) / 1000);
+    const hasLineStock = item.lineCode !== undefined && item.lineAvailableKg !== undefined;
+    const lineKey = item.lineCode ?? item.coffeeProductId;
+    const freeKg = Math.max(0, freeByLine.get(lineKey) ?? Number(item.lineAvailableKg ?? 0));
+    const ownReservedKg = Math.max(0, Number(item.lineReservedForItemKg ?? 0));
+    const lineAvailableKg = kg(freeKg + ownReservedKg);
+    const lineReady = hasLineStock && lineAvailableKg + 0.001 >= requiredKg;
+    if (hasLineStock) freeByLine.set(lineKey, Math.max(0, freeKg - Math.max(0, requiredKg - ownReservedKg)));
     const sameCoffee = ops.filter((op) => op.coffeeProductId === item.coffeeProductId);
     const available = sameCoffee
       .map((op) => {
         if (["ROASTED", "PACKAGING"].includes(op.status) && op.greenInputKg > 0 && Math.abs(op.reservedGreenKg - op.greenInputKg) <= 0.001 && op.packedKg <= 0.001)
           return { id: op.id, code: op.code, kind: "ROASTED" as const, availableKg: kg(op.roastedKg) };
-        if (op.status === "COMPLETED" && op.wipKg > 0.001)
+        if (!hasLineStock && op.status === "COMPLETED" && op.wipKg > 0.001)
           return { id: op.id, code: op.code, kind: "WIP" as const, availableKg: kg(op.wipKg) };
         return null;
       })
@@ -76,7 +88,9 @@ export function buildPackagingPlan(items: PackagingItemRow[], ops: PackagingOpRo
       ? "PACKED"
       : missing === 0
         ? "FROM_STOCK"
-        : readyOp
+        : lineReady
+          ? "LINE_STOCK"
+          : readyOp
           ? "READY"
           : roasting
             ? "ROASTING"
@@ -93,9 +107,10 @@ export function buildPackagingPlan(items: PackagingItemRow[], ops: PackagingOpRo
       packageWeightG: item.packageWeightG,
       requiredKg,
       state,
+      lineAvailableKg,
       readyOp: state === "READY" ? readyOp : null,
       roastingOp: state === "ROASTING" && roasting ? { id: roasting.id, code: roasting.code, status: roasting.status, plannedKg: roasting.plannedKg } : null,
-      bestAvailableKg: available[0]?.availableKg ?? 0,
+      bestAvailableKg: Math.max(available[0]?.availableKg ?? 0, lineAvailableKg),
       suggestedGreenKg: state === "NEEDS_ROAST" ? Math.ceil(requiredKg / (1 - roastLoss)) : 0,
     };
   });
