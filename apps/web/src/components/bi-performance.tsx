@@ -328,6 +328,7 @@ const describe = (s: Sel) => [s.grupo && ` de ${s.grupo}`, s.cidade && ` em ${s.
  */
 function FilterBar({ data, sel, setSel }: { data: Performance; sel: Sel; setSel: React.Dispatch<React.SetStateAction<Sel>> }) {
   const f = data.filter.facets;
+  const [showLists, setShowLists] = React.useState(false);
   const active = [sel.grupo && ["grupo", sel.grupo], sel.cidade && ["cidade", sel.cidade], sel.produto && ["produto", sel.produto]].filter(Boolean) as Array<[keyof Sel, string]>;
   const pick = (key: keyof Sel, list: Facet[], label: string) => (
     <label className="flex flex-col gap-0.5 text-[11px] font-bold text-stone-500">
@@ -359,10 +360,16 @@ function FilterBar({ data, sel, setSel }: { data: Performance; sel: Sel; setSel:
           <span className="text-[12px] text-stone-500">Ponte, faturamento, volume e as listas seguem o filtro. Margem, perda, café verde, números por kg e simulador são da empresa toda nos últimos 30 dias.</span>
         </div>
       )}
-      <div className="mt-3 grid gap-2 md:grid-cols-2">
-        <QuickList title="Cidades" items={f.city} onPick={(v) => setSel((x) => ({ ...x, cidade: x.cidade === v ? null : v }))} />
-        <QuickList title="Produtos" items={f.product} onPick={(v) => setSel((x) => ({ ...x, produto: x.produto === v ? null : v }))} />
-      </div>
+      {/* Listas rápidas ficam recolhidas para a tela não poluir; abrem num clique. */}
+      <button type="button" aria-expanded={showLists} onClick={() => setShowLists((v) => !v)} className="mt-2.5 text-[12.5px] font-bold text-[#1f6b4f]">
+        {showLists ? "Esconder cidades e produtos ▴" : "Ver cidades e produtos ▾"}
+      </button>
+      {showLists && (
+        <div className="mt-2 grid gap-2 md:grid-cols-2">
+          <QuickList title="Cidades" items={f.city} onPick={(v) => setSel((x) => ({ ...x, cidade: x.cidade === v ? null : v }))} />
+          <QuickList title="Produtos" items={f.product} onPick={(v) => setSel((x) => ({ ...x, produto: x.produto === v ? null : v }))} />
+        </div>
+      )}
     </div>
   );
 }
