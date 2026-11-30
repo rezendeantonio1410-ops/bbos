@@ -655,7 +655,7 @@ export class PartnerPortalController {
       this.database.$queryRawUnsafe<any[]>(
         `SELECT event.id,event."salesOrderId" AS "orderId",
                   COALESCE(so."orderNumber",so.code) AS "orderCode",
-                  event."eventType",event.title,event.detail,event.source,event."occurredAt"
+                  event."eventType",event.metadata->>'number' AS "invoiceNumber",event.title,event.detail,event.source,event."occurredAt"
              FROM "SalesOrderCustomerEvent" event
              JOIN "SalesOrder" so ON so.id=event."salesOrderId"
             WHERE event."companyId"=$1 AND event.public=TRUE

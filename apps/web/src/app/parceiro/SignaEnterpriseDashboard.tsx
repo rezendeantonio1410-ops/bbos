@@ -1,7 +1,7 @@
 "use client";
 
 import { normalizeCnpj } from "@bbos/shared";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { BarChart3, CreditCard, LayoutDashboard, MapPinned, Package, Plus, Search, ShoppingCart, Users } from "lucide-react";
 import { brazilianCepDigits, formatBrazilianCep } from "@/lib/brazil-address";
 import { SignaPurchasesMap } from "@/components/signa-purchases-map";
@@ -18,6 +18,7 @@ import { CnpjRegistryPanel, CnpjSearchButton } from "@/components/cnpj-registry-
 import { useBrazilianCepAutofill } from "@/lib/use-brazilian-cep-autofill";
 import { getSignaOrderTimelineEvents } from "@/lib/signa-order-timeline";
 import { signaDisplayStatus, SIGNA_STATUS_LABELS } from "@/lib/signa-operational-status";
+import { newSignaInvoiceEvents, signaInvoiceTitle } from "@/lib/signa-invoice-notification";
 import { emptySignaEndCustomerForm, formatCnpj, validateSignaEndCustomerForm, type SignaEndCustomerForm } from "@/lib/signa-end-customer-form";
 
 export type SignaOrderSummary = {
@@ -215,9 +216,22 @@ const PIPELINE = [
   {label:"Concluído",match:(s:string)=>s==="DELIVERED"},
   {label:"Cancelado",match:(s:string)=>s==="CANCELLED"},
 ] as const;
-type OrderTimelineEvent = {id:string;orderId:string;title:string;detail:string;occurredAt:string};
+type OrderTimelineEvent = {id:string;orderId:string;title:string;detail:string;occurredAt:string;eventType?:string;invoiceNumber?:string|null};
 export function SignaEnterpriseDashboard({orders:receivedOrders,partnerName,events=[],onLogout}:{orders:SignaOrderSummary[];partnerName:string;events?:OrderTimelineEvent[];onLogout:()=>void}) {
   const orders = useMemo(() => receivedOrders.map(order => ({ ...order, status: signaDisplayStatus(order) })), [receivedOrders]);
+  const seenEvents = useRef<Set<string> | null>(null);
+  useEffect(() => {
+    if (!seenEvents.current) {
+      seenEvents.current = new Set(events.map(event => event.id));
+      return;
+    }
+    const notices = newSignaInvoiceEvents(events, seenEvents.current, receivedOrders);
+    for (const event of notices.slice(-3)) {
+      const order = receivedOrders.find(o => o.id === event.orderId);
+      showToast(`${signaInvoiceTitle(event)} · pedido ${order?.code ?? ""}. Consulte a nota nos detalhes do pedido.`);
+    }
+    for (const event of notices) seenEvents.current.add(event.id);
+  }, [events, receivedOrders]);
   const [search,setSearch] = useState("");
   const [filter,setFilter] = useState("Todos");
   const [menuOpen,setMenuOpen] = useState(false);

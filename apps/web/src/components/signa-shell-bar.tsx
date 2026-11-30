@@ -3,9 +3,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Bell, LogOut, Menu, Search } from "lucide-react";
 import { Logo } from "@/components/logo";
+import { signaInvoiceTitle } from "@/lib/signa-invoice-notification";
 
 export type ShellOrder = { id: string; code: string; status: string; customerName: string; endCustomerName?: string | null; totalAmount: number | string };
-export type ShellEvent = { id: string; orderId: string; title: string; detail: string; occurredAt: string };
+export type ShellEvent = { id: string; orderId: string; title: string; detail: string; occurredAt: string; eventType?: string; invoiceNumber?: string | null };
 
 const currency = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
 const normalize = (value: string) => value.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
@@ -146,7 +147,8 @@ export function SignaShellBar({
                 {recent.map((event) => (
                   <li key={event.id}>
                     <button type="button" onClick={() => open(event.orderId)} className="w-full rounded-lg px-2 py-2 text-left hover:bg-[#f7f7f4]">
-                      <span className="block text-sm font-medium text-[#0A0A0A]">{event.title} · {codeById.get(event.orderId) ?? "Pedido"}</span>
+                      <span className="block text-sm font-medium text-[#0A0A0A]">{signaInvoiceTitle(event)} · {codeById.get(event.orderId) ?? "Pedido"}</span>
+                      {event.eventType === "INVOICE_AUTHORIZED" && <span className="block text-xs text-[#6b6b66]">Abrir pedido e consultar a nota fiscal</span>}
                       <span className="block text-xs text-[#6b6b66]">{new Date(event.occurredAt).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}</span>
                     </button>
                   </li>
