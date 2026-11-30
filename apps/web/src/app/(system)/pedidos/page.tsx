@@ -5284,6 +5284,12 @@ function OrderDrawer({
                                 : fulfillment?.labelUrl
                                   ? "NF-e autorizada e etiqueta disponível. O pedido pode ser expedido."
                                   : "NF-e autorizada. Pedido faturado e pronto para envio ou confirmação de entrega."
+                              : order.signaOperationalStage === "ACCEPTED"
+                                ? "Pedido aceito com previsão confirmada. Registre o início da produção quando a equipe começar a preparação."
+                                : order.signaOperationalStage === "PRODUCING"
+                                  ? "Produção iniciada. Aproveite o café torrado disponível e confirme quando todos os itens estiverem fisicamente embalados."
+                                  : order.signaOperationalStage === "PACKED"
+                                    ? "Pedido embalado. Confira as quantidades e libere para emissão da NF-e."
                               : order.status === "CONFIRMED"
                                 ? "Pedido confirmado. Reserve o estoque disponível para iniciar a preparação."
                                 : order.status === "RESERVED"
