@@ -318,7 +318,7 @@ export class MelhorEnvioShipmentService
            FROM "Shipment" sh
           WHERE sh.provider='MELHOR_ENVIO'
             AND sh."externalId" IS NOT NULL
-            AND sh.status IN ('LABEL_READY','PURCHASED','IN_TRANSIT','OUT_FOR_DELIVERY','EXCEPTION')
+            AND sh.status IN ('LABEL_READY','PURCHASED','POSTED','IN_TRANSIT','OUT_FOR_DELIVERY','EXCEPTION')
             -- Envio substituído por uma reexpedição já entregue não é mais acompanhado.
             AND NOT EXISTS (
               SELECT 1 FROM "Shipment" newer
@@ -2102,6 +2102,7 @@ export class MelhorEnvioShipmentService
       PENDING: 0,
       PURCHASED: 1,
       LABEL_READY: 2,
+      POSTED: 2.5,
       IN_TRANSIT: 3,
       OUT_FOR_DELIVERY: 4,
       DELIVERED: 5,
@@ -2147,6 +2148,7 @@ export class MelhorEnvioShipmentService
           .$executeRawUnsafe(
             `UPDATE "SalesOrder"
               SET status=$2::"SalesOrderStatus",
+                  "deliveredAt"=CASE WHEN $2::"SalesOrderStatus"='DELIVERED' THEN COALESCE("deliveredAt",NOW()) ELSE "deliveredAt" END,
                   "updatedAt"=NOW()
             WHERE id=$1
               AND (

@@ -343,6 +343,7 @@ const shipmentStatusLabel: Record<string, string> = {
 };
 
 type ShipmentInfo = {
+  postedAt?: string | null;
   id?: string | null;
   status?: string | null;
   labelUrl?: string | null;
@@ -424,6 +425,7 @@ function shipmentProgressIndex(
     PENDING: 0,
     PURCHASED: 0,
     LABEL_READY: 0,
+    POSTED: 1,
     IN_TRANSIT: 2,
     OUT_FOR_DELIVERY: 3,
     DELIVERED: 4,
@@ -450,6 +452,7 @@ function shipmentProgressIndex(
         ? 2
         : 0;
   return Math.max(
+    shipment?.postedAt ? 1 : 0,
     statusIndex[String(shipment?.status ?? "")] ?? 0,
     commercialIndex,
     ...(shipment?.trackingEvents ?? []).map(
@@ -4456,6 +4459,7 @@ function OrderDrawer({
       fulfillment?.hasUnresolvedDeliveryException === true);
   const canFinalizeDelivery =
     canCompleteDelivery &&
+    !(order.shippingProvider === "MELHOR_ENVIO" && !isPickup && (fulfillment?.labelUrl || fulfillment?.trackingCode)) &&
     (canReconcileDeliveredException ||
       (isPickup
         ? ["INVOICED", "READY_TO_SHIP"].includes(order.status) &&
@@ -5283,7 +5287,9 @@ function OrderDrawer({
                                 ? "NF-e autorizada. Confirme a retirada ou entrega em mãos para concluir o fluxo."
                                 : fulfillment?.labelUrl
                                   ? "NF-e autorizada e etiqueta disponível. O pedido pode ser expedido."
-                                  : "NF-e autorizada. Pedido faturado e pronto para envio ou confirmação de entrega."
+                                  : order.shippingProvider === "MELHOR_ENVIO" && !isPickup
+                                    ? "NF-e autorizada. Confirme a entrega à transportadora; a entrega ao cliente será acompanhada pelo rastreamento."
+                                    : "NF-e autorizada. Pedido faturado e pronto para envio ou confirmação de entrega."
                               : order.signaOperationalStage === "ACCEPTED"
                                 ? "Pedido aceito com previsão confirmada. Registre o início da produção quando a equipe começar a preparação."
                                 : order.signaOperationalStage === "PRODUCING"
@@ -5378,7 +5384,7 @@ function OrderDrawer({
                         onClick={() => void operationalAction("ship")}
                         className="rounded-xl bg-emerald-950 px-4 py-2.5 text-[11px] font-bold text-white disabled:opacity-50"
                       >
-                        {busy ? "Processando…" : "Confirmar expedição"}
+                        {busy ? "Processando…" : order.shippingProvider === "MELHOR_ENVIO" ? "Confirmar entrega à transportadora" : "Confirmar expedição"}
                       </button>
                     )}
                   {/* Melhor Envio sem etiqueta: pedido entregue por outro meio (ex.: em mãos). */}
@@ -5420,6 +5426,9 @@ function OrderDrawer({
                     </button>
                   )}
                 </div>
+                {order.shippingProvider === "MELHOR_ENVIO" && order.status === "SHIPPED" && (
+                  <p className="mt-3 text-xs text-emerald-900">Entregue à transportadora. O rastreamento acompanha o trajeto e confirma a entrega ao cliente no destino.</p>
+                )}
                 {order.status === "IN_PRODUCTION" && (
                   <OrderPackagingStep
                     orderId={order.id}

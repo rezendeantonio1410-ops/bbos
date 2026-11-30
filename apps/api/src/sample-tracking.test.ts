@@ -98,3 +98,14 @@ test("a carrier exception written only in the events is flagged (real FedEx and 
   ]));
   assert.equal(moving.problem, null);
 });
+
+test("a Curitiba hold is historical after departure or processing in São Paulo, even within three days", () => {
+  for (const description of ["Shipment has departed from a DHL facility SAO PAULO NORTH - BRAZIL", "Processed at SAO PAULO NORTH - BRAZIL", "Arrived at DHL Sort Facility SAO PAULO NORTH - BRAZIL"]) {
+    const reading = readTrackInfo(entry("InTransit", [
+      ["2026-11-27T20:00:00Z", "Shipment is on hold", "CURITIBA - BRAZIL"],
+      ["2026-11-28T18:43:00Z", description, "SAO PAULO NORTH - BRAZIL"],
+    ]));
+    assert.equal(reading.problem, null);
+    assert.equal(reading.events.length, 2);
+  }
+});

@@ -1974,6 +1974,7 @@ export class SalesOrdersService implements OnModuleInit, OnModuleDestroy {
       unpaidReleaseAuthorizedBy?: { actorId: string; name: string; role: string };
     } = {},
   ) {
+    let carrierHandover = false;
     const result = await this.database.$transaction(
       async (transaction) => {
         const order = await transaction.salesOrder.findFirst({
@@ -1989,6 +1990,7 @@ export class SalesOrdersService implements OnModuleInit, OnModuleDestroy {
           },
         });
         if (!order) throw new NotFoundException("Pedido não encontrado.");
+        carrierHandover = order.shippingProvider === "MELHOR_ENVIO";
         const hasActiveReservations =
           order.reservations.some(
             (reservation) =>
@@ -2253,6 +2255,21 @@ export class SalesOrdersService implements OnModuleInit, OnModuleDestroy {
           });
           greenReservationIds.push(reservation.id);
         }
+        if (carrierHandover) {
+          await transaction.$executeRawUnsafe(
+            `UPDATE "Shipment" SET status=CASE WHEN status IN ('PENDING','CARTED','PURCHASED','LABEL_READY') THEN 'POSTED' ELSE status END,
+              "postedAt"=COALESCE("postedAt",NOW()),
+              metadata=COALESCE(metadata,'{}'::jsonb) || jsonb_build_object('carrierHandoverConfirmedAt',NOW()),"updatedAt"=NOW()
+             WHERE id=(SELECT id FROM "Shipment" WHERE "companyId"=$1 AND "salesOrderId"=$2
+               AND provider='MELHOR_ENVIO' AND status NOT IN ('CANCELLED','DELIVERED')
+               ORDER BY "createdAt" DESC LIMIT 1)`, companyId, id,
+          );
+          await transaction.$executeRawUnsafe(
+            `UPDATE "StorefrontOrder" SET status='SHIPPED',"updatedAt"=NOW()
+              WHERE "companyId"=$1 AND id IN (SELECT "storefrontOrderId" FROM "Shipment"
+                WHERE "companyId"=$1 AND "salesOrderId"=$2) AND status='INVOICED'`, companyId, id,
+          );
+        }
         await transaction.salesOrder.update({
           where: { id },
           data: { status: SalesOrderStatus.SHIPPED },
@@ -2269,9 +2286,9 @@ export class SalesOrdersService implements OnModuleInit, OnModuleDestroy {
     if (!options.skipCustomerNotification) {
       await this.customerLifecycle.record(
         id,
-        "SHIPPED",
-        "Pedido a caminho",
-        "Seu pedido foi expedido pela Bispo Coffees e está a caminho.",
+        carrierHandover ? "CARRIER_HANDOVER" : "SHIPPED",
+        carrierHandover ? "Entregue à transportadora" : "Pedido a caminho",
+        carrierHandover ? "A Bispo entregou o pedido à transportadora. Acompanhe o rastreamento até a entrega ao destinatário." : "Seu pedido foi expedido pela Bispo Coffees e está a caminho.",
         "BBOS",
         `sales-order:shipped:${id}`,
       );
@@ -2319,9 +2336,18 @@ export class SalesOrdersService implements OnModuleInit, OnModuleDestroy {
   ) {
     const current = await this.database.salesOrder.findFirst({
       where: { id, companyId },
-      select: { id: true, status: true },
+      select: { id: true, status: true, shippingProvider: true, freightResponsibility: true },
     });
     if (!current) throw new NotFoundException("Pedido não encontrado.");
+    if (current.shippingProvider === "MELHOR_ENVIO" && current.freightResponsibility !== "PICKUP") {
+      const tracked = await this.database.$queryRawUnsafe<Array<{ id: string }>>(
+        `SELECT id FROM "Shipment" WHERE "companyId"=$1 AND "salesOrderId"=$2
+          AND provider='MELHOR_ENVIO' AND status<>'CANCELLED'
+          AND (NULLIF("labelUrl",'') IS NOT NULL OR NULLIF("trackingCode",'') IS NOT NULL)
+          ORDER BY "createdAt" DESC LIMIT 1`, companyId, id,
+      );
+      if (tracked.length) throw new BadRequestException("Este pedido é acompanhado pela transportadora. Confirme a entrega à transportadora em Expedição; a entrega ao cliente será confirmada pelo rastreamento.");
+    }
     if (current.status === SalesOrderStatus.CANCELLED) {
       throw new BadRequestException(
         "Pedido cancelado não pode ser concluído como entregue.",
