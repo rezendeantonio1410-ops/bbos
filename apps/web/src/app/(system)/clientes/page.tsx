@@ -30,7 +30,7 @@ import { fetchSessionIdentity, getApiRoot } from "@/lib/auth-session";
 import { QUICK_FILTERS, cityOptions, districtOptions, healthChip, matchesPlace, matchesQuickFilter, taxIdNeedsCheck, type CustomerQuickFilter } from "@/lib/customer-list";
 import { brazilianCepDigits, formatBrazilianCep } from "@/lib/brazil-address";
 import { useCnpjRegistryAutofill } from "@/lib/use-cnpj-registry-autofill";
-import { applyCnpjRecord } from "@/lib/cnpj-registry";
+import { applyCustomerRegistryRecord } from "@/lib/customer-registry-autofill";
 import { CnpjRegistryPanel, CnpjSearchButton } from "@/components/cnpj-registry-panel";
 import { useBrazilianCepAutofill } from "@/lib/use-brazilian-cep-autofill";
 import { CustomerTaxIdSuggestionWorkflow } from "@/components/customer-tax-id-suggestion-workflow";
@@ -400,26 +400,7 @@ export default function CustomersPage() {
     enabled: form.countryCode === "BR" && (showNew || Boolean(editCustomer)),
     onResolved: (record, context) =>
       setForm((current) => {
-        const filled = applyCnpjRecord(current as unknown as Record<string, string>, record, {
-          legalName: "legalName",
-          tradeName: "tradeName",
-          name: (r) => r.tradeName || r.legalName,
-          postalCode: "postalCode",
-          address: "street",
-          addressNumber: "number",
-          addressComplement: "complement",
-          district: "district",
-          city: "city",
-          state: "state",
-          email: "email",
-          // This field is a mobile number (11 digits); landlines stay manual.
-          phone: (r) => (r.phone && /^\d{2}9\d{8}$/.test(r.phone) ? r.phone : null),
-          stateRegistration: (r) => r.suggestedStateRegistration ?? null,
-        }, context) as unknown as typeof current;
-        // A suggested IE means the state registration type is "number".
-        return !current.stateRegistrationType && !current.stateRegistration && filled.stateRegistration
-          ? { ...filled, stateRegistrationType: "NUMBER" }
-          : filled;
+        return applyCustomerRegistryRecord(current, record, context);
       }),
   });
 
@@ -1144,6 +1125,29 @@ export default function CustomersPage() {
                 {cnpjLookup.record && (
                   <div className="sm:col-span-2">
                     <CnpjRegistryPanel record={cnpjLookup.record} />
+                    <p className="mt-2 text-xs text-stone-600">
+                      Confira os dados consultados. Aplicar atualiza o formulário;
+                      Salvar grava os dados no cadastro utilizado na emissão fiscal.
+                    </p>
+                    {cnpjLookup.record.suggestedStateRegistration &&
+                      form.stateRegistrationType !== "NUMBER" && (
+                        <p role="status" className="mt-2 text-xs font-semibold text-amber-800">
+                          A consulta encontrou uma IE, mas o cadastro está como isento,
+                          não contribuinte ou não declarado. Confira antes de salvar.
+                        </p>
+                      )}
+                    <button
+                      type="button"
+                      className="mt-2 rounded-lg border border-stone-300 px-3 py-2 text-xs font-semibold"
+                      disabled={cnpjLookup.busy}
+                      onClick={() => {
+                        const record = cnpjLookup.record;
+                        if (!record || normalizeTaxId(record.cnpj) !== normalizeTaxId(form.taxId)) return;
+                        setForm((current) => applyCustomerRegistryRecord(current, record, { overwrite: true }));
+                      }}
+                    >
+                      Aplicar dados conferidos ao cadastro
+                    </button>
                   </div>
                 )}
                 </>
@@ -1407,6 +1411,7 @@ export default function CustomersPage() {
                       label="Situação da inscrição estadual *"
                       fieldKey="stateRegistrationType"
                       error={formErrors.stateRegistrationType}
+                      help="Selecione Contribuinte com IE para informar o número. Consumidor final pode ter inscrição estadual."
                       wide
                     >
                       <select
@@ -1609,6 +1614,29 @@ export default function CustomersPage() {
                 {cnpjLookup.record && (
                   <div className="sm:col-span-2">
                     <CnpjRegistryPanel record={cnpjLookup.record} />
+                    <p className="mt-2 text-xs text-stone-600">
+                      Confira os dados consultados. Aplicar atualiza o formulário;
+                      Salvar grava os dados no cadastro utilizado na emissão fiscal.
+                    </p>
+                    {cnpjLookup.record.suggestedStateRegistration &&
+                      form.stateRegistrationType !== "NUMBER" && (
+                        <p role="status" className="mt-2 text-xs font-semibold text-amber-800">
+                          A consulta encontrou uma IE, mas o cadastro está como isento,
+                          não contribuinte ou não declarado. Confira antes de salvar.
+                        </p>
+                      )}
+                    <button
+                      type="button"
+                      className="mt-2 rounded-lg border border-stone-300 px-3 py-2 text-xs font-semibold"
+                      disabled={cnpjLookup.busy}
+                      onClick={() => {
+                        const record = cnpjLookup.record;
+                        if (!record || normalizeTaxId(record.cnpj) !== normalizeTaxId(form.taxId)) return;
+                        setForm((current) => applyCustomerRegistryRecord(current, record, { overwrite: true }));
+                      }}
+                    >
+                      Aplicar dados conferidos ao cadastro
+                    </button>
                   </div>
                 )}
                 </>
@@ -1866,6 +1894,7 @@ export default function CustomersPage() {
                       label="Situação da inscrição estadual *"
                       fieldKey="stateRegistrationType"
                       error={formErrors.stateRegistrationType}
+                      help="Selecione Contribuinte com IE para informar o número. Consumidor final pode ter inscrição estadual."
                       wide
                     >
                       <select
