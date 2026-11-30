@@ -164,8 +164,11 @@ export default function PartnerPortalPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [accessIssue, setAccessIssue] = useState<AccessIssue | null>(null);
+  const refreshing = useRef(false);
 
   const load = useCallback(async (background = false) => {
+    if (refreshing.current) return;
+    refreshing.current = true;
     if (!background) setLoading(true);
     setError("");
     setAccessIssue(null);
@@ -176,7 +179,7 @@ export default function PartnerPortalPage() {
       });
       const payload = await response.json().catch(() => ({}));
       if (response.status === 401) {
-        router.replace("/login?returnTo=%2Fparceiro");
+        router.replace(`/login?returnTo=${encodeURIComponent(`/parceiro${window.location.search}`)}`);
         return;
       }
       if (response.status === 403) {
@@ -205,6 +208,7 @@ export default function PartnerPortalPage() {
           : "Não foi possível carregar o portal.",
       );
     } finally {
+      refreshing.current = false;
       if (!background) setLoading(false);
     }
   }, [router]);
@@ -214,8 +218,17 @@ export default function PartnerPortalPage() {
   }, [load]);
 
   useEffect(() => {
-    const timer = window.setInterval(() => { if (document.visibilityState === "visible") void load(true); }, 30000);
-    return () => window.clearInterval(timer);
+    const refresh = () => { if (document.visibilityState === "visible") void load(true); };
+    const timer = window.setInterval(refresh, 5000);
+    window.addEventListener("focus", refresh);
+    window.addEventListener("online", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("focus", refresh);
+      window.removeEventListener("online", refresh);
+      document.removeEventListener("visibilitychange", refresh);
+    };
   }, [load]);
 
   const logout = async () => {

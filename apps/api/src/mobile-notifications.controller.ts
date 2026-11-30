@@ -51,6 +51,11 @@ export class MobileNotificationsController {
     );
   }
 
+  @Post("subscription/status")
+  subscriptionStatus(@Req() request: AuthenticatedRequest, @Body() body: { endpoint?: string }) {
+    return this.notifications.subscriptionStatus(request.user.id, String(body?.endpoint ?? "").trim());
+  }
+
   @Post("test")
   test(@Req() request: AuthenticatedRequest) {
     return this.notifications.sendTest(request.user);

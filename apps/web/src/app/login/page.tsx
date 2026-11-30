@@ -161,7 +161,9 @@ export default function LoginPage() {
           ? requestedReturnTo
           : null;
       const destination = isPartner
-        ? "/parceiro"
+        ? safeReturnTo === "/parceiro" || safeReturnTo?.startsWith("/parceiro?")
+          ? safeReturnTo
+          : "/parceiro"
         : isAccountant
           ? "/financeiro"
           : isExportOperator

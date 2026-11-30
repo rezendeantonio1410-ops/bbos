@@ -67,12 +67,12 @@ export async function registerBbosServiceWorker() {
 }
 
 export async function enablePushSubscription(publicKey: string) {
-  const registration = await registerBbosServiceWorker();
   const permission = await Notification.requestPermission();
   if (permission !== "granted")
     throw new Error(
-      "A permissão de notificações não foi concedida neste iPhone.",
+      "A permissão de notificações não foi concedida neste aparelho.",
     );
+  const registration = await registerBbosServiceWorker();
   const existing = await registration.pushManager.getSubscription();
   const subscription =
     existing ??
