@@ -21,12 +21,18 @@ export function applyCustomerRegistryRecord<T extends { stateRegistration: strin
     phone: (r) => (r.phone && /^\d{2}9\d{8}$/.test(r.phone) ? r.phone : null),
     stateRegistration: (r) => r.suggestedStateRegistration ?? null,
   }, context) as unknown as T;
-  // Explicitly applying the registry must update the number and its type
-  // together. Otherwise the API discards the IE for EXEMPT/NON_TAXPAYER.
-  if (record.suggestedStateRegistration && (context.overwrite || !current.stateRegistrationType)) {
-    return { ...filled, stateRegistrationType: "NUMBER" };
+  // A discovered IE and its fiscal type must travel together, including on
+  // automatic lookup. Otherwise EXEMPT/NON_TAXPAYER discards the found number.
+  if (record.suggestedStateRegistration) {
+    return {
+      ...filled,
+      stateRegistrationType: "NUMBER",
+      stateRegistration: context.overwrite || current.stateRegistrationType !== "NUMBER"
+        ? record.suggestedStateRegistration
+        : filled.stateRegistration,
+    };
   }
-  // An automatic lookup must not silently change an approved fiscal status.
+  // An inconclusive lookup never infers exemption or removes existing data.
   if (current.stateRegistrationType === "EXEMPT" || current.stateRegistrationType === "NON_TAXPAYER") {
     return { ...filled, stateRegistration: current.stateRegistration };
   }

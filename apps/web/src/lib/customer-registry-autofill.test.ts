@@ -26,13 +26,21 @@ test("aplicar dados conferidos corrige Isento e IE juntos, sem apagar dados ause
   assert.equal(current.stateRegistrationType, "EXEMPT");
 });
 
-test("consulta automática preserva situação fiscal e dados já revisados", () => {
+test("consulta automática leva IE encontrada ao cadastro mesmo antes marcado Isento", () => {
   for (const stateRegistrationType of ["EXEMPT", "NON_TAXPAYER"]) {
     const result = applyCustomerRegistryRecord({ ...current, stateRegistrationType }, record);
-    assert.equal(result.stateRegistrationType, stateRegistrationType);
-    assert.equal(result.stateRegistration, "");
+    assert.equal(result.stateRegistrationType, "NUMBER");
+    assert.equal(result.stateRegistration, record.suggestedStateRegistration);
     assert.equal(result.legalName, current.legalName);
   }
+});
+
+test("consulta automática mantém IE numérica revisada e não aproveita número oculto de Isento", () => {
+  const numeric = applyCustomerRegistryRecord({ ...current, stateRegistrationType: "NUMBER", stateRegistration: "1234567890" }, record);
+  assert.equal(numeric.stateRegistration, "1234567890");
+  const exempt = applyCustomerRegistryRecord({ ...current, stateRegistration: "1234567890" }, record);
+  assert.equal(exempt.stateRegistration, record.suggestedStateRegistration);
+  assert.equal(exempt.stateRegistrationType, "NUMBER");
 });
 
 test("cadastro sem situação recebe IE e tipo compatíveis", () => {
