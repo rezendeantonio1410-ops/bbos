@@ -12,6 +12,7 @@ import {
   Req,
 } from "@nestjs/common";
 import { buildPackagingPlan, type PackagingItemRow, type PackagingOpRow } from "./order-packaging-plan";
+import { customerSuppliesPackaging, suppliedPackagingMaterials } from "./order-packaging-policy";
 import type { Request } from "express";
 import { randomUUID } from "node:crypto";
 import {
@@ -545,7 +546,19 @@ export class ProductionController {
       `SELECT soi.id AS "salesOrderItemId",soi."productVariantId",soi."productName",soi.sku,soi.quantity::int AS quantity,
               pv."netWeightGrams"::int AS "packageWeightG",
               COALESCE(product."baseCoffeeProductId",pv."productId") AS "coffeeProductId",
-              base.name AS "coffeeName",line.name AS "lineName",
+              base.name AS "coffeeName",line.name AS "lineName",line.code::text AS "lineCode",
+              COALESCE((SELECT SUM(GREATEST(w."availableKg"-w."reservedKg",0))
+                FROM "RoastedWipLot" w
+                JOIN "ProductionOrder" source_op ON source_op.id=w."productionOrderId"
+                JOIN "ProductVariant" source_variant ON source_variant.id=COALESCE(w."productVariantId",source_op."productVariantId")
+                JOIN "Product" source_product ON source_product.id=source_variant."productId"
+                WHERE w."companyId"=$1 AND source_product."productLineId"=base."productLineId"
+                  AND w.status IN ('AVAILABLE','PARTIALLY_PACKED')),0)::float AS "lineAvailableKg",
+              COALESCE((SELECT SUM(GREATEST(a."quantityKg"-a."consumedKg",0))
+                FROM "RoastedWipReservation" r
+                JOIN "RoastedWipReservationAllocation" a ON a."reservationId"=r.id
+                WHERE r."companyId"=$1 AND r."salesOrderItemId"=soi.id
+                  AND r.status IN ('PARTIAL','RESERVED')),0)::float AS "lineReservedForItemKg",
               COALESCE((SELECT SUM(r.quantity) FROM "InventoryReservation" r
                          WHERE r."salesOrderItemId"=soi.id AND r.status='ACTIVE'),0)::int AS "reservedUnits",
               GREATEST(0,COALESCE((SELECT MAX(fp."quantityOnHand"-fp."reservedQuantity") FROM "FinishedProduct" fp
@@ -581,7 +594,10 @@ export class ProductionController {
       actor.companyId,
       [...new Set(items.map((item) => item.coffeeProductId))],
     );
-    return { items: buildPackagingPlan(items, ops) };
+    return {
+      items: buildPackagingPlan(items, ops),
+      customerSuppliesPackaging: await customerSuppliesPackaging(this.production.database, actor.companyId, items[0]?.salesOrderItemId),
+    };
   }
 
   @Get("orders/:id")
@@ -1156,7 +1172,9 @@ export class ProductionController {
             sum + (Number(item.realCostPerKg) * Number(item.percentage)) / 100,
           0,
         );
-        const packagingCost = body.packaging.reduce(
+        const suppliedPackaging = await customerSuppliesPackaging(transaction, actor.companyId, body.salesOrderItemId);
+        const packagingMaterials = suppliedPackagingMaterials(body.packaging, suppliedPackaging);
+        const packagingCost = packagingMaterials.reduce(
           (sum, item) => sum + item.quantity * item.unitCost,
           0,
         );
@@ -1249,7 +1267,7 @@ export class ProductionController {
           });
         }
         await transaction.packagingConsumption.createMany({
-          data: body.packaging.map((item) => ({
+          data: packagingMaterials.map((item) => ({
             companyId: order.companyId,
             productionOrderId: id,
             materialType: item.materialType,
@@ -1618,18 +1636,19 @@ export class ProductionController {
             "A embalagem original da OP não foi encontrada.",
           );
 
+        const suppliedPackaging = await customerSuppliesPackaging(transaction, actor.companyId, body.salesOrderItemId);
         const packagingForRun = order.packagingConsumptions.map((item) => {
           const quantity =
             (Number(item.quantity) / previousPackages) *
             packagingPlan.producedPackages;
-          const unitCost = Number(item.unitCost);
           const isPrimaryPackage = item.materialType === "PACKAGE";
+          const unitCost = suppliedPackaging && isPrimaryPackage ? 0 : Number(item.unitCost);
           return {
             companyId: order.companyId,
             productionOrderId: order.id,
             materialType: item.materialType,
             materialName: isPrimaryPackage
-              ? `Embalagem ${targetVariant.sku}`
+              ? `Embalagem ${targetVariant.sku}${suppliedPackaging ? " · fornecida pela Signa" : ""}`
               : item.materialName,
             sku: isPrimaryPackage ? targetVariant.sku : item.sku,
             quantity,

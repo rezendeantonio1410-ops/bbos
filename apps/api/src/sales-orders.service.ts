@@ -6,6 +6,7 @@ import {
   type OnModuleInit,
 } from "@nestjs/common";
 import { randomUUID } from "node:crypto";
+import { isSignaPackagingOrder } from "./order-packaging-policy";
 import {
   FinishedGoodsMovementType,
   InventoryReservationStatus,
@@ -192,7 +193,8 @@ export class SalesOrdersService implements OnModuleInit, OnModuleDestroy {
       const lots = await transaction.$queryRawUnsafe<any[]>(
         `SELECT w.id,(w."availableKg"-w."reservedKg")::float AS available
            FROM "RoastedWipLot" w
-          JOIN "ProductVariant" source_variant ON source_variant.id=w."productVariantId"
+          JOIN "ProductionOrder" source_op ON source_op.id=w."productionOrderId"
+          JOIN "ProductVariant" source_variant ON source_variant.id=COALESCE(w."productVariantId",source_op."productVariantId")
           JOIN "Product" source_product ON source_product.id=source_variant."productId"
           JOIN "Product" target_product ON target_product.id=$2
           WHERE w."companyId"=$1
@@ -397,6 +399,8 @@ export class SalesOrdersService implements OnModuleInit, OnModuleDestroy {
             },
           },
           include: {
+            customer: true,
+            createdByStorefrontPartner: true,
             items: {
               include: {
                 productVariant: {
@@ -609,7 +613,7 @@ export class SalesOrdersService implements OnModuleInit, OnModuleDestroy {
                 sourceType: "SALES_ORDER_WIP_PACKAGING",
                 sourceId: salesOrderId,
                 idempotencyKey,
-                reason: `Empacotamento automático do pedido ${order.orderNumber ?? order.code}`,
+                reason: `Empacotamento automático do pedido ${order.orderNumber ?? order.code}${isSignaPackagingOrder(order.customer?.name, order.createdByStorefrontPartner) ? " · embalagens fornecidas pela Signa, custo de aquisição R$ 0,00" : ""}`,
               },
             });
           }

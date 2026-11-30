@@ -16,7 +16,8 @@ type PlanItem = {
   packages: number;
   packageWeightG: number;
   requiredKg: number;
-  state: "PACKED" | "FROM_STOCK" | "READY" | "ROASTING" | "NEEDS_ROAST";
+  state: "PACKED" | "FROM_STOCK" | "READY" | "LINE_STOCK" | "ROASTING" | "NEEDS_ROAST";
+  lineAvailableKg: number;
   readyOp: { id: string; code: string; kind: "ROASTED" | "WIP"; availableKg: number } | null;
   roastingOp: { id: string; code: string; status: string; plannedKg: number } | null;
   bestAvailableKg: number;
@@ -40,6 +41,7 @@ export function OrderPackagingStep({ orderId, canOperate, onDone }: { orderId: s
   const [items, setItems] = useState<PlanItem[] | null>(null);
   const [openItem, setOpenItem] = useState("");
   const [unitCost, setUnitCost] = useState("2,80");
+  const [suppliedPackaging, setSuppliedPackaging] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const api = getApiBaseUrl();
@@ -47,8 +49,9 @@ export function OrderPackagingStep({ orderId, canOperate, onDone }: { orderId: s
   const load = useCallback(async () => {
     const response = await fetch(`${api}/production/sales-orders/${orderId}/packaging-plan`, { credentials: "include", cache: "no-store" }).catch(() => null);
     if (!response?.ok) return setItems([]);
-    const payload = (await response.json()) as { items: PlanItem[] };
+    const payload = (await response.json()) as { items: PlanItem[]; customerSuppliesPackaging?: boolean };
     setItems(payload.items);
+    setSuppliedPackaging(payload.customerSuppliesPackaging === true);
   }, [api, orderId]);
 
   useEffect(() => { void load(); }, [load]);
@@ -71,7 +74,7 @@ export function OrderPackagingStep({ orderId, canOperate, onDone }: { orderId: s
         const utility = await fetch(`${api}/production/orders/${op.id}/utility-costs`, { credentials: "include", cache: "no-store" })
           .then((r) => (r.ok ? r.json() : null))
           .catch(() => null) as { configured?: boolean; energyCost?: number; gasCost?: number } | null;
-        const cost = brl(unitCost);
+        const cost = suppliedPackaging ? 0 : brl(unitCost);
         response = await fetch(`${api}/production/orders/${op.id}/complete`, {
           method: "POST",
           credentials: "include",
@@ -107,6 +110,7 @@ export function OrderPackagingStep({ orderId, canOperate, onDone }: { orderId: s
 
   return (
     <div className="mt-3 space-y-2">
+      {suppliedPackaging && <p className="rounded-xl bg-emerald-50 px-3 py-2 text-xs text-emerald-900">Embalagens fornecidas pela Signa · custo de aquisição R$ 0,00 para a Bispo. Quantidades e origem continuam registradas.</p>}
       {items.map((item) => {
         const what = `${item.packages.toLocaleString("pt-BR")} pacotes de ${item.packageWeightG} g`;
         const coffee = `${item.coffeeName} (linha ${item.lineName})`;
@@ -115,6 +119,14 @@ export function OrderPackagingStep({ orderId, canOperate, onDone }: { orderId: s
             <div key={item.salesOrderItemId} className="flex items-center gap-2 rounded-xl bg-emerald-50 px-3 py-2.5 text-xs text-emerald-900">
               <CheckCircle2 size={15} />
               <span><strong>{item.productName}</strong> · {item.state === "PACKED" ? "embalado e reservado." : "há pacotes prontos no estoque."}</span>
+            </div>
+          );
+        if (item.state === "LINE_STOCK")
+          return (
+            <div key={item.salesOrderItemId} className="rounded-xl border border-emerald-200 bg-white p-3">
+              <p className="flex items-center gap-1.5 text-xs font-bold text-emerald-900"><PackageCheck size={14} /> Café torrado disponível na linha {item.lineName}</p>
+              <p className="mt-1 text-[11px] leading-4 text-stone-600">Há {kg(item.lineAvailableKg)} livres ou reservados para este item na linha. O pedido precisa de {kg(item.requiredKg)} para {what}. A embalagem deve usar esse saldo, com rastreabilidade dos lotes.</p>
+              <Link href="/producao" className="mt-2 inline-flex rounded-xl border px-4 py-2.5 text-[11px] font-bold text-stone-700">Acompanhar embalagem</Link>
             </div>
           );
         if (item.state === "NEEDS_ROAST")
@@ -160,7 +172,7 @@ export function OrderPackagingStep({ orderId, canOperate, onDone }: { orderId: s
             {canOperate && open && (
               <div className="mt-2 space-y-2 rounded-xl bg-emerald-50/60 p-3">
                 <p className="text-[11px] font-semibold text-stone-800">Confirma que {what} foram embalados com o café de {op.code}?</p>
-                {op.kind === "ROASTED" && (
+                {op.kind === "ROASTED" && !suppliedPackaging && (
                   <label className="block text-[10px] font-semibold text-stone-600">Custo da embalagem por pacote (R$)
                     <input inputMode="decimal" value={unitCost} onChange={(e) => setUnitCost(e.target.value)} className="mt-1 block w-28 rounded-lg border border-stone-200 bg-white px-2 py-2 text-xs" />
                   </label>
