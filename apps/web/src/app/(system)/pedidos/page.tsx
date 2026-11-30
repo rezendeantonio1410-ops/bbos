@@ -51,6 +51,7 @@ import { orderPaymentDue } from "@/lib/order-payment-due";
 import { deliveryDaysLate, formatDeliveryDate } from "@/lib/delivery-date";
 import { DirectShipmentCard } from "@/components/direct-shipment-card";
 import { OrderPackagingStep } from "@/components/order-packaging-step";
+import { signaDisplayStatus, SIGNA_STATUS_LABELS } from "@/lib/signa-operational-status";
 import { directShipmentStatus, type DirectShipmentSummary } from "@/lib/direct-shipment";
 
 const salesOrdersApi = () => `${getApiBaseUrl()}/sales-orders`;
@@ -226,6 +227,7 @@ type OrderItem = {
 };
 
 type Order = {
+  signaOperationalStage?: string | null;
   id: string;
   code: string;
   orderNumber?: string;
@@ -506,6 +508,7 @@ type TermCreditApproval = {
 };
 
 const statusLabel: Record<string, string> = {
+  ...SIGNA_STATUS_LABELS,
   DRAFT: "Rascunho",
   DISTRIBUTOR_APPROVAL: "Aguardando aprovação",
   AWAITING_PAYMENT: "Aguardando Pix",
@@ -598,6 +601,7 @@ const overdueDays = (order: Order, now = Date.now()) => {
 };
 
 const displayStatus = (order: Order) => {
+  if (order.signaOperationalStage && order.signaOperationalStage !== "READY_INVOICE" && !["INVOICED","SHIPPED","DELIVERED","CANCELLED"].includes(order.status)) return signaDisplayStatus(order);
   if (
     order.status === "DRAFT" &&
     order.createdByStorefrontPartner?.portalAccessLevel === "DISTRIBUTOR"
@@ -1227,6 +1231,7 @@ export default function OrdersPage() {
           onChanged={() => refreshSelected(selected.id)}
           canEdit={canEditOrders && selected.status === "DRAFT"}
           canOperate={canOperateOrders}
+          actorRole={userRole}
           canCompleteDelivery={canCompleteDelivery}
           canPrepareReexpedition={canPrepareReexpedition}
           onEdit={() => {
@@ -4057,6 +4062,7 @@ function OrderDrawer({
   onChanged,
   canEdit,
   canOperate,
+  actorRole,
   canCompleteDelivery,
   canPrepareReexpedition,
   onEdit,
@@ -4066,10 +4072,12 @@ function OrderDrawer({
   onChanged: () => Promise<void>;
   canEdit: boolean;
   canOperate: boolean;
+  actorRole: string;
   canCompleteDelivery: boolean;
   canPrepareReexpedition: boolean;
   onEdit: () => void;
 }) {
+  const isSignaOrder = order.customer.name.trim().toLowerCase() === "signa coffee" || (order.createdByStorefrontPartner?.portalAccessLevel === "DISTRIBUTOR" && order.createdByStorefrontPartner.name.trim().toLowerCase() === "signa coffee");
   const [mode, setMode] = useState<"INTERNAL" | "CLIENT">("INTERNAL");
   const [requests, setRequests] = useState<DiscountRequest[]>([]);
   const [discountPercent, setDiscountPercent] = useState("");
@@ -4931,7 +4939,7 @@ function OrderDrawer({
                           onClick={() => void operationalAction("confirm")}
                           className="rounded-xl bg-violet-950 px-4 py-2.5 text-[11px] font-bold text-white disabled:opacity-50"
                         >
-                          {busy ? "Aprovando…" : "Aprovar e liberar produção"}
+                          {busy ? "Aceitando…" : "Aceitar pedido e confirmar previsão"}
                         </button>
                       </div>
                     )}
@@ -5226,6 +5234,27 @@ function OrderDrawer({
               <DirectShipmentCard orderId={order.id} canOperate={canOperate} />
             )}
 
+            {isSignaOrder && ["CONFIRMED","RESERVED","IN_PRODUCTION","PICKING","READY_TO_SHIP"].includes(order.status) && (
+              <section className="mt-5 rounded-2xl border border-stone-200 bg-white p-4">
+                <p className="text-xs font-bold">Andamento visível para a Signa</p>
+                <p className="mt-1 text-sm font-semibold">{SIGNA_STATUS_LABELS[signaDisplayStatus(order)] ?? statusLabel[order.status]}</p>
+                <p className="mt-1 text-xs text-stone-600">Previsão de retirada ou entrega: {deliveryLabel}. Cada confirmação registra responsável, data e hora no histórico da Signa.</p>
+                {canOperate && ["ADMIN","EXECUTIVE","INDUSTRIAL"].includes(actorRole) && (
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    {(!order.signaOperationalStage || order.signaOperationalStage === "ACCEPTED") && ["CONFIRMED","RESERVED","IN_PRODUCTION","PICKING"].includes(order.status) && (
+                      <button type="button" disabled={busy} onClick={() => void operationalAction("signa-operation", { action: "START_PRODUCTION" })} className="rounded-xl bg-stone-950 px-4 py-2.5 text-xs font-bold text-white disabled:opacity-50">Iniciar produção</button>
+                    )}
+                    {order.signaOperationalStage === "PRODUCING" && (
+                      <button type="button" disabled={busy} onClick={() => { if (window.confirm("Confirma que todos os itens e quantidades deste pedido foram fisicamente embalados? O BBOS verificará e movimentará os lotes e reservas.")) void operationalAction("signa-operation", { action: "CONFIRM_PACKED" }); }} className="rounded-xl bg-stone-950 px-4 py-2.5 text-xs font-bold text-white disabled:opacity-50">Confirmar embalado</button>
+                    )}
+                    {order.signaOperationalStage === "PACKED" && (
+                      <button type="button" disabled={busy} onClick={() => void operationalAction("signa-operation", { action: "RELEASE_INVOICE" })} className="rounded-xl bg-stone-950 px-4 py-2.5 text-xs font-bold text-white disabled:opacity-50">Liberar para emissão da NF-e</button>
+                    )}
+                  </div>
+                )}
+              </section>
+            )}
+
             {[
               "CONFIRMED",
               "RESERVED",
@@ -5276,7 +5305,7 @@ function OrderDrawer({
                                             : "Faturamento solicitado. Aguardando autorização da NF-e e geração da etiqueta."}
                     </p>
                   </div>
-                  {canOperate && order.status === "CONFIRMED" && (
+                  {canOperate && !isSignaOrder && order.status === "CONFIRMED" && (
                     <button
                       type="button"
                       disabled={busy}
@@ -5286,7 +5315,7 @@ function OrderDrawer({
                       {busy ? "Reservando…" : "Reservar estoque"}
                     </button>
                   )}
-                  {canOperate && order.status === "RESERVED" && (
+                  {canOperate && !isSignaOrder && order.status === "RESERVED" && (
                     <button
                       type="button"
                       disabled={busy}
@@ -5296,7 +5325,7 @@ function OrderDrawer({
                       {busy ? "Processando…" : "Iniciar separação"}
                     </button>
                   )}
-                  {canOperate && order.status === "PICKING" && (
+                  {canOperate && !isSignaOrder && order.status === "PICKING" && (
                     <button
                       type="button"
                       disabled={busy}
@@ -5388,7 +5417,7 @@ function OrderDrawer({
                 {order.status === "IN_PRODUCTION" && (
                   <OrderPackagingStep
                     orderId={order.id}
-                    canOperate={canOperate}
+                    canOperate={canOperate && !isSignaOrder}
                     onDone={onChanged}
                   />
                 )}

@@ -2211,7 +2211,15 @@ export class SalesOrdersController {
           `Venda a prazo bloqueada: pedido de ${orderTotal.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })} excede o crédito disponível de ${availableCredit.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}.`,
         );
     }
-    return this.salesOrders.confirm(actor.companyId, id);
+    return this.salesOrders.confirm(actor.companyId, id, { id: actor.id, name: actor.name });
+  }
+
+  @Post(":id/signa-operation")
+  async signaOperation(@Param("id") id: string, @Body() body: { action?: string }, @Req() request: any) {
+    const actor = await this.actorForOrder(request, id);
+    if (!["ADMIN", "EXECUTIVE", "INDUSTRIAL"].includes(actor.role)) throw new ForbiddenException("Somente a equipe autorizada da Bispo pode registrar as etapas de produção.");
+    if (!["START_PRODUCTION", "CONFIRM_PACKED", "RELEASE_INVOICE"].includes(String(body.action))) throw new BadRequestException("Etapa operacional inválida.");
+    return this.salesOrders.advanceSignaOperation(actor.companyId, id, body.action as "START_PRODUCTION" | "CONFIRM_PACKED" | "RELEASE_INVOICE", { id: actor.id, name: actor.name });
   }
 
   @Post(":id/reserve")
@@ -2318,7 +2326,7 @@ export class SalesOrdersController {
     );
     if (customerFiscalError) throw new BadRequestException(customerFiscalError);
     const fiscalRows = await this.salesOrders.database.$queryRawUnsafe<any[]>(
-      `SELECT so.status::text AS "orderStatus",so."orderType"::text AS "orderType",
+      `SELECT so.status::text AS "orderStatus",so."orderType"::text AS "orderType",so."signaOperationalStage",
               sc.type::text AS "salesChannelType",
               f.status::text AS "fiscalStatus",
               f."externalId" AS "fiscalExternalId"
@@ -2353,6 +2361,7 @@ export class SalesOrdersController {
         "O pedido precisa estar pronto para expedição antes do faturamento.",
       );
     }
+    if (fiscalRows[0]?.signaOperationalStage && fiscalRows[0].signaOperationalStage !== "READY_INVOICE") throw new BadRequestException("Libere o pedido Signa para emissão da NF-e após confirmar a embalagem.");
     if (
       String(fiscalRows[0]?.orderType ?? "") === "SAMPLE" &&
       String(fiscalRows[0]?.salesChannelType ?? "") !== "EXPORTACAO"

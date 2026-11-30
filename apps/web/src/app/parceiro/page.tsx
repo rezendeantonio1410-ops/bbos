@@ -165,8 +165,8 @@ export default function PartnerPortalPage() {
   const [error, setError] = useState("");
   const [accessIssue, setAccessIssue] = useState<AccessIssue | null>(null);
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  const load = useCallback(async (background = false) => {
+    if (!background) setLoading(true);
     setError("");
     setAccessIssue(null);
     try {
@@ -205,12 +205,17 @@ export default function PartnerPortalPage() {
           : "Não foi possível carregar o portal.",
       );
     } finally {
-      setLoading(false);
+      if (!background) setLoading(false);
     }
   }, [router]);
 
   useEffect(() => {
     void load();
+  }, [load]);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => { if (document.visibilityState === "visible") void load(true); }, 30000);
+    return () => window.clearInterval(timer);
   }, [load]);
 
   const logout = async () => {

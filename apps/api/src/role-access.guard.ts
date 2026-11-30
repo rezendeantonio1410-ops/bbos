@@ -299,6 +299,7 @@ const HANDLER_ROLE_POLICY: Readonly<
     picking: CORE_WITHOUT_SALES,
     readyToShip: CORE_WITHOUT_SALES,
     confirmPicking: CORE_WITHOUT_SALES,
+    signaOperation: ["ADMIN", "EXECUTIVE", "INDUSTRIAL"],
     invoice: CORE_WITHOUT_SALES,
   },
   StorefrontPartnersController: {

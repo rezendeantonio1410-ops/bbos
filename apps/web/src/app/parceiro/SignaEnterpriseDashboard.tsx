@@ -17,9 +17,11 @@ import { applyCnpjRecord } from "@/lib/cnpj-registry";
 import { CnpjRegistryPanel, CnpjSearchButton } from "@/components/cnpj-registry-panel";
 import { useBrazilianCepAutofill } from "@/lib/use-brazilian-cep-autofill";
 import { getSignaOrderTimelineEvents } from "@/lib/signa-order-timeline";
+import { signaDisplayStatus, SIGNA_STATUS_LABELS } from "@/lib/signa-operational-status";
 import { emptySignaEndCustomerForm, formatCnpj, validateSignaEndCustomerForm, type SignaEndCustomerForm } from "@/lib/signa-end-customer-form";
 
 export type SignaOrderSummary = {
+  signaOperationalStage?: string | null; expectedDeliveryDate?: string | null;
   id: string; code: string; status: string; totalAmount: number | string; orderedAt: string;
   customerName: string; billingRecipientName?: string | null; endCustomerName?: string | null; volumeKg?: number | string | null; paymentDate?: string | null; dueDate?: string | null; paymentType?: "CASH" | "TERM" | null; receivableAmount?: number | string | null; openAmount?: number | string | null; receivableStatus?: string | null; invoiceStatus?: string | null;
   invoicePdfAvailable?: boolean; invoiceNumber?: string | null; billingAvailable?: boolean; pixAvailable?: boolean;
@@ -191,7 +193,7 @@ function SignaCustomerHistory() {
 }
 function greeting(){const hour=new Date().getHours();return hour<12?"Bom dia":hour<18?"Boa tarde":"Boa noite";}
 const currency = new Intl.NumberFormat("pt-BR", {style:"currency",currency:"BRL"});
-const stages: Record<string,string> = {DRAFT:"Em análise",CONFIRMED:"Aprovado",RESERVED:"Estoque reservado",IN_PRODUCTION:"Em produção",PICKING:"Em preparação",READY_TO_SHIP:"Pronto",INVOICED:"Faturado",SHIPPED:"Expedido",DELIVERED:"Concluído",CANCELLED:"Cancelado"};
+const stages: Record<string,string> = {...SIGNA_STATUS_LABELS,DRAFT:"Aguardando aceite da Bispo",CONFIRMED:"Pedido aceito",RESERVED:"Estoque reservado",IN_PRODUCTION:"Em produção",PICKING:"Em preparação",READY_TO_SHIP:"Pronto para faturamento",INVOICED:"Faturado",SHIPPED:"Enviado / retirado",DELIVERED:"Entregue / concluído",CANCELLED:"Cancelado"};
 const menu = [
   {label:"Início",href:"#inicio",icon:LayoutDashboard},
   {label:"Pedidos",href:"#pedidos-signa",icon:ShoppingCart},
@@ -203,13 +205,19 @@ const menu = [
 ];
 type SortKey = "code"|"orderedAt"|"endCustomerName"|"totalAmount"|"status";
 const PIPELINE = [
-  {label:"Em análise",match:(s:string)=>s==="DRAFT"},
-  {label:"Em produção",match:(s:string)=>["CONFIRMED","RESERVED","IN_PRODUCTION","PICKING","READY_TO_SHIP"].includes(s)},
-  {label:"Faturado",match:(s:string)=>["INVOICED","SHIPPED"].includes(s)},
+  {label:"Aguardando aceite",match:(s:string)=>["DRAFT","AWAITING_ACCEPTANCE"].includes(s)},
+  {label:"Pedido aceito",match:(s:string)=>["CONFIRMED","RESERVED","SIGNA_ACCEPTED"].includes(s)},
+  {label:"Em produção",match:(s:string)=>["IN_PRODUCTION","SIGNA_PRODUCING"].includes(s)},
+  {label:"Embalado",match:(s:string)=>["PICKING","SIGNA_PACKED"].includes(s)},
+  {label:"Pronto para faturamento",match:(s:string)=>["READY_TO_SHIP","SIGNA_READY_INVOICE"].includes(s)},
+  {label:"Faturado",match:(s:string)=>s==="INVOICED"},
+  {label:"Enviado / retirado",match:(s:string)=>s==="SHIPPED"},
   {label:"Concluído",match:(s:string)=>s==="DELIVERED"},
+  {label:"Cancelado",match:(s:string)=>s==="CANCELLED"},
 ] as const;
 type OrderTimelineEvent = {id:string;orderId:string;title:string;detail:string;occurredAt:string};
-export function SignaEnterpriseDashboard({orders,partnerName,events=[],onLogout}:{orders:SignaOrderSummary[];partnerName:string;events?:OrderTimelineEvent[];onLogout:()=>void}) {
+export function SignaEnterpriseDashboard({orders:receivedOrders,partnerName,events=[],onLogout}:{orders:SignaOrderSummary[];partnerName:string;events?:OrderTimelineEvent[];onLogout:()=>void}) {
+  const orders = useMemo(() => receivedOrders.map(order => ({ ...order, status: signaDisplayStatus(order) })), [receivedOrders]);
   const [search,setSearch] = useState("");
   const [filter,setFilter] = useState("Todos");
   const [menuOpen,setMenuOpen] = useState(false);
@@ -351,7 +359,7 @@ export function SignaEnterpriseDashboard({orders,partnerName,events=[],onLogout}
                 {hasEndCustomer&&<td className="px-4 py-2.5">{o.endCustomerName||<span className="text-[#8a8a84]">Não informado</span>}</td>}
                 <td className="px-4 py-2.5 text-[#3d3d39]">{o.billingRecipientName||o.customerName}</td>
                 <td className="px-4 py-2.5 tabular-nums font-medium">{currency.format(Number(o.totalAmount))}</td>
-                <td className="px-4 py-2.5"><StatusDot status={o.status}/>{stages[o.status]||o.status}</td>
+                <td className="px-4 py-2.5"><StatusDot status={o.status}/>{stages[o.status]||o.status}{o.expectedDeliveryDate && <span className="mt-1 block text-xs text-[#6b6b66]">Previsão: {new Date(o.expectedDeliveryDate).toLocaleDateString("pt-BR", { timeZone: "UTC" })}</span>}</td>
                 <td className="px-4 py-2.5 text-[#3d3d39]">{paymentLabel(o.receivableStatus)}</td>
               </tr>)}
             </tbody>
@@ -406,6 +414,6 @@ export function SignaEnterpriseDashboard({orders,partnerName,events=[],onLogout}
   );
 }
 function StatusDot({status}:{status:string}){
-  const tone=status==="DELIVERED"?"bg-[#25734c]":["INVOICED","SHIPPED"].includes(status)?"bg-[#4f7fb0]":status==="CANCELLED"?"bg-[#b0473a]":status==="DRAFT"?"bg-[#c8792f]":"bg-[#8a8a84]";
+  const tone=["DELIVERED","SIGNA_PACKED","SIGNA_READY_INVOICE"].includes(status)?"bg-[#25734c]":["INVOICED","SHIPPED","SIGNA_PRODUCING"].includes(status)?"bg-[#4f7fb0]":status==="CANCELLED"?"bg-[#b0473a]":["DRAFT","AWAITING_ACCEPTANCE"].includes(status)?"bg-[#c8792f]":"bg-[#8a8a84]";
   return <span aria-hidden className={`mr-2 inline-block size-2 rounded-full align-middle ${tone}`}/>;
 }

@@ -592,7 +592,7 @@ export class PartnerPortalController {
         partner.id,
       ),
       this.database.$queryRawUnsafe<any[]>(
-        `SELECT so.id,so.code,so.status::text AS status,so."totalAmount",so."orderedAt",
+        `SELECT so.id,so.code,so.status::text AS status,so."signaOperationalStage",so."expectedDeliveryDate",so."totalAmount",so."orderedAt",
                 so."paymentType"::text AS "paymentType",so."paymentTermsSnapshot",
                 c.name AS "customerName",c.name AS "billingRecipientName",
                 endcustomer.name AS "endCustomerName",
@@ -644,7 +644,7 @@ export class PartnerPortalController {
               ) OR ${this.signaHistoricalOrderScope()}))
               OR (NOT $4::boolean AND so."createdByStorefrontPartnerId"=$2)
             )
-            AND so.status <> 'CANCELLED'
+            AND ($4::boolean OR so.status <> 'CANCELLED')
           ORDER BY so."orderedAt" DESC
           LIMIT 100`,
         actor.companyId,
@@ -851,7 +851,7 @@ export class PartnerPortalController {
     const [order] = await this.database.$queryRawUnsafe<any[]>(
       `SELECT so.id,COALESCE(so."orderNumber",so.code) AS code,so.status::text AS status,
               so."totalAmount"::float AS "totalAmount",so."orderedAt",so."paymentType"::text AS "paymentType",
-              so."customerReference",so.notes,so."expectedDeliveryDate"
+              so."customerReference",so.notes,so."expectedDeliveryDate",so."partnerRequestedReadyDate",so."signaOperationalStage"
          FROM "SalesOrder" so WHERE so.id=$1 AND so."companyId"=$2`,
       orderId,
       actor.companyId,
