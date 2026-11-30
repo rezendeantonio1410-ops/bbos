@@ -88,6 +88,6 @@ test("recupera o estado faturado antes da baixa física e da expedição", async
   assert.equal(lifecycle[0]?.[1], "CARRIER_HANDOVER");
   assert.equal(lifecycle[0]?.[2], "Entregue à transportadora");
   assert.equal(carrierWrites.length, 2);
-  assert.match(carrierWrites[0], /THEN 'POSTED'/);
-  assert.doesNotMatch(carrierWrites[0], /SET status='DELIVERED'/);
+  assert.match(carrierWrites[0]!, /THEN 'POSTED'/);
+  assert.doesNotMatch(carrierWrites[0]!, /SET status='DELIVERED'/);
 });
