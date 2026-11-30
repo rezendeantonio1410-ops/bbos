@@ -7,6 +7,7 @@ import {
 } from "@nestjs/common";
 import { randomUUID } from "node:crypto";
 import { isSignaPackagingOrder } from "./order-packaging-policy";
+import { nextSignaStage, recordSignaStage, type SignaAction } from "./signa-operational-flow";
 import {
   FinishedGoodsMovementType,
   InventoryReservationStatus,
@@ -379,7 +380,20 @@ export class SalesOrdersService implements OnModuleInit, OnModuleDestroy {
   private async automaticallyPackageReadyOrder(
     companyId: string,
     salesOrderId: string,
+    manualActor?: { id: string; name: string },
   ) {
+    const notReady = (reason: string): { advanced: false; reason: string } => {
+      const messages: Record<string, string> = {
+        NOT_FOUND: "pedido não encontrado", NOT_ELIGIBLE: "o pedido não está na etapa de embalagem",
+        WAITING_GREEN_COFFEE: "há café verde ainda sem reserva completa",
+        WAITING_ROASTED_COFFEE: "o saldo de café torrado reservado ainda não cobre o pedido",
+        NO_FINISHED_WAREHOUSE: "configure o armazém de produto acabado",
+        WAITING_FINISHED_STOCK: "o saldo de pacotes ainda não cobre o pedido",
+        WAITING_RESERVATIONS: "há itens sem reserva completa",
+      };
+      if (manualActor) throw new BadRequestException({ code: reason, message: `Embalagem não confirmada: ${messages[reason] ?? "confira a etapa, o estoque e as reservas"}.` });
+      return { advanced: false, reason };
+    };
     const result = await this.database.$transaction(
       async (transaction) => {
         const locked = await transaction.$queryRaw<Array<{ id: string }>>`
@@ -388,15 +402,12 @@ export class SalesOrdersService implements OnModuleInit, OnModuleDestroy {
            WHERE id=${salesOrderId} AND "companyId"=${companyId}
            FOR UPDATE
         `;
-        if (!locked[0]) return { advanced: false, reason: "NOT_FOUND" };
+        if (!locked[0]) return notReady("NOT_FOUND");
 
         const order = await transaction.salesOrder.findFirst({
           where: {
             id: salesOrderId,
             companyId,
-            status: {
-              in: [SalesOrderStatus.CONFIRMED, SalesOrderStatus.IN_PRODUCTION],
-            },
           },
           include: {
             customer: true,
@@ -417,7 +428,18 @@ export class SalesOrdersService implements OnModuleInit, OnModuleDestroy {
           },
         });
         if (!order?.items.length)
-          return { advanced: false, reason: "NOT_ELIGIBLE" };
+          return notReady("NOT_ELIGIBLE");
+
+        const signaOrder = order.orderType !== "SAMPLE" && isSignaPackagingOrder(order.customer?.name, order.createdByStorefrontPartner);
+        if (manualActor && !signaOrder) throw new BadRequestException("Este fluxo é exclusivo dos pedidos Signa.");
+        if (manualActor && order.status === SalesOrderStatus.PICKING && order.signaOperationalStage === "PACKED") return { advanced: true, reason: "ALREADY_PACKED" };
+        if (![SalesOrderStatus.CONFIRMED, SalesOrderStatus.IN_PRODUCTION].includes(order.status as "CONFIRMED" | "IN_PRODUCTION")) return notReady("NOT_ELIGIBLE");
+        if (signaOrder && !manualActor) return notReady("WAITING_MANUAL_PACKAGING_CONFIRMATION");
+        if (manualActor) {
+          if (!signaOrder) throw new BadRequestException("Este fluxo é exclusivo dos pedidos Signa.");
+          try { nextSignaStage(order.status, order.signaOperationalStage, "CONFIRM_PACKED"); }
+          catch (error) { throw new BadRequestException((error as Error).message); }
+        }
 
         await this.allocateRoastedWipForOrder(
           transaction,
@@ -457,7 +479,7 @@ export class SalesOrdersService implements OnModuleInit, OnModuleDestroy {
               ),
           )
         )
-          return { advanced: false, reason: "WAITING_GREEN_COFFEE" };
+          return notReady("WAITING_GREEN_COFFEE");
 
         const bulkReservations = await transaction.$queryRawUnsafe<
           Array<{
@@ -486,7 +508,7 @@ export class SalesOrdersService implements OnModuleInit, OnModuleDestroy {
                 Number(reservation.requestedKg),
           )
         )
-          return { advanced: false, reason: "WAITING_ROASTED_COFFEE" };
+          return notReady("WAITING_ROASTED_COFFEE");
 
         const bulkByItem = new Map(
           bulkReservations.map((reservation) => [
@@ -505,7 +527,7 @@ export class SalesOrdersService implements OnModuleInit, OnModuleDestroy {
             })
           : null;
         if (nonGreenItems.length && !finishedWarehouse)
-          return { advanced: false, reason: "NO_FINISHED_WAREHOUSE" };
+          return notReady("NO_FINISHED_WAREHOUSE");
 
         for (const item of nonGreenItems) {
           const bulkReservation = bulkByItem.get(item.id);
@@ -633,7 +655,7 @@ export class SalesOrdersService implements OnModuleInit, OnModuleDestroy {
           const availableNow =
             refreshedBalance.quantityOnHand - refreshedBalance.reservedQuantity;
           if (availableNow < reserveIncrement)
-            return { advanced: false, reason: "WAITING_FINISHED_STOCK" };
+            return notReady("WAITING_FINISHED_STOCK");
 
           if (reserveIncrement > 0) {
             await transaction.finishedProduct.update({
@@ -680,7 +702,7 @@ export class SalesOrdersService implements OnModuleInit, OnModuleDestroy {
           },
         );
         if (readyFinishedItems + greenItems.length < order.items.length)
-          return { advanced: false, reason: "WAITING_RESERVATIONS" };
+          return notReady("WAITING_RESERVATIONS");
 
         await transaction.$executeRawUnsafe(
           `UPDATE "SalesOrderItem"
@@ -691,13 +713,16 @@ export class SalesOrdersService implements OnModuleInit, OnModuleDestroy {
         );
         await transaction.salesOrder.update({
           where: { id: salesOrderId },
-          data: { status: SalesOrderStatus.READY_TO_SHIP },
+          data: manualActor
+            ? { status: SalesOrderStatus.PICKING, signaOperationalStage: "PACKED" }
+            : { status: SalesOrderStatus.READY_TO_SHIP },
         });
+        if (manualActor) await recordSignaStage(transaction, order, "PACKED", manualActor);
         return { advanced: true, reason: "READY_TO_INVOICE" };
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
     );
-    if (result.advanced) {
+    if (result.advanced && !manualActor) {
       try {
         await this.customerLifecycle.record(
           salesOrderId,
@@ -1425,20 +1450,23 @@ export class SalesOrdersService implements OnModuleInit, OnModuleDestroy {
         });
   }
 
-  async confirm(companyId: string, id: string) {
+  async confirm(companyId: string, id: string, operator?: { id: string; name: string }) {
     const result = await this.database.$transaction(async (transaction) => {
       const order = await transaction.salesOrder.findFirst({
         where: { id, companyId },
         include: {
+          customer: true,
           items: true,
           createdByStorefrontPartner: {
-            select: { portalAccessLevel: true },
+            select: { portalAccessLevel: true, name: true },
           },
         },
       });
       if (!order) throw new NotFoundException("Pedido não encontrado.");
       const productionToOrder =
         order.createdByStorefrontPartner?.portalAccessLevel === "DISTRIBUTOR";
+      const signaOrder = order.orderType !== "SAMPLE" && isSignaPackagingOrder(order.customer?.name, order.createdByStorefrontPartner);
+      if (signaOrder && order.status === SalesOrderStatus.DRAFT && !order.expectedDeliveryDate) throw new BadRequestException("Defina a previsão de retirada ou entrega antes de aceitar o pedido Signa.");
       await this.termApprovals?.assertApproved(transaction, companyId, id);
       if (
         order.status === SalesOrderStatus.CONFIRMED ||
@@ -1462,8 +1490,10 @@ export class SalesOrdersService implements OnModuleInit, OnModuleDestroy {
           status: productionToOrder
             ? SalesOrderStatus.IN_PRODUCTION
             : SalesOrderStatus.CONFIRMED,
+          ...(signaOrder ? { signaOperationalStage: "ACCEPTED" } : {}),
         },
       });
+      if (signaOrder) await recordSignaStage(transaction, order, "ACCEPTED", operator ?? { id: "BBOS", name: "Equipe Bispo" });
       await this.allocateRoastedWipForOrder(transaction, companyId, id);
       await this.allocateGreenCoffeeForOrder(transaction, companyId, id);
       return {
@@ -2249,6 +2279,34 @@ export class SalesOrdersService implements OnModuleInit, OnModuleDestroy {
     return result;
   }
 
+  async advanceSignaOperation(companyId: string, id: string, action: SignaAction, actor: { id: string; name: string }) {
+    if (action === "CONFIRM_PACKED") {
+      const result = await this.automaticallyPackageReadyOrder(companyId, id, actor);
+      if (!result.advanced) throw new BadRequestException(`Embalagem não confirmada: estoque, lotes ou reservas ainda pendentes (${result.reason}).`);
+      return { ok: true, signaOperationalStage: "PACKED" };
+    }
+    return this.database.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "SalesOrder" WHERE id=${id} AND "companyId"=${companyId} FOR UPDATE`;
+      const order = await tx.salesOrder.findFirst({ where: { id, companyId }, include: { customer: true, createdByStorefrontPartner: true, items: { include: { productVariant: { include: { product: { include: { productLine: true } } } }, greenCoffeeSalesReservations: { where: { status: InventoryReservationStatus.ACTIVE } } } } } });
+      if (!order) throw new NotFoundException("Pedido não encontrado.");
+      if (order.orderType === "SAMPLE" || !isSignaPackagingOrder(order.customer.name, order.createdByStorefrontPartner)) throw new BadRequestException("Este fluxo é exclusivo dos pedidos Signa.");
+      let next;
+      try { next = nextSignaStage(order.status, order.signaOperationalStage, action); }
+      catch (error) { throw new BadRequestException((error as Error).message); }
+      if (action === "RELEASE_INVOICE") {
+        const fiscalError = customerFiscalReadinessMessage(order.customer);
+        if (fiscalError) throw new BadRequestException(fiscalError);
+        const reservations = await tx.inventoryReservation.findMany({ where: { companyId, salesOrderId: id, status: InventoryReservationStatus.ACTIVE } });
+        if (order.items.some(item => item.productVariant?.product?.productLine?.code === "GREEN_COFFEE"
+          ? !this.greenCoffeeReservationComplete(item, item.greenCoffeeSalesReservations)
+          : reservations.filter(r => r.salesOrderItemId === item.id).reduce((s,r) => s + r.quantity,0) < item.quantity)) throw new BadRequestException("Confira as quantidades embaladas e reservadas antes de liberar a NF-e.");
+      }
+      const updated = await tx.salesOrder.update({ where: { id }, data: { status: action === "START_PRODUCTION" ? SalesOrderStatus.IN_PRODUCTION : SalesOrderStatus.READY_TO_SHIP, signaOperationalStage: next } });
+      await recordSignaStage(tx, order, next, actor);
+      return { ok: true, status: updated.status, signaOperationalStage: next };
+    });
+  }
+
   async deliver(
     companyId: string,
     id: string,
@@ -2408,9 +2466,11 @@ export class SalesOrdersService implements OnModuleInit, OnModuleDestroy {
           brokerCommissionPerPackage: true,
           brokerCommissionAmount: true,
           orderType: true,
+          signaOperationalStage: true,
         },
       });
       if (!order) throw new NotFoundException("Pedido não encontrado.");
+      if (order.signaOperationalStage && target !== "INVOICED") throw new BadRequestException("Use os botões de produção, embalagem e liberação fiscal do pedido Signa.");
       if (order.status === status)
         return { orderId: id, idempotent: true, status };
       if (!allowed[target]!.includes(order.status))
@@ -2472,6 +2532,7 @@ export class SalesOrdersService implements OnModuleInit, OnModuleDestroy {
         include: { items: { include: { reservations: true } } },
       });
       if (!order) throw new NotFoundException("Pedido não encontrado.");
+      if (order.signaOperationalStage) throw new BadRequestException("Use Liberar para emissão da NF-e no fluxo do pedido Signa.");
       if (order.status === SalesOrderStatus.READY_TO_SHIP)
         return { orderId: id, idempotent: true, status: order.status };
       if (order.status !== SalesOrderStatus.PICKING)

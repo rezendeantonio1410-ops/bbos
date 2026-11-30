@@ -2123,6 +2123,7 @@ model SalesOrder {
   orderNumber                  String?
   orderType                    String                        @default("COMMERCIAL") @db.VarChar(20)
   status                       SalesOrderStatus              @default(DRAFT)
+  signaOperationalStage        String?                       @db.VarChar(32)
   quantity                     Int
   unitPrice                    Decimal                       @db.Decimal(14, 2)
   totalAmount                  Decimal                       @db.Decimal(14, 2)

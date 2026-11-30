@@ -13,17 +13,17 @@ export type PanelOrder = {
   invoicePdfAvailable?: boolean; invoiceNumber?: string | null; billingAvailable?: boolean; pixAvailable?: boolean;
 };
 type Detail = {
-  order: { customerReference?: string | null; expectedDeliveryDate?: string | null } | null;
+  order: { customerReference?: string | null; expectedDeliveryDate?: string | null; partnerRequestedReadyDate?: string | null } | null;
   items: Array<{ id: string; sku: string; product: string; line?: string | null; grams?: number | null; quantity: number; unitPrice: number; totalAmount: number }>;
 };
 type TimelineEvent = { id: string; title: string; detail: string; occurredAt: string };
 
 const currency = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
 const STEPS = [
-  { key: 1, label: "Recebido" }, { key: 2, label: "Aprovado" }, { key: 3, label: "Produção" },
-  { key: 4, label: "Preparação" }, { key: 5, label: "Faturado" }, { key: 6, label: "Entregue" },
+  { key: 1, label: "Aguardando aceite" }, { key: 2, label: "Aceito" }, { key: 3, label: "Produção" },
+  { key: 4, label: "Embalado" }, { key: 5, label: "Pronto para NF-e" }, { key: 6, label: "Faturado" }, { key: 7, label: "Enviado" }, { key: 8, label: "Entregue" },
 ];
-export const ORDER_STEP: Record<string, number> = { DRAFT: 1, CONFIRMED: 2, RESERVED: 2, IN_PRODUCTION: 3, PICKING: 4, READY_TO_SHIP: 4, INVOICED: 5, SHIPPED: 5, DELIVERED: 6 };
+export const ORDER_STEP: Record<string, number> = { DRAFT: 1, AWAITING_ACCEPTANCE: 1, CONFIRMED: 2, SIGNA_ACCEPTED: 2, RESERVED: 2, IN_PRODUCTION: 3, SIGNA_PRODUCING: 3, PICKING: 4, SIGNA_PACKED: 4, READY_TO_SHIP: 5, SIGNA_READY_INVOICE: 5, INVOICED: 6, SHIPPED: 7, DELIVERED: 8 };
 
 export function paymentLabel(status?: string | null) {
   return status === "PAID" ? "Pago" : status === "PARTIALLY_PAID" ? "Parcialmente pago" : status === "OVERDUE" ? "Vencido" : status === "OPEN" ? "Em aberto" : "Aguardando faturamento";
@@ -73,7 +73,7 @@ export function SignaOrderPanel({ order, stageLabel, events, onClose }: { order:
             <div className="px-3 py-2.5"><dt className="text-[11px] text-[#6b6b66]">Pagamento</dt><dd className="mt-0.5 font-semibold">{paymentLabel(order.receivableStatus)}</dd></div>
           </dl>
 
-          {!cancelled && <ol className="grid grid-cols-6 gap-1" aria-label={`Etapa ${step} de 6: ${stageLabel}`}>
+          {!cancelled && <ol className="grid grid-cols-4 gap-x-2 gap-y-3" aria-label={`Etapa ${step} de 8: ${stageLabel}`}>
             {STEPS.map((item) => (
               <li key={item.key} className="text-center">
                 <span className={`block h-1.5 rounded-full ${item.key <= step ? "bg-[#25734c]" : "bg-[#e6e6e1]"}`} />
@@ -85,7 +85,8 @@ export function SignaOrderPanel({ order, stageLabel, events, onClose }: { order:
           <section aria-label="Cliente e faturamento" className="grid grid-cols-2 gap-3 text-sm">
             <div><p className="text-[11px] text-[#6b6b66]">Cliente atendido</p><p className="font-medium">{order.endCustomerName || "Não informado"}</p></div>
             <div><p className="text-[11px] text-[#6b6b66]">Faturar para</p><p className="font-medium">{order.billingRecipientName || order.customerName}</p></div>
-            {detail?.order?.expectedDeliveryDate && <div><p className="text-[11px] text-[#6b6b66]">Data desejada</p><p className="font-medium">{new Date(detail.order.expectedDeliveryDate).toLocaleDateString("pt-BR", { timeZone: "UTC" })}</p></div>}
+            {detail?.order?.expectedDeliveryDate && <div><p className="text-[11px] text-[#6b6b66]">{step > 1 ? "Previsão confirmada pela Bispo" : "Data em análise pela Bispo"}</p><p className="font-medium">{new Date(detail.order.expectedDeliveryDate).toLocaleDateString("pt-BR", { timeZone: "UTC" })}</p></div>}
+            {detail?.order?.partnerRequestedReadyDate && <div><p className="text-[11px] text-[#6b6b66]">Data solicitada pela Signa</p><p className="font-medium">{new Date(detail.order.partnerRequestedReadyDate).toLocaleDateString("pt-BR", { timeZone: "UTC" })}</p></div>}
             {detail?.order?.customerReference && <div><p className="text-[11px] text-[#6b6b66]">Sua referência</p><p className="font-medium">{detail.order.customerReference}</p></div>}
           </section>
 

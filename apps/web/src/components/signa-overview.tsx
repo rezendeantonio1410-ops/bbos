@@ -66,7 +66,7 @@ export function SignaOverview({ orders, stages, onFilter }: { orders: SignaOverv
     const list = live.filter((o) => st.match(o.status));
     return { st, n: list.length, value: list.reduce((s, o) => s + Number(o.totalAmount || 0), 0) };
   });
-  const inAnalysis = stageRows.find((r) => r.st.label === "Em análise")?.n ?? 0;
+  const inAnalysis = stageRows.find((r) => ["Em análise", "Aguardando aceite"].includes(r.st.label))?.n ?? 0;
   const Trend = ({ d }: { d: number | null }) => d === null ? <>primeiro mês</> : <b className={d >= 0 ? "text-[#1f6b4f]" : "text-amber-700"}>{d >= 0 ? "▲" : "▼"} {Math.abs(d)}% vs mês anterior</b>;
 
   return (
