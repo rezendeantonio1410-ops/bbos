@@ -5,7 +5,9 @@ import { SalesOrdersService } from "./sales-orders.service";
 
 test("recupera o estado faturado antes da baixa física e da expedição", async () => {
   const calls: string[] = [];
+  const carrierWrites: string[] = [];
   const transaction = {
+    $executeRawUnsafe: async (sql: string) => { carrierWrites.push(sql); return 1; },
     salesOrder: {
       findFirst: async () => ({
         id: "sales-1",
@@ -83,5 +85,9 @@ test("recupera o estado faturado antes da baixa física e da expedição", async
     "reservation:CONSUMED",
     `order:${SalesOrderStatus.SHIPPED}`,
   ]);
-  assert.equal(lifecycle[0]?.[1], "SHIPPED");
+  assert.equal(lifecycle[0]?.[1], "CARRIER_HANDOVER");
+  assert.equal(lifecycle[0]?.[2], "Entregue à transportadora");
+  assert.equal(carrierWrites.length, 2);
+  assert.match(carrierWrites[0], /THEN 'POSTED'/);
+  assert.doesNotMatch(carrierWrites[0], /SET status='DELIVERED'/);
 });

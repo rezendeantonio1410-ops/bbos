@@ -88,7 +88,11 @@ export function readTrackInfo(entry: any): TrackingReading {
   // trouble in the latest event (FedEx: "Shipment exception, … paperwork").
   const latestTrouble = !!latest && status !== "Delivered" && TROUBLE.test(latest.description) && !RESOLVED.test(latest.description);
   const troubleEvent = latestTrouble ? latest : [...events].reverse().find((event) => TROUBLE.test(event.description));
-  const stillHeld = !!troubleEvent && status !== "Delivered" && !!latest && (latestTrouble || (latest.at.getTime() - troubleEvent.at.getTime() < 3 * 86_400_000 && /facility|unidade|terminal/i.test(latest.description)));
+  const progressed = !!troubleEvent && events.some(event => event.at > troubleEvent.at && (
+    RESOLVED.test(event.description) || /departed|processed|on the way|in transit|saiu|partiu|em tr[aâ]nsito/i.test(event.description) ||
+    (!!event.location && !!troubleEvent.location && event.location.trim().toLowerCase() !== troubleEvent.location.trim().toLowerCase())
+  ));
+  const stillHeld = !!troubleEvent && status !== "Delivered" && !!latest && (latestTrouble || (!progressed && latest.at.getTime() - troubleEvent.at.getTime() < 3 * 86_400_000 && /facility|unidade|terminal/i.test(latest.description)));
   const problem =
     status === "Exception" || status === "DeliveryFailure"
       ? `${STATUS_TEXT[status]}${latest ? `: ${latest.description}` : ""}`

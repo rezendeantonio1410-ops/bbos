@@ -5,6 +5,15 @@ import test from "node:test";
 import { SalesOrderStatus } from "@bbos/database";
 import { SalesOrdersService } from "./sales-orders.service";
 
+test("a tracked carrier shipment cannot be completed as recipient delivery by a manual click", async () => {
+  const service = new SalesOrdersService({ record: async () => { throw new Error("must not publish delivery"); } } as never);
+  Object.defineProperty(service, "database", { value: {
+    salesOrder: { findFirst: async () => ({ id: "tracked", status: SalesOrderStatus.SHIPPED, shippingProvider: "MELHOR_ENVIO", freightResponsibility: "SENDER" }), update: async () => { throw new Error("must not complete order"); } },
+    $queryRawUnsafe: async () => [{ id: "shipment" }],
+  } });
+  for (const method of ["PICKUP", "MANUAL_DELIVERY"] as const) await assert.rejects(service.deliver("company", "tracked", { method }), /entrega ao cliente será confirmada pelo rastreamento/);
+});
+
 test("manual delivery dispatches inventory once and closes the order with audit", async () => {
   const lifecycle: unknown[][] = [];
   const updates: any[] = [];
