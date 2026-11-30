@@ -83,6 +83,14 @@ test("rotina automática não confirma embalagem física da Signa", async () => 
   assert.equal(f.writes.length, 0);
 });
 
+test("amostras preservam o fluxo operacional próprio", async () => {
+  const f = fixture({ orderType: "SAMPLE", signaOperationalStage: null });
+  const result = await f.service.automaticallyPackageReadyOrder("company", "order");
+  assert.equal(result.advanced, true);
+  assert.ok(f.writes.some(w => w.status === "READY_TO_SHIP"));
+  assert.ok(!f.writes.some(w => w.signaOperationalStage));
+});
+
 test("falta de torrado na confirmação manual aborta a transação", async () => {
   const f = fixture({ signaOperationalStage: "PRODUCING" });
   f.tx.$queryRawUnsafe = async () => [{ id: "bulk", salesOrderItemId: "item", requestedKg: 25, reservedKg: .25, packageQuantity: 100, status: "PARTIAL" }];

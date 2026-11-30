@@ -430,7 +430,7 @@ export class SalesOrdersService implements OnModuleInit, OnModuleDestroy {
         if (!order?.items.length)
           return notReady("NOT_ELIGIBLE");
 
-        const signaOrder = isSignaPackagingOrder(order.customer?.name, order.createdByStorefrontPartner);
+        const signaOrder = order.orderType !== "SAMPLE" && isSignaPackagingOrder(order.customer?.name, order.createdByStorefrontPartner);
         if (manualActor && !signaOrder) throw new BadRequestException("Este fluxo é exclusivo dos pedidos Signa.");
         if (manualActor && order.status === SalesOrderStatus.PICKING && order.signaOperationalStage === "PACKED") return { advanced: true, reason: "ALREADY_PACKED" };
         if (![SalesOrderStatus.CONFIRMED, SalesOrderStatus.IN_PRODUCTION].includes(order.status as "CONFIRMED" | "IN_PRODUCTION")) return notReady("NOT_ELIGIBLE");
@@ -1465,7 +1465,7 @@ export class SalesOrdersService implements OnModuleInit, OnModuleDestroy {
       if (!order) throw new NotFoundException("Pedido não encontrado.");
       const productionToOrder =
         order.createdByStorefrontPartner?.portalAccessLevel === "DISTRIBUTOR";
-      const signaOrder = isSignaPackagingOrder(order.customer?.name, order.createdByStorefrontPartner);
+      const signaOrder = order.orderType !== "SAMPLE" && isSignaPackagingOrder(order.customer?.name, order.createdByStorefrontPartner);
       if (signaOrder && order.status === SalesOrderStatus.DRAFT && !order.expectedDeliveryDate) throw new BadRequestException("Defina a previsão de retirada ou entrega antes de aceitar o pedido Signa.");
       await this.termApprovals?.assertApproved(transaction, companyId, id);
       if (
@@ -2289,7 +2289,7 @@ export class SalesOrdersService implements OnModuleInit, OnModuleDestroy {
       await tx.$queryRaw`SELECT id FROM "SalesOrder" WHERE id=${id} AND "companyId"=${companyId} FOR UPDATE`;
       const order = await tx.salesOrder.findFirst({ where: { id, companyId }, include: { customer: true, createdByStorefrontPartner: true, items: { include: { productVariant: { include: { product: { include: { productLine: true } } } }, greenCoffeeSalesReservations: { where: { status: InventoryReservationStatus.ACTIVE } } } } } });
       if (!order) throw new NotFoundException("Pedido não encontrado.");
-      if (!isSignaPackagingOrder(order.customer.name, order.createdByStorefrontPartner)) throw new BadRequestException("Este fluxo é exclusivo dos pedidos Signa.");
+      if (order.orderType === "SAMPLE" || !isSignaPackagingOrder(order.customer.name, order.createdByStorefrontPartner)) throw new BadRequestException("Este fluxo é exclusivo dos pedidos Signa.");
       let next;
       try { next = nextSignaStage(order.status, order.signaOperationalStage, action); }
       catch (error) { throw new BadRequestException((error as Error).message); }

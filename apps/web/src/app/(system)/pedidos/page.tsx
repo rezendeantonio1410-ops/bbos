@@ -4077,7 +4077,7 @@ function OrderDrawer({
   canPrepareReexpedition: boolean;
   onEdit: () => void;
 }) {
-  const isSignaOrder = order.customer.name.trim().toLowerCase() === "signa coffee" || (order.createdByStorefrontPartner?.portalAccessLevel === "DISTRIBUTOR" && order.createdByStorefrontPartner.name.trim().toLowerCase() === "signa coffee");
+  const isSignaOrder = order.orderType !== "SAMPLE" && (order.customer.name.trim().toLowerCase() === "signa coffee" || (order.createdByStorefrontPartner?.portalAccessLevel === "DISTRIBUTOR" && order.createdByStorefrontPartner.name.trim().toLowerCase() === "signa coffee"));
   const [mode, setMode] = useState<"INTERNAL" | "CLIENT">("INTERNAL");
   const [requests, setRequests] = useState<DiscountRequest[]>([]);
   const [discountPercent, setDiscountPercent] = useState("");
