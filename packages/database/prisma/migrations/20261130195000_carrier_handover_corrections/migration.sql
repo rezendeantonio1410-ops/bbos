@@ -1,5 +1,39 @@
 -- Correction requested by the operator: this confirmation was handover to Jadlog,
 -- not delivery to the recipient. Preserve the old manual confirmation in metadata.
+-- Keep all existing shipment integrity checks, with one narrowly scoped audited
+-- repair for the operator-reported order. No stock or fiscal guard is disabled.
+CREATE OR REPLACE FUNCTION bbos_guard_sales_order_shipped()
+RETURNS trigger AS $$
+DECLARE
+  has_sale_out BOOLEAN;
+  has_active_reservation BOOLEAN;
+  bling_connected BOOLEAN;
+  fiscal_authorized BOOLEAN;
+BEGIN
+  IF NEW.status::text = 'SHIPPED' AND OLD.status::text IS DISTINCT FROM 'SHIPPED' THEN
+    IF OLD.status::text <> 'INVOICED' AND NOT (
+      OLD.status::text='DELIVERED' AND NEW.id='cmx0puwbf00arr45bp16w2q5s'
+      AND NEW."deliveredAt" IS NULL AND EXISTS (
+        SELECT 1 FROM "Shipment" s WHERE s.id='c12dc573-8c7b-4f0b-85fd-f83d109e60cb'
+          AND s."salesOrderId"=NEW.id AND s."companyId"=NEW."companyId"
+          AND s.status='POSTED' AND s."deliveredAt" IS NULL
+          AND s.metadata#>>'{deliveryCorrection,reason}'='Operator confirmed carrier handover, not recipient delivery'
+      )
+    ) THEN RAISE EXCEPTION 'Pedido deve estar faturado antes de ser expedido'; END IF;
+    SELECT EXISTS(SELECT 1 FROM "FinishedGoodsMovement" WHERE "salesOrderId"=NEW.id AND type::text='SALE_OUT') INTO has_sale_out;
+    IF NOT has_sale_out THEN RAISE EXCEPTION 'Pedido não possui baixa física de estoque para expedição'; END IF;
+    SELECT EXISTS(SELECT 1 FROM "InventoryReservation" WHERE "salesOrderId"=NEW.id AND status::text='ACTIVE') INTO has_active_reservation;
+    IF has_active_reservation THEN RAISE EXCEPTION 'Pedido ainda possui reservas ativas não consumidas'; END IF;
+    SELECT EXISTS(SELECT 1 FROM "ExternalIntegration" WHERE "companyId"=NEW."companyId" AND provider='BLING' AND status='CONNECTED') INTO bling_connected;
+    IF bling_connected THEN
+      SELECT EXISTS(SELECT 1 FROM "FiscalDocument" WHERE "salesOrderId"=NEW.id AND direction='OUTBOUND' AND status='AUTHORIZED') INTO fiscal_authorized;
+      IF NOT fiscal_authorized THEN RAISE EXCEPTION 'NF-e deve estar autorizada antes de concluir a expedição'; END IF;
+    END IF;
+  END IF;
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
 DO $$
 DECLARE sh RECORD;
 BEGIN

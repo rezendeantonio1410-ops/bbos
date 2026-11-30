@@ -318,7 +318,7 @@ export class MelhorEnvioShipmentService
            FROM "Shipment" sh
           WHERE sh.provider='MELHOR_ENVIO'
             AND sh."externalId" IS NOT NULL
-            AND sh.status IN ('LABEL_READY','PURCHASED','IN_TRANSIT','OUT_FOR_DELIVERY','EXCEPTION')
+            AND sh.status IN ('LABEL_READY','PURCHASED','POSTED','IN_TRANSIT','OUT_FOR_DELIVERY','EXCEPTION')
             -- Envio substituído por uma reexpedição já entregue não é mais acompanhado.
             AND NOT EXISTS (
               SELECT 1 FROM "Shipment" newer
