@@ -1,3 +1,4 @@
+import { readTrackInfo } from "./sample-tracking";
 export type TransportEvent = {
   eventType: string;
   title: string;
@@ -74,6 +75,20 @@ export function transportDetails(shipment: any, lifecycleEvents: any[] = []) {
         source: "MELHOR_ENVIO",
       });
   }
+  const carrier = metadata.carrierTracking;
+  const reading =
+    carrier?.externalId === shipment?.externalId && carrier?.entry
+      ? readTrackInfo(carrier.entry)
+      : null;
+  for (const event of reading?.events ?? [])
+    add({
+      eventType: "CARRIER_MOVEMENT",
+      title: event.description,
+      detail: "Movimentação informada pela transportadora.",
+      location: event.location,
+      source: "17TRACK",
+      occurredAt: event.at,
+    });
   const unique = [
     ...new Map(
       events.map((event) => [
@@ -88,7 +103,22 @@ export function transportDetails(shipment: any, lifecycleEvents: any[] = []) {
     lastCheckedAt: date(metadata.trackingDetailsCheckedAt),
     // The label API does not supply the full carrier movement history. Never
     // represent generic lifecycle milestones as the full external history.
-    coverage: "LABEL_LIFECYCLE" as const,
+    coverage: reading?.events.length ? "CARRIER_EVENTS" : "LABEL_LIFECYCLE",
+    carrierMessage: text(metadata.carrierTrackingMessage) || null,
+    carrierCheckedAt: reading ? date(carrier.checkedAt) : null,
+    carrierStatusText: reading?.statusText ?? null,
+    progressStatus: reading?.events.length
+      ? ((
+          {
+            Delivered: "DELIVERED",
+            OutForDelivery: "OUT_FOR_DELIVERY",
+            InTransit: "IN_TRANSIT",
+            AvailableForPickup: "IN_TRANSIT",
+            DeliveryFailure: "EXCEPTION",
+            Exception: "EXCEPTION",
+          } as Record<string, string>
+        )[carrier.entry?.track_info?.latest_status?.status] ?? null)
+      : null,
     estimatedDeliveryAt: date(
       snapshot.delivery_max ?? order.delivery_max ?? metadata.delivery_max,
     ),
