@@ -445,6 +445,28 @@ export class MelhorEnvioShipmentService
     }
   }
 
+  async refreshTransportDetails(companyId: string, salesOrderId: string) {
+    const rows = await this.database.$queryRawUnsafe<any[]>(
+      `SELECT sh.* FROM "Shipment" sh
+        WHERE sh."companyId"=$1 AND sh."salesOrderId"=$2 AND sh.provider='MELHOR_ENVIO'
+        ORDER BY sh."createdAt" DESC LIMIT 1`, companyId, salesOrderId,
+    );
+    const shipment = rows[0];
+    if (!shipment?.externalId) throw new BadRequestException("Este pedido ainda não tem remessa para consultar.");
+    const checked = Date.parse(shipment.metadata?.trackingDetailsCheckedAt ?? "");
+    if (Number.isFinite(checked) && Date.now() - checked < 30_000) return;
+    const [order, response] = await Promise.all([
+      this.request(companyId, `/me/orders/${encodeURIComponent(shipment.externalId)}`, {method: "GET"}),
+      this.request(companyId, "/me/shipment/tracking", {method: "POST", body: JSON.stringify({orders: [shipment.externalId]})}),
+    ]);
+    const tracking = (Array.isArray(response) ? response[0] : null) || response?.[shipment.externalId] || response?.data?.[0] || response?.data?.[shipment.externalId] || response?.data || response;
+    if (!tracking || typeof tracking !== "object" || !tracking.status) throw new ServiceUnavailableException("O Melhor Envio não retornou o rastreio. Tente novamente em instantes.");
+    await this.database.$executeRawUnsafe(
+      `UPDATE "Shipment" SET metadata=COALESCE(metadata,'{}'::jsonb) || $3::jsonb,"updatedAt"=NOW() WHERE id=$1 AND "companyId"=$2`,
+      shipment.id, companyId, JSON.stringify({tracking_snapshot:tracking,order_snapshot:order,trackingDetailsCheckedAt:new Date().toISOString()}),
+    );
+  }
+
   private base() {
     return (
       process.env.MELHOR_ENVIO_API_URL?.trim() ||

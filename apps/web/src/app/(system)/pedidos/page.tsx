@@ -50,6 +50,7 @@ import {
 import { orderPaymentDue } from "@/lib/order-payment-due";
 import { deliveryDaysLate, formatDeliveryDate } from "@/lib/delivery-date";
 import { DirectShipmentCard } from "@/components/direct-shipment-card";
+import { OrderTransportDetails, type OrderTransportDetailsData } from "@/components/order-transport-details";
 import { OrderPackagingStep } from "@/components/order-packaging-step";
 import { signaDisplayStatus, SIGNA_STATUS_LABELS } from "@/lib/signa-operational-status";
 import { directShipmentStatus, type DirectShipmentSummary } from "@/lib/direct-shipment";
@@ -343,6 +344,7 @@ const shipmentStatusLabel: Record<string, string> = {
 };
 
 type ShipmentInfo = {
+  transportDetails?: OrderTransportDetailsData | null;
   postedAt?: string | null;
   id?: string | null;
   status?: string | null;
@@ -5593,6 +5595,14 @@ function OrderDrawer({
                         ? "Reexpedição em preparação. A etiqueta e a NF-e anteriores estão preservadas apenas para auditoria."
                         : fulfillment?.fiscalStatus === "REJECTED"
                           ? `NF-e rejeitada pela SEFAZ${fulfillment.sefazStatusCode ? ` (${fulfillment.sefazStatusCode})` : ""}: ${fulfillment.sefazMessage ?? "revise a configuração fiscal do produto."}`
+                          : shipmentStep >= 4
+                            ? "Entrega confirmada pela transportadora."
+                            : shipmentStep >= 3
+                              ? "O pedido saiu para entrega ao destinatário."
+                              : shipmentStep >= 2
+                                ? "Pedido em transporte. Acompanhe as movimentações abaixo."
+                                : shipmentStep >= 1
+                                  ? "Pedido entregue à transportadora. A entrega ao cliente ainda está em acompanhamento."
                           : fulfillment?.labelUrl
                             ? "Etiqueta pronta para impressão."
                             : fulfillment?.fiscalStatus === "AUTHORIZED"
@@ -5750,7 +5760,7 @@ function OrderDrawer({
                         rel="noreferrer"
                         className="rounded-lg border border-emerald-200 bg-white px-2.5 py-1.5 font-bold text-emerald-950"
                       >
-                        Ver detalhes no Melhor Rastreio
+                        Abrir site do Melhor Rastreio
                       </a>
                     )}
                   </div>
@@ -5965,61 +5975,16 @@ function OrderDrawer({
                   </div>
                 )}
 
-                {!!fulfillment?.trackingEvents?.length && (
-                  <div className="mt-4 border-t border-emerald-100 pt-4">
-                    <div className="flex flex-wrap items-start justify-between gap-2">
-                      <div>
-                        <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-900">
-                          Histórico do transporte
-                        </p>
-                        <p className="mt-1 text-[10px] text-emerald-700">
-                          Marcos oficiais recebidos pelo BBOS do Melhor Envio e
-                          da transportadora.
-                        </p>
-                      </div>
-                      {shipmentTrackingUrl(fulfillment) && (
-                        <a
-                          href={shipmentTrackingUrl(fulfillment) ?? undefined}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="text-[10px] font-bold text-emerald-900 underline"
-                        >
-                          Abrir histórico completo
-                        </a>
-                      )}
-                    </div>
-                    <ol className="mt-3 space-y-3">
-                      {fulfillment.trackingEvents.map((event, index) => (
-                        <li
-                          key={`${event.eventType}-${event.occurredAt}-${index}`}
-                          className="grid grid-cols-[18px_1fr] gap-2"
-                        >
-                          <div className="flex flex-col items-center">
-                            <span className="mt-1 size-2.5 rounded-full bg-emerald-700 ring-4 ring-emerald-100" />
-                            {index < fulfillment.trackingEvents!.length - 1 && (
-                              <span className="mt-1 min-h-8 w-px flex-1 bg-emerald-200" />
-                            )}
-                          </div>
-                          <div className="pb-1">
-                            <div className="flex flex-wrap items-baseline justify-between gap-2">
-                              <p className="text-[11px] font-bold text-stone-900">
-                                {event.title}
-                              </p>
-                              <time className="text-[9px] text-stone-500">
-                                {new Date(event.occurredAt).toLocaleString(
-                                  "pt-BR",
-                                )}
-                              </time>
-                            </div>
-                            <p className="mt-0.5 text-[10px] leading-4 text-stone-600">
-                              {event.detail}
-                            </p>
-                          </div>
-                        </li>
-                      ))}
-                    </ol>
-                  </div>
-                )}
+                <OrderTransportDetails
+                  key={fulfillment?.id ?? order.id}
+                  data={fulfillment?.transportDetails}
+                  onRefresh={async () => {
+                    const response = await fetch(`${salesOrdersApi()}/${order.id}/transport-details/refresh`, { method: "POST", credentials: "include", cache: "no-store" });
+                    const payload = await response.json().catch(() => null);
+                    if (!response.ok) throw new Error(typeof payload?.message === "string" ? payload.message : "Não foi possível consultar o Melhor Envio agora.");
+                    setFulfillment(payload);
+                  }}
+                />
 
                 <div className="mt-4 border-t border-emerald-100 pt-4">
                   <div className="flex items-center justify-between gap-3">

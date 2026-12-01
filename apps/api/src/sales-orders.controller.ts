@@ -1,3 +1,4 @@
+import { transportDetails } from "./transport-details";
 import {
   BadRequestException,
   Body,
@@ -606,18 +607,26 @@ export class SalesOrdersController {
         actor.companyId,
       ),
       this.salesOrders.database.$queryRawUnsafe<any[]>(
-        `SELECT "eventType",title,detail,source,metadata,"occurredAt"
-           FROM "SalesOrderCustomerEvent"
-          WHERE "salesOrderId"=$1
-            AND "companyId"=$2
-            AND source IN ('MELHOR_ENVIO','CARRIER')
-          ORDER BY "occurredAt" DESC`,
+        `SELECT events.* FROM (
+           SELECT e."eventType",e.title,e.detail,e.source,e.metadata,e."occurredAt"
+             FROM "SalesOrderCustomerEvent" e
+            WHERE e."salesOrderId"=$1 AND e."companyId"=$2
+              AND e.source IN ('MELHOR_ENVIO','CARRIER')
+           UNION ALL
+           SELECT e."eventType",e.title,e.detail,e.source,e.metadata,e."occurredAt"
+             FROM "StorefrontOrderEvent" e
+             JOIN "StorefrontOrder" storefront ON storefront.id=e."storefrontOrderId" AND storefront."companyId"=$2
+             JOIN "SalesOrder" so ON so.id=$1 AND so."companyId"=$2
+               AND storefront.code=COALESCE(so."orderNumber",so.code)
+            WHERE e."companyId"=$2 AND e.source IN ('MELHOR_ENVIO','CARRIER')
+         ) events ORDER BY "occurredAt" DESC`,
         id,
         actor.companyId,
       ),
     ]);
     if (!rows[0]) return null;
-    if (actor.role !== UserRole.SALES) return { ...rows[0], trackingEvents };
+    const details = transportDetails(rows[0], trackingEvents);
+    if (actor.role !== UserRole.SALES) return { ...rows[0], trackingEvents: details.events, transportDetails: details };
     const fulfillment = rows[0];
     return {
       status: fulfillment.status,
@@ -633,8 +642,16 @@ export class SalesOrdersController {
       fiscalNumber: fulfillment.fiscalNumber,
       hasUnresolvedDeliveryException:
         fulfillment.hasUnresolvedDeliveryException,
-      trackingEvents,
+      trackingEvents: details.events,
+      transportDetails: details,
     };
+  }
+
+  @Post(":id/transport-details/refresh")
+  async refreshTransportDetails(@Param("id") id: string, @Req() request: any) {
+    const actor = await this.actorForOrder(request, id);
+    await this.shipment.refreshTransportDetails(actor.companyId, id);
+    return this.fulfillment(id, request);
   }
 
   @Post(":id/requote-shipping")
