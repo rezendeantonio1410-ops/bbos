@@ -14,6 +14,7 @@ import {
   UnauthorizedException,
 } from "@nestjs/common";
 import { randomUUID } from "node:crypto";
+import { mergeInternalOrderChannel } from "./internal-order-channel";
 import { Prisma, UserRole } from "@bbos/database";
 import { calculateSalesLineDiscount } from "@bbos/shared";
 import {
@@ -243,6 +244,7 @@ export class SalesOrdersController {
       salesChannelId: row.salesChannelId as string,
       salesChannelName: row.salesChannelName as string,
       salesChannelType: row.salesChannelType as string,
+      customerSegment: row.segment as string | null,
       maxRequestDiscountPercent: Number(row.maxRequestDiscountPercent ?? 0),
       maxApprovalDiscountPercent: Number(row.maxApprovalDiscountPercent ?? 0),
       minimumPrice: row.minimumPrice == null ? null : Number(row.minimumPrice),
@@ -1048,13 +1050,12 @@ export class SalesOrdersController {
         body.customerId,
         item.productVariantId,
       );
-      if (resolvedChannelId && resolvedChannelId !== price.salesChannelId) {
-        throw new BadRequestException(
-          "Os itens do pedido precisam pertencer ao mesmo canal/tabela comercial.",
-        );
-      }
-      resolvedChannelId = price.salesChannelId;
-      resolvedChannelType = price.salesChannelType;
+      const orderChannel = mergeInternalOrderChannel(
+        resolvedChannelId ? { salesChannelId: resolvedChannelId, salesChannelType: resolvedChannelType!, currency: resolvedCurrency! } : undefined,
+        price, price.customerSegment,
+      );
+      resolvedChannelId = orderChannel.salesChannelId;
+      resolvedChannelType = orderChannel.salesChannelType;
       const itemCurrency = String(price.currency ?? "BRL")
         .trim()
         .toUpperCase();
@@ -1707,12 +1708,12 @@ export class SalesOrdersController {
         customerId,
         productVariantId,
       );
-      if (salesChannelId && salesChannelId !== price.salesChannelId)
-        throw new BadRequestException(
-          "Os itens precisam pertencer ao mesmo canal/tabela comercial.",
-        );
-      salesChannelId = price.salesChannelId;
-      salesChannelType = price.salesChannelType;
+      const orderChannel = mergeInternalOrderChannel(
+        salesChannelId ? { salesChannelId, salesChannelType: salesChannelType!, currency: currency! } : undefined,
+        price, price.customerSegment,
+      );
+      salesChannelId = orderChannel.salesChannelId;
+      salesChannelType = orderChannel.salesChannelType;
       const itemCurrency = String(price.currency ?? "BRL").toUpperCase();
       if (currency && currency !== itemCurrency)
         throw new BadRequestException("Os itens precisam usar a mesma moeda.");
