@@ -55,3 +55,15 @@ test("descarta datas inválidas e não usa prazo em dias como data prevista", ()
   assert.deepEqual(result.events, []);
   assert.equal(result.estimatedDeliveryAt, null);
 });
+
+test("preserva datas Date retornadas pelo PostgreSQL", () => {
+  const result = transportDetails({ externalId: "current" }, [
+    {
+      eventType: "RECEIVED",
+      title: "Recebido no ponto",
+      occurredAt: new Date("2026-11-30T19:53:00Z"),
+      metadata: { externalId: "current" },
+    },
+  ]);
+  assert.equal(result.events[0]?.occurredAt, "2026-11-30T19:53:00.000Z");
+});

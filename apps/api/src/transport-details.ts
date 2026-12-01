@@ -10,7 +10,12 @@ export type TransportEvent = {
 const text = (value: unknown) =>
   typeof value === "string" ? value.trim() : "";
 const date = (value: unknown): string | null => {
-  const raw = text(value);
+  const raw =
+    value instanceof Date
+      ? Number.isNaN(value.getTime())
+        ? ""
+        : value.toISOString()
+      : text(value);
   if (!raw) return null;
   // Melhor Envio returns its database timestamps in UTC without an offset.
   const normalized = /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/.test(raw)
