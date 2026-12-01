@@ -4262,7 +4262,7 @@ function OrderDrawer({
   ]);
 
   const loadPostingAgencies = async () => {
-    if (order.shippingProvider !== "MELHOR_ENVIO") {
+    if (order.shippingProvider !== "MELHOR_ENVIO" || shipmentStep > 0 || shipmentIsCancelled) {
       setPosting(null);
       return;
     }
@@ -4283,7 +4283,7 @@ function OrderDrawer({
 
   useEffect(() => {
     if (canOperate) void loadPostingAgencies();
-  }, [canOperate, order.id, order.shippingProvider]);
+  }, [canOperate, order.id, order.shippingProvider, shipmentStep, shipmentIsCancelled]);
 
   useEffect(() => {
     let active = true;
@@ -5986,6 +5986,7 @@ function OrderDrawer({
                   }}
                 />
 
+                {shipmentStep === 0 && !shipmentIsCancelled && (
                 <div className="mt-4 border-t border-emerald-100 pt-4">
                   <div className="flex items-center justify-between gap-3">
                     <div>
@@ -6058,6 +6059,7 @@ function OrderDrawer({
                     </div>
                   ) : null}
                 </div>
+                )}
               </section>
             )}
 
