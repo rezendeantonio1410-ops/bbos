@@ -1850,6 +1850,9 @@ function NewOrder({
   const firstQuote = completeLines.length
     ? quotes[completeLines[0]!.id]
     : undefined;
+  const customerSegment = String(customer?.segment ?? "").toLowerCase();
+  const preferredChannelType = customerSegment.includes("distrib") ? "DISTRIBUIDOR" : customerSegment.includes("cafeter") ? "CAFETERIA" : customerSegment.includes("escrit") ? "ESCRITORIO" : "B2B";
+  const commercialQuote = completeLines.map(line => quotes[line.id]).find(quote => quote?.salesChannelType === preferredChannelType) ?? firstQuote;
   const canApproveNegotiatedPrice = ["ADMIN", "EXECUTIVE"].includes(actorRole);
   const pricedLines = completeLines.map((line) => {
     const quote = quotes[line.id];
@@ -1872,8 +1875,8 @@ function NewOrder({
   const invalidNegotiatedLine = pricedLines.find(
     ({ pricing }) => pricing && !pricing.valid,
   );
-  const isDistributor = firstQuote?.salesChannelType === "DISTRIBUIDOR";
-  const isExport = firstQuote?.salesChannelType === "EXPORTACAO";
+  const isDistributor = commercialQuote?.salesChannelType === "DISTRIBUIDOR";
+  const isExport = commercialQuote?.salesChannelType === "EXPORTACAO";
   const usesPlatformShipping =
     (isSample && !isExport && freightResponsibility === "BISPO") ||
     (!isSample && isDistributor && freightResponsibility === "CUSTOMER");
