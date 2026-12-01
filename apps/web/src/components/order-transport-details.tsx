@@ -5,6 +5,11 @@ import { ChevronDown, MapPin, RefreshCw } from "lucide-react";
 
 export type OrderTransportDetailsData = {
   lastCheckedAt?: string | null;
+  carrierCheckedAt?: string | null;
+  carrierMessage?: string | null;
+  carrierStatusText?: string | null;
+  progressStatus?: string | null;
+  coverage?: string;
   estimatedDeliveryAt?: string | null;
   carrierName?: string;
   serviceName?: string;
@@ -92,9 +97,23 @@ export function OrderTransportDetails({
           </button>
         </div>
         <p className="mt-3 rounded-xl bg-stone-50 px-3 py-2 text-[10px] leading-relaxed text-stone-600">
-          Eventos disponibilizados pela integração. O Melhor Rastreio pode
-          mostrar movimentações e locais adicionais ainda não enviados ao BBOS.
+          {data?.coverage === "CARRIER_EVENTS"
+            ? "Histórico da transportadora via 17TRACK, a mesma integração usada nas amostras de exportação."
+            : "Eventos disponibilizados pelo Melhor Envio. O histórico detalhado depende do retorno da transportadora."}
         </p>
+        {data?.carrierStatusText && (
+          <p className="mt-3 text-[11px] font-bold text-emerald-900">
+            {data.carrierStatusText}
+            {data.carrierCheckedAt
+              ? ` · consultado em ${formatDate(data.carrierCheckedAt)}`
+              : ""}
+          </p>
+        )}
+        {data?.carrierMessage && (
+          <p className="mt-2 text-[11px] text-stone-600">
+            {data.carrierMessage}
+          </p>
+        )}
         {error && (
           <p
             role="alert"

@@ -67,3 +67,11 @@ test("preserva datas Date retornadas pelo PostgreSQL", () => {
   ]);
   assert.equal(result.events[0]?.occurredAt, "2026-11-30T19:53:00.000Z");
 });
+
+test("inclui movimentações e locais do mesmo rastreio 17TRACK das amostras", () => {
+  const result = transportDetails({externalId:"current",metadata:{carrierTracking:{externalId:"current",checkedAt:"2026-12-01T15:00:00Z",entry:{track_info:{latest_status:{status:"InTransit"},tracking:{providers:[{events:[{time_iso:"2026-12-01T09:39:00-03:00",description:"Seu pacote foi coletado",location:"CO ARACAJU"}]}]}}}}}});
+  assert.equal(result.coverage,"CARRIER_EVENTS");
+  assert.equal(result.events[0]?.location,"CO ARACAJU");
+  assert.equal(result.events[0]?.source,"17TRACK");
+  assert.equal(result.progressStatus,"IN_TRANSIT");
+});

@@ -1,3 +1,4 @@
+import { carrierTransportHistory } from "./carrier-transport-history";
 import { checkoutDecision, ME_GENERATED, readRemoteOrder, retryable, transientStatus } from "./melhor-envio-flow";
 import {
   BadRequestException,
@@ -461,9 +462,10 @@ export class MelhorEnvioShipmentService
     ]);
     const tracking = (Array.isArray(response) ? response[0] : null) || response?.[shipment.externalId] || response?.data?.[0] || response?.data?.[shipment.externalId] || response?.data || response;
     if (!tracking || typeof tracking !== "object" || !tracking.status) throw new ServiceUnavailableException("O Melhor Envio não retornou o rastreio. Tente novamente em instantes.");
+    const carrierHistory = await carrierTransportHistory(shipment, order);
     await this.database.$executeRawUnsafe(
       `UPDATE "Shipment" SET metadata=COALESCE(metadata,'{}'::jsonb) || $3::jsonb,"updatedAt"=NOW() WHERE id=$1 AND "companyId"=$2`,
-      shipment.id, companyId, JSON.stringify({tracking_snapshot:tracking,order_snapshot:order,trackingDetailsCheckedAt:new Date().toISOString()}),
+      shipment.id, companyId, JSON.stringify({...carrierHistory,tracking_snapshot:tracking,order_snapshot:order,trackingDetailsCheckedAt:new Date().toISOString()}),
     );
   }
 

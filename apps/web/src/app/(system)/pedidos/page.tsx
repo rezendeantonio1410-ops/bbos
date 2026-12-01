@@ -456,6 +456,7 @@ function shipmentProgressIndex(
   return Math.max(
     shipment?.postedAt ? 1 : 0,
     statusIndex[String(shipment?.status ?? "")] ?? 0,
+    statusIndex[String(shipment?.transportDetails?.progressStatus ?? "")] ?? 0,
     commercialIndex,
     ...(shipment?.trackingEvents ?? []).map(
       (event) => eventIndex[event.eventType] ?? 0,
