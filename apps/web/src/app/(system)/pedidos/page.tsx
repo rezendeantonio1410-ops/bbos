@@ -1712,7 +1712,7 @@ function NewOrder({
   const [brokerCommissionPercent, setBrokerCommissionPercent] = useState("");
   const [brokerCommissionPerPackage, setBrokerCommissionPerPackage] =
     useState("");
-  const [showTerms, setShowTerms] = useState(true);
+  const [showTerms, setShowTerms] = useState(false);
   const [mobileStep, setMobileStep] = useState<1 | 2 | 3 | 4>(1);
   const [isMobileFlow, setIsMobileFlow] = useState(false);
   const [error, setError] = useState("");
@@ -1850,6 +1850,9 @@ function NewOrder({
   const firstQuote = completeLines.length
     ? quotes[completeLines[0]!.id]
     : undefined;
+  const customerSegment = String(customer?.segment ?? "").toLowerCase();
+  const preferredChannelType = customerSegment.includes("distrib") ? "DISTRIBUIDOR" : customerSegment.includes("cafeter") ? "CAFETERIA" : customerSegment.includes("escrit") ? "ESCRITORIO" : "B2B";
+  const commercialQuote = completeLines.map(line => quotes[line.id]).find(quote => quote?.salesChannelType === preferredChannelType) ?? firstQuote;
   const canApproveNegotiatedPrice = ["ADMIN", "EXECUTIVE"].includes(actorRole);
   const pricedLines = completeLines.map((line) => {
     const quote = quotes[line.id];
@@ -1872,8 +1875,8 @@ function NewOrder({
   const invalidNegotiatedLine = pricedLines.find(
     ({ pricing }) => pricing && !pricing.valid,
   );
-  const isDistributor = firstQuote?.salesChannelType === "DISTRIBUIDOR";
-  const isExport = firstQuote?.salesChannelType === "EXPORTACAO";
+  const isDistributor = commercialQuote?.salesChannelType === "DISTRIBUIDOR";
+  const isExport = commercialQuote?.salesChannelType === "EXPORTACAO";
   const usesPlatformShipping =
     (isSample && !isExport && freightResponsibility === "BISPO") ||
     (!isSample && isDistributor && freightResponsibility === "CUSTOMER");
@@ -3056,23 +3059,18 @@ function NewOrder({
               isMobileFlow && mobileStep !== 3 ? "hidden" : ""
             }`}
           >
-            <button
-              type="button"
-              onClick={() => setShowTerms((value) => !value)}
-              className="flex w-full items-center justify-between px-4 py-3 text-left"
-            >
+            <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
               <div>
-                <p className="text-xs font-bold">Condições do pedido</p>
-                <p className="mt-0.5 text-[10px] text-stone-400">
-                  Frete, entrega, referência e observações.
+                <p className="text-sm font-bold">Frete e entrega</p>
+                <p className="mt-0.5 text-xs text-stone-600">
+                  Escolha como o pedido será recebido.
                 </p>
               </div>
-              <span className="text-xs font-semibold text-violet-700">
-                {showTerms ? "Recolher" : "Editar"}
-              </span>
-            </button>
+              <button type="button" aria-expanded={showTerms} onClick={() => setShowTerms(value => !value)} className="min-h-11 rounded-lg px-3 text-xs font-semibold text-violet-700 hover:bg-violet-50">
+                {showTerms ? "Ocultar campos opcionais" : "Mais condições do pedido"}
+              </button>
+            </div>
 
-            {showTerms && (
               <div className="grid gap-3 border-t p-4 sm:grid-cols-2">
                 {isDistributor && !isSample ? (
                   <div className="sm:col-span-2">
@@ -3117,28 +3115,21 @@ function NewOrder({
                     </div>
                   </div>
                 ) : (
-                  <Field label="Frete">
-                    <select
-                      value={freightResponsibility}
-                      onChange={(event) =>
-                        setFreightResponsibility(
-                          event.target.value as
-                            | ""
-                            | "BISPO"
-                            | "CUSTOMER"
-                            | "CUSTOMER_CARRIER"
-                            | "PICKUP",
-                        )
-                      }
-                    >
-                      <option value="">Selecione</option>
-                      {(!isSample || isExport) && (
-                        <option value="CUSTOMER">Por conta do cliente</option>
-                      )}
-                      <option value="BISPO">Por conta da Bispo</option>
-                      <option value="PICKUP">Retirada na Bispo Coffees</option>
-                    </select>
-                  </Field>
+                  <div className="sm:col-span-2">
+                    <p className="mb-2 text-xs font-semibold text-stone-600">Condição do frete</p>
+                    <div className="grid gap-2 sm:grid-cols-3">
+                      {([
+                        ["CUSTOMER", "Por conta do cliente", "O cliente assume o frete do pedido."],
+                        ["BISPO", "Por conta da Bispo", "A Bispo assume o custo do transporte."],
+                        ["PICKUP", "Retirar na Bispo", "Retirada na Bispo Coffees, sem frete no pedido."],
+                      ] as const).filter(([value]) => value !== "CUSTOMER" || !isSample || isExport).map(([value, title, detail]) => (
+                        <button key={value} type="button" aria-pressed={freightResponsibility === value} onClick={() => setFreightResponsibility(value)} className={`min-h-20 rounded-xl border p-3 text-left transition ${freightResponsibility === value ? "border-emerald-800 bg-emerald-50 ring-1 ring-emerald-800" : "border-stone-200 bg-white hover:border-stone-400"}`}>
+                          <span className="block text-xs font-bold text-stone-900">{title}</span>
+                          <span className="mt-1 block text-[10px] leading-4 text-stone-500">{detail}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                 )}
                 <Field label="Entrega prevista">
                   <input
@@ -3185,7 +3176,7 @@ function NewOrder({
                     fiscal. O pedido não terá valor de frete.
                   </div>
                 )}
-                {!isSample && (
+                {showTerms && !isSample && (
                   <div className="rounded-xl border border-violet-100 bg-violet-50/30 p-3 sm:col-span-2">
                     <p className="text-[10px] font-bold uppercase tracking-wider text-violet-700">
                       Parceiro/corretor e comissão · opcional
@@ -3641,7 +3632,7 @@ function NewOrder({
                     )}
                   </div>
                 )}
-                <Field label="Referência / PO do cliente">
+                {showTerms && <Field label="Referência / PO do cliente">
                   <input
                     value={customerReference}
                     onChange={(event) =>
@@ -3649,7 +3640,7 @@ function NewOrder({
                     }
                     placeholder="Opcional"
                   />
-                </Field>
+                </Field>}
                 {isExport && (
                   <>
                     <Field label="Incoterm">
@@ -3720,7 +3711,7 @@ function NewOrder({
                     )}
                   </>
                 )}
-                <label className="block text-xs font-semibold sm:col-span-2">
+                {showTerms && <label className="block text-xs font-semibold sm:col-span-2">
                   Observações comerciais
                   <textarea
                     rows={2}
@@ -3729,9 +3720,8 @@ function NewOrder({
                     className="mt-2 w-full rounded-xl border px-3 py-3 text-sm"
                     placeholder="Somente o que precisa aparecer no pedido..."
                   />
-                </label>
+                </label>}
               </div>
-            )}
           </section>
 
           {isMobileFlow && mobileStep === 4 && (
