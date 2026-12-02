@@ -4463,6 +4463,9 @@ function OrderDrawer({
       : isTermPayment
         ? billingSummary?.paymentTerms || order.paymentTermsSnapshot || "A prazo"
         : "À vista";
+  // Um quadro de Pagamento só (padrão SAP): Pix pendente e cobrança a prazo juntos.
+  const pixPending = Boolean(manualPix && manualPix.eligible && !manualPix.paid);
+  const termOpen = Boolean(isTermPayment && paymentDue && billingSummary?.openAmount != null && billingSummary.openAmount > 0);
   const deliveryLabel = order.expectedDeliveryDate
     ? formatDeliveryDate(order.expectedDeliveryDate)
     : order.estimatedDeliveryDays
@@ -5055,36 +5058,50 @@ function OrderDrawer({
               </section>
             )}
 
-            {manualPix && manualPix.eligible && !manualPix.paid && (
-              <section className="mt-5 rounded-2xl border border-violet-200 bg-violet-50/70 p-4">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <p className="flex items-center gap-2 text-xs font-bold text-violet-950">
-                      <BadgeDollarSign size={16} /> Aguardando Pix de{" "}
-                      {money.format(manualPix.amount)}
-                    </p>
-                    <p className="mt-1 text-[10px] leading-4 text-violet-800">
-                      Não trava o pedido: pode embalar, faturar e enviar
-                      normalmente. Quando o Pix cair na conta, toque em
-                      Confirmar PIX recebido (só administradores).
-                    </p>
-                  </div>
-                  {!manualPixOpen && (
+            {(pixPending || termOpen) && (
+              <section id="pedido-pagamento" className="mt-5 scroll-mt-28 rounded-2xl border border-stone-200 bg-white p-4">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h3 className="text-[11.5px] font-bold uppercase tracking-[.08em] text-stone-700">Pagamento</h3>
+                  <span className="rounded-full bg-amber-50 px-2.5 py-0.5 text-[11px] font-bold text-amber-800">
+                    {pixPending ? `Aguardando Pix de ${money.format(manualPix!.amount)}` : "Em aberto"}
+                  </span>
+                </div>
+                <dl className="mt-3 grid gap-x-6 gap-y-2 text-[12.5px] sm:grid-cols-3">
+                  <div><dt className="text-[10.5px] font-bold uppercase tracking-[.06em] text-stone-500">Condição</dt><dd className="font-semibold">{paymentLabel}</dd></div>
+                  {paymentDue && <div><dt className="text-[10.5px] font-bold uppercase tracking-[.06em] text-stone-500">Vencimento</dt><dd className="font-semibold">{paymentDue}</dd></div>}
+                  {billingSummary?.openAmount != null && <div><dt className="text-[10.5px] font-bold uppercase tracking-[.06em] text-stone-500">Saldo a receber</dt><dd className="font-semibold">{money.format(billingSummary.openAmount)}</dd></div>}
+                </dl>
+                <p className="mt-2 text-[11.5px] leading-5 text-stone-500">
+                  {pixPending ? "O Pix pendente não trava o pedido: pode embalar, faturar e enviar. Quando cair na conta, confirme aqui (só administradores)." : "O PDF de cobrança traz QR Code Pix, copia e cola e vencimento. Gerar o PDF não confirma o pagamento."}
+                </p>
+                <div className="mt-3 flex flex-wrap items-center gap-2">
+                  {pixPending && !manualPixOpen && (
                     <button
                       type="button"
                       onClick={() => {
                         setManualPixError("");
                         setManualPixOpen(true);
                       }}
-                      className="rounded-xl bg-violet-950 px-4 py-2.5 text-[11px] font-bold text-white"
+                      className="min-h-10 rounded-xl bg-[#111413] px-4 text-[12px] font-bold text-white"
                     >
-                      Confirmar PIX recebido
+                      Confirmar Pix recebido
                     </button>
+                  )}
+                  {termOpen && <OrderBillingPdfButton orderId={order.id} orderNumber={order.orderNumber ?? order.code} />}
+                  {termOpen && canOperate && (
+                    <OrderDueDateChange
+                      orderId={order.id}
+                      currentDueDate={billingSummary?.dueDate ?? null}
+                      onDone={async () => {
+                        await loadBillingSummary();
+                        await onChanged();
+                      }}
+                    />
                   )}
                 </div>
 
-                {manualPixOpen && (
-                  <div className="mt-4 rounded-2xl border border-violet-200 bg-white p-4">
+                {pixPending && manualPix && manualPixOpen && (
+                  <div className="mt-4 rounded-2xl border border-stone-200 bg-stone-50 p-4">
                     <p className="text-xs font-bold text-stone-900">
                       Aprovar recebimento de {money.format(manualPix.amount)}
                     </p>
@@ -5215,34 +5232,15 @@ function OrderDrawer({
                   )}
                 </section>
               )}
-            {isTermPayment && paymentDue && billingSummary?.openAmount != null &&
-              billingSummary.openAmount > 0 && (
-                <section className="mt-5 rounded-2xl border border-emerald-200 bg-emerald-50 p-4">
-                  <p className="text-sm font-bold text-emerald-950">Cobrança a prazo · vence em {paymentDue}</p>
-                  <p className="mt-1 text-xs text-emerald-900">
-                    Saldo em aberto: {money.format(billingSummary.openAmount)}. Documento com QR Code Pix,
-                    copia e cola e vencimento. A geração não confirma pagamento.
-                  </p>
-                  <div className="mt-3">
-                    <OrderBillingPdfButton orderId={order.id} orderNumber={order.orderNumber ?? order.code} />
-                  </div>
-                  {canOperate && (
-                    <OrderDueDateChange
-                      orderId={order.id}
-                      currentDueDate={billingSummary.dueDate ?? null}
-                      onDone={async () => {
-                        await loadBillingSummary();
-                        await onChanged();
-                      }}
-                    />
-                  )}
-                </section>
-              )}
-            <div id="pedido-itens" className="mt-5 scroll-mt-28 space-y-2 sm:mt-6">
+            <section id="pedido-itens" className="mt-5 scroll-mt-28 rounded-2xl border border-stone-200 bg-white p-4">
+              <h3 className="text-[11.5px] font-bold uppercase tracking-[.08em] text-stone-700">Itens</h3>
+              <div className="mt-2 hidden grid-cols-[minmax(0,1fr)_70px_110px_110px] gap-2 border-b border-stone-200 px-1 pb-1.5 text-[10.5px] font-bold uppercase tracking-[.06em] text-stone-500 sm:grid">
+                <span>Produto</span><span>Qtd.</span><span>Preço</span><span className="text-right">Total</span>
+              </div>
               {order.items.map((item) => (
                 <div
                   key={item.id}
-                  className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-2 rounded-xl bg-stone-50 px-3 py-3 text-xs sm:grid-cols-[minmax(0,1fr)_70px_110px_110px] sm:gap-2"
+                  className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1 border-b border-stone-100 px-1 py-2.5 text-[12.5px] last:border-b-0 sm:grid-cols-[minmax(0,1fr)_70px_110px_110px] sm:gap-2"
                 >
                   <strong className="min-w-0 break-words">
                     {item.productName}
@@ -5264,7 +5262,11 @@ function OrderDrawer({
                   </strong>
                 </div>
               ))}
-            </div>
+              <div className="mt-1 flex justify-end gap-6 px-1 pt-2 text-[13px]">
+                <span className="text-stone-500">Total do pedido</span>
+                <strong>{money.format(Number(order.totalAmount))}</strong>
+              </div>
+            </section>
 
             {order.createdByStorefrontPartner && (
               <DirectShipmentCard orderId={order.id} canOperate={canOperate} />
@@ -5487,14 +5489,10 @@ function OrderDrawer({
               </section>
             )}
 
-            <section id="pedido-condicoes" className="mt-5 scroll-mt-28 rounded-2xl border p-4">
-              <p className="text-xs font-bold">Condições comerciais</p>
+            <section id="pedido-condicoes" className="mt-5 scroll-mt-28 rounded-2xl border border-stone-200 bg-white p-4">
+              <h3 className="text-[11.5px] font-bold uppercase tracking-[.08em] text-stone-700">Entrega e condições</h3>
               <div className="mt-3 grid gap-2 sm:grid-cols-2">
-                <MiniValue label="Pagamento" value={paymentLabel} />
-                {paymentDue && <MiniValue label="VENCIMENTO" value={paymentDue} />}
-                {billingSummary?.openAmount != null && (
-                  <MiniValue label="Saldo a receber" value={money.format(billingSummary.openAmount)} />
-                )}
+                {!(pixPending || termOpen) && <MiniValue label="Pagamento" value={paymentLabel} />}
                 <MiniValue label="Frete" value={freightLabel} />
                 <MiniValue label="Entrega" value={deliveryLabel} />
                 {canOperate && ["DRAFT", "CONFIRMED", "RESERVED", "PICKING", "IN_PRODUCTION", "READY_TO_SHIP", "INVOICED"].includes(order.status) && (
@@ -6291,7 +6289,7 @@ function OrderObjectHeader({
   const current = steps.findIndex((step) => !step.done);
   const fiscalText = fiscalStatus === "AUTHORIZED" ? `Autorizada${order.fiscalNumber ? ` nº ${order.fiscalNumber}` : ""}` : fiscalStatus === "ERROR" || s === "INVOICE_ERROR" ? "Erro na NF-e" : s === "READY_TO_SHIP" ? "Pronta para emitir" : s === "INVOICE_REQUESTED" ? "Solicitada" : "Ainda não";
   const go = (id: string) => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
-  const anchors: Array<[string, string]> = [["proxima-acao", "Próxima ação"], ["pedido-itens", "Itens"], ["pedido-condicoes", "Condições"], ...(order.shippingProvider === "MELHOR_ENVIO" ? [["pedido-envio", "Envio"] as [string, string]] : [])];
+  const anchors: Array<[string, string]> = [["proxima-acao", "Próxima ação"], ["pedido-pagamento", "Pagamento"], ["pedido-itens", "Itens"], ["pedido-condicoes", "Entrega"], ...(order.shippingProvider === "MELHOR_ENVIO" ? [["pedido-envio", "Envio"] as [string, string]] : [])];
   return (
     <div className="mt-4 overflow-hidden rounded-2xl border border-stone-200">
       <div className="flex flex-wrap items-center gap-2 border-b border-stone-200 bg-white px-4 py-2.5">
