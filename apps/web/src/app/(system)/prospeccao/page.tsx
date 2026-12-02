@@ -10,8 +10,6 @@ import {
   CheckCircle2,
   Crosshair,
   FileSpreadsheet,
-  Mic,
-  MicOff,
   Navigation,
   Phone,
   Plus,
@@ -22,7 +20,8 @@ import {
 } from "lucide-react";
 import type { CnpjRegistryRecord } from "@/lib/cnpj-registry";
 import { useCnpjRegistryAutofill } from "@/lib/use-cnpj-registry-autofill";
-import { useSpeechDictation } from "@/lib/use-speech-dictation";
+import { useVisitFieldDictation, VisitDictationButton } from "@/components/visit-field-dictation";
+import { appendVisitSpeech } from "@/lib/visit-field-dictation";
 import {
   CONFIDENCE_LABEL,
   MACHINE_LABEL,
@@ -326,6 +325,8 @@ function VisitSheet({ id, onBack, onSaved }: { id: string; onBack: () => void; o
 
   useEffect(() => {
     let cancelled = false;
+    setTranscript("");
+    setPolished(null);
     api<Prospect>(`/api/prospects/${encodeURIComponent(id)}`)
       .then((p) => { if (!cancelled) { setProspect(p); setDraft(draftFrom(p)); } })
       .catch((cause) => setError(cause instanceof Error ? cause.message : "Pré-cadastro não encontrado."));
@@ -365,15 +366,21 @@ function VisitSheet({ id, onBack, onSaved }: { id: string; onBack: () => void; o
     },
   });
 
-  const dictation = useSpeechDictation((text) => {
-    if (!text) return;
-    setTranscript((current) => `${current}${current ? " " : ""}${text}`);
-    setDraft((current) => (current ? { ...current, facts: `${current.facts}${current.facts && !current.facts.endsWith(" ") ? " " : ""}${text}` } : current));
+  type VoiceField = "legalName" | "tradeName" | "contactName" | "currentSupplier" | "address" | "district" | "facts" | "nextAction";
+  const dictation = useVisitFieldDictation<VoiceField>((field, text) => {
+    if (field === "facts") {
+      setTranscript((current) => appendVisitSpeech(current, text));
+      setPolished(null);
+    }
+    setDraft((current) => current ? { ...current, [field]: appendVisitSpeech(current[field], text) } : current);
   });
+  const stopDictation = dictation.stop;
+  useEffect(() => () => stopDictation(), [id, stopDictation]);
+  const voice = (field: VoiceField, label: string) => <VisitDictationButton dictation={dictation} field={field} label={label} disabled={saving || polishing} />;
 
   const polish = async () => {
     if (!draft?.facts.trim()) return;
-    if (dictation.listening) dictation.stop();
+    if (dictation.isBusy()) return setError("Pare a gravação e revise o texto antes de continuar.");
     setPolishing(true);
     setPolishError("");
     try {
@@ -416,9 +423,9 @@ function VisitSheet({ id, onBack, onSaved }: { id: string; onBack: () => void; o
   const save = async () => {
     if (!prospect || !draft) return;
     if (!draft.facts.trim()) { setError("Escreva ou dite o relato da visita."); return; }
+    if (dictation.isBusy()) return setError("Pare a gravação e revise o texto antes de continuar.");
     setSaving(true);
     setError("");
-    if (dictation.listening) dictation.stop();
     const updates: Record<string, unknown> = {
       contactName: draft.contactName,
       phone: draft.phone,
@@ -532,23 +539,23 @@ function VisitSheet({ id, onBack, onSaved }: { id: string; onBack: () => void; o
               <input inputMode="decimal" value={draft.monthlyVolumeKg} onChange={(event) => set("monthlyVolumeKg", event.target.value.replace(/[^\d,.]/g, ""))} placeholder="Ex.: 12" />
             </Field>
             {draft.legalName && (
-              <Field label="Razão social" filled={filledByRegistry.has("legalName")}>
+              <Field voice={voice("legalName", "Razão social")} label="Razão social" filled={filledByRegistry.has("legalName")}>
                 <input value={draft.legalName} onChange={(event) => set("legalName", event.target.value)} />
               </Field>
             )}
             {draft.legalName && (
-              <Field label="Nome fantasia" filled={filledByRegistry.has("tradeName")}>
+              <Field voice={voice("tradeName", "Nome fantasia")} label="Nome fantasia" filled={filledByRegistry.has("tradeName")}>
                 <input value={draft.tradeName} onChange={(event) => set("tradeName", event.target.value)} />
               </Field>
             )}
-            <Field label="Responsável pelas compras"><input value={draft.contactName} onChange={(event) => set("contactName", event.target.value)} /></Field>
+            <Field voice={voice("contactName", "Responsável pelas compras")} label="Responsável pelas compras"><input value={draft.contactName} onChange={(event) => set("contactName", event.target.value)} /></Field>
             <Field label="Telefone" filled={filledByRegistry.has("phone")}><input inputMode="tel" value={draft.phone} onChange={(event) => set("phone", event.target.value)} /></Field>
             <Field label="E-mail" filled={filledByRegistry.has("email")}><input type="email" value={draft.email} onChange={(event) => set("email", event.target.value)} /></Field>
-            <Field label="Fornecedor atual"><input value={draft.currentSupplier} onChange={(event) => set("currentSupplier", event.target.value)} /></Field>
-            <Field label="Endereço" filled={filledByRegistry.has("address")}><input value={draft.address} onChange={(event) => set("address", event.target.value)} /></Field>
+            <Field voice={voice("currentSupplier", "Fornecedor atual")} label="Fornecedor atual"><input value={draft.currentSupplier} onChange={(event) => set("currentSupplier", event.target.value)} /></Field>
+            <Field voice={voice("address", "Endereço")} label="Endereço" filled={filledByRegistry.has("address")}><input value={draft.address} onChange={(event) => set("address", event.target.value)} /></Field>
             <div className="grid grid-cols-[1fr_1.4fr] gap-3">
               <Field label="Número" filled={filledByRegistry.has("addressNumber")}><input value={draft.addressNumber} onChange={(event) => set("addressNumber", event.target.value)} /></Field>
-              <Field label="Bairro" filled={filledByRegistry.has("district")}><input value={draft.district} onChange={(event) => set("district", event.target.value)} /></Field>
+              <Field voice={voice("district", "Bairro")} label="Bairro" filled={filledByRegistry.has("district")}><input value={draft.district} onChange={(event) => set("district", event.target.value)} /></Field>
             </div>
           </div>
           <fieldset className="mt-4">
@@ -580,28 +587,20 @@ function VisitSheet({ id, onBack, onSaved }: { id: string; onBack: () => void; o
           <div className="mt-3">
             <div className="flex items-center justify-between gap-2">
               <label htmlFor="facts" className="text-sm font-semibold text-stone-700">O que aconteceu</label>
-              {dictation.supported && (
-                <button
-                  type="button"
-                  onClick={dictation.listening ? dictation.stop : dictation.start}
-                  aria-pressed={dictation.listening}
-                  className={`inline-flex min-h-11 items-center gap-2 rounded-full px-4 text-sm font-semibold ${dictation.listening ? "animate-pulse bg-rose-600 text-white" : "bg-violet-50 text-violet-800"}`}
-                >
-                  {dictation.listening ? <><MicOff size={17} /> Parar</> : <><Mic size={17} /> Ditar</>}
-                </button>
-              )}
+
             </div>
             <textarea
               id="facts"
               rows={6}
               value={draft.facts}
               onChange={(event) => set("facts", event.target.value)}
-              placeholder={dictation.supported ? "Toque em Ditar e conte como foi a visita, ou escreva aqui." : "Conte como foi a visita."}
+              placeholder={dictation.supported ? "Toque em Gravar relato e conte como foi a visita, ou escreva aqui." : "Conte como foi a visita."}
               className="mt-1 w-full rounded-xl border border-stone-200 px-3 py-3 text-base outline-none sm:text-sm"
             />
-            {dictation.interim && <p className="mt-1 text-sm italic text-stone-500">{dictation.interim}…</p>}
+            {voice("facts", "O que aconteceu")}
+            <p className="mt-2 text-xs text-stone-500">Revise o texto antes de salvar. O arquivo de áudio não é salvo.</p>
             {draft.facts.trim().length > 0 && polished === null && (
-              <button type="button" onClick={() => void polish()} disabled={polishing} className="mt-2 inline-flex min-h-11 items-center gap-2 rounded-xl border border-violet-200 bg-white px-4 text-sm font-semibold text-violet-800 disabled:opacity-60">
+              <button type="button" onClick={() => void polish()} disabled={polishing || dictation.busy} className="mt-2 inline-flex min-h-11 items-center gap-2 rounded-xl border border-violet-200 bg-white px-4 text-sm font-semibold text-violet-800 disabled:opacity-60">
                 <Sparkles size={16} /> {polishing ? "Corrigindo..." : "Corrigir português"}
               </button>
             )}
@@ -620,17 +619,17 @@ function VisitSheet({ id, onBack, onSaved }: { id: string; onBack: () => void; o
                 </div>
               </div>
             )}
-            {dictation.error && <p className="mt-1 text-sm text-rose-700">{dictation.error}</p>}
+
           </div>
           <div className="mt-3 grid gap-3 sm:grid-cols-[1.4fr_1fr]">
-            <Field label="Próxima ação"><input value={draft.nextAction} onChange={(event) => set("nextAction", event.target.value)} placeholder="Ex.: levar amostra para degustação" /></Field>
+            <Field voice={voice("nextAction", "Próxima ação")} label="Próxima ação"><input value={draft.nextAction} onChange={(event) => set("nextAction", event.target.value)} placeholder="Ex.: levar amostra para degustação" /></Field>
             <Field label="Quando"><input type="date" value={draft.nextActionAt} onChange={(event) => set("nextActionAt", event.target.value)} /></Field>
           </div>
         </section>
 
         {error && <p role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{error}</p>}
         <div className="sticky bottom-20 -mx-4 flex justify-end border-t border-stone-100 bg-white/95 px-4 py-3 backdrop-blur sm:-mx-5 sm:px-5 lg:bottom-0 lg:rounded-b-3xl">
-          <button type="button" onClick={() => void save()} disabled={saving} className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-[var(--bbos-coffee-green,#1f5131)] px-6 text-base font-semibold text-white disabled:opacity-60 sm:w-auto">
+          <button type="button" onClick={() => void save()} disabled={saving || dictation.busy} className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-[var(--bbos-coffee-green,#1f5131)] px-6 text-base font-semibold text-white disabled:opacity-60 sm:w-auto">
             <CheckCircle2 size={18} /> {saving ? "Salvando..." : "Salvar visita"}
           </button>
         </div>
@@ -654,8 +653,9 @@ function VisitSheet({ id, onBack, onSaved }: { id: string; onBack: () => void; o
   );
 }
 
-function Field({ label, hint, filled, children }: { label: string; hint?: string; filled?: boolean; children: React.ReactNode }) {
+function Field({ label, hint, filled, children, voice }: { label: string; hint?: string; filled?: boolean; children: React.ReactNode; voice?: React.ReactNode }) {
   return (
+    <div>
     <label className="block text-sm font-semibold text-stone-700">
       <span className="flex items-center gap-1.5">
         {label}
@@ -666,6 +666,8 @@ function Field({ label, hint, filled, children }: { label: string; hint?: string
       </div>
       {hint && <span className="mt-1 block text-xs font-normal text-stone-500">{hint}</span>}
     </label>
+    {voice}
+    </div>
   );
 }
 
