@@ -449,13 +449,13 @@ export class CommandCenterController {
   /**
    * Café verde · visão geral: estoque livre por lote, cobertura no ritmo de
    * torra, compras por situação, custo médio, parcelas a pagar e consumo por
-   * mês. Liderança e indústria.
+   * mês. Liderança, indústria e financeiro.
    */
   @Get("green-overview")
   @Header("Cache-Control", "private, no-store")
   async greenOverview(@Req() req: Request) {
     const actor = await this.actor(req);
-    if (!["ADMIN", "EXECUTIVE", "INDUSTRIAL"].includes(String(actor.role))) throw new ForbiddenException("Visão geral de café verde disponível para liderança e indústria.");
+    if (!["ADMIN", "EXECUTIVE", "INDUSTRIAL", "FINANCE"].includes(String(actor.role))) throw new ForbiddenException("Visão geral de café verde disponível para liderança, indústria e financeiro.");
     const c = actor.companyId;
     const since30 = new Date(Date.now() - 30 * 86_400_000);
     const sixMonths = new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth() - 5, 1, 3));
@@ -489,6 +489,37 @@ export class CommandCenterController {
       `SELECT COALESCE(SUM("greenInputKg"),0)::float AS green,COALESCE(SUM("roastedOutputKg"),0)::float AS roasted
          FROM "ProductionBatch" WHERE "companyId"=$1 AND "completedAt">=NOW()-INTERVAL '90 days'`, c).catch(() => []);
     const lossPercent = weightedLoss(loss90);
+    // Tela Café verde (SAP): compras em trânsito, parcelas com número da compra,
+    // recebido por mês, consumo do período anterior e lotes esperando análise.
+    const since60 = new Date(Date.now() - 60 * 86_400_000);
+    const [openPurchases, payables, receivedMonthly, usedPrev, waitingLots] = await Promise.all([
+      this.database.$queryRawUnsafe<Array<{ id: string; number: string; supplier: string; kg: number; received: number; value: number; expected: string | null; status: string }>>(
+        `SELECT p.id,p."purchaseNumber" AS number,COALESCE(NULLIF(s."tradeName",''),s.name) AS supplier,p."contractedWeightKg"::float AS kg,
+                COALESCE((SELECT SUM(r."netWeightKg") FROM "GreenCoffeeReceipt" r WHERE r."purchaseId"=p.id AND r.status::text='CONFIRMED'),0)::float AS received,
+                p."totalValue"::float AS value,to_char(p."expectedAt",'YYYY-MM-DD') AS expected,p."operationalStatus"::text AS status
+           FROM "GreenCoffeePurchase" p JOIN "Supplier" s ON s.id=p."supplierId"
+          WHERE p."companyId"=$1 AND p."operationalStatus"::text IN ('AWAITING_DELIVERY','PARTIALLY_RECEIVED')
+          ORDER BY p."expectedAt" NULLS LAST LIMIT 8`, c).catch(() => []),
+      this.database.$queryRawUnsafe<Array<{ due: string | null; amount: number; number: string | null; payable: boolean }>>(
+        `SELECT to_char(ap."dueDate",'YYYY-MM-DD') AS due,ap."openAmount"::float AS amount,p."purchaseNumber" AS number,true AS payable
+           FROM "AccountsPayable" ap JOIN "GreenCoffeePurchase" p ON p.id=ap."purchaseId"
+          WHERE ap."companyId"=$1 AND ap.status::text IN ('OPEN','PARTIALLY_PAID','OVERDUE') AND ap."openAmount">0
+         UNION ALL
+         SELECT to_char(i."dueDate",'YYYY-MM-DD'),i.amount::float,p."purchaseNumber",false
+           FROM "GreenCoffeePurchaseInstallment" i JOIN "GreenCoffeePurchase" p ON p.id=i."purchaseId"
+          WHERE p."companyId"=$1 AND i.status::text IN ('PLANNED','COMMITTED') AND i."accountsPayableId" IS NULL
+            AND i."dueDate" >= COALESCE((SELECT "cashStartDate" FROM "FinanceSettings" WHERE "companyId"=$1), '1900-01-01'::date)
+          ORDER BY 1 NULLS LAST LIMIT 12`, c).catch(() => []),
+      this.database.$queryRawUnsafe<Array<{ key: string; kg: number }>>(
+        `SELECT to_char((r."confirmedAt" AT TIME ZONE 'UTC') AT TIME ZONE 'America/Sao_Paulo','YYYY-MM') AS key,COALESCE(SUM(r."netWeightKg"),0)::float AS kg
+           FROM "GreenCoffeeReceipt" r WHERE r."companyId"=$1 AND r."confirmedAt">=$2 AND r.status::text='CONFIRMED' GROUP BY 1`, c, sixMonths).catch(() => []),
+      this.database.$queryRawUnsafe<Array<{ green: number }>>(
+        `SELECT COALESCE(SUM("greenInputKg"),0)::float AS green FROM "ProductionBatch" WHERE "companyId"=$1 AND "completedAt">=$2 AND "completedAt"<$3`, c, since60, since30).catch(() => []),
+      this.database.$queryRawUnsafe<Array<{ id: string; code: string | null; status: string; since: string | null }>>(
+        `SELECT id,code,status::text AS status,to_char("receivedAt",'YYYY-MM-DD') AS since
+           FROM "CoffeeLot" WHERE "companyId"=$1 AND "currentWeightKg">0 AND status::text IN ('RECEIVED','QUALITY_REVIEW','BLOCKED')
+          ORDER BY "receivedAt" LIMIT 10`, c).catch(() => []),
+    ]);
     const freeKg = lots.filter((l) => l.status === "APPROVED").reduce((s, l) => s + Math.max(0, l.current - l.reserved), 0);
     const perDay = (used30[0]?.green ?? 0) / 30;
     const kgBought = purchases.reduce((s, p) => s + p.kg, 0);
@@ -504,6 +535,11 @@ export class CommandCenterController {
       purchases,
       installments,
       monthly,
+      openPurchases,
+      payables,
+      receivedMonthly,
+      usedPrev30: Math.round((usedPrev[0]?.green ?? 0) * 10) / 10,
+      waitingLots,
     };
   }
 
