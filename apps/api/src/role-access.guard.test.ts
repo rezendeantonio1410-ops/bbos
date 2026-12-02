@@ -619,6 +619,7 @@ test("every registered non-public controller has an explicit access policy", () 
     "HealthController",
     "PurchaseAcceptanceController",
     "BlingWebhookController",
+    "ItauPaymentNoticeController",
     "StorefrontShippingController",
     "StorefrontCatalogController",
     "StorefrontCustomerController",
