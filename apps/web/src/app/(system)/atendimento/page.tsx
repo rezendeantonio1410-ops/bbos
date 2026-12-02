@@ -1,5 +1,6 @@
 "use client";
 
+import { useSpeechDictation } from "@/lib/use-speech-dictation";
 import { VisitsTabs } from "@/components/visits-tabs";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -9,6 +10,8 @@ import {
   ClipboardList,
   Clock3,
   History,
+  Mic,
+  MicOff,
   Search,
   Send,
   UserRound,
@@ -104,6 +107,10 @@ export default function AtendimentoPage() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
+  const dictation = useSpeechDictation((text) => {
+    if (text) setFacts((current) => `${current}${current && !current.endsWith(" ") ? " " : ""}${text}`);
+  });
+
   const load = useCallback(async () => {
     setLoading(true);
     setError("");
@@ -150,6 +157,7 @@ export default function AtendimentoPage() {
   }, [load]);
 
   const save = async () => {
+    if (dictation.listening) return setError("Pare o ditado e revise o texto antes de salvar.");
     setError("");
     setNotice("");
     if (!customerId) return setError("Escolha o cliente atendido.");
@@ -336,7 +344,7 @@ export default function AtendimentoPage() {
         <button
           type="button"
           aria-pressed={activePanel === "history"}
-          onClick={() => setActivePanel("history")}
+          onClick={() => { dictation.stop(); setActivePanel("history"); }}
           className={`inline-flex min-h-12 items-center justify-center gap-2 rounded-xl px-3 text-sm font-semibold transition ${activePanel === "history" ? "bg-stone-950 text-white shadow-sm" : "text-stone-600"}`}
         >
           <History size={17} /> Histórico
@@ -363,6 +371,7 @@ export default function AtendimentoPage() {
             <Field label="Cliente *" wide>
               <select
                 value={customerId}
+                disabled={dictation.listening || saving}
                 onChange={(event) => setCustomerId(event.target.value)}
               >
                 <option value="">Selecione o cliente</option>
@@ -440,14 +449,19 @@ export default function AtendimentoPage() {
                 ))}
               </select>
             </Field>
-            <Field label="O que aconteceu *" wide>
-              <textarea
-                rows={5}
-                value={facts}
-                onChange={(event) => setFacts(event.target.value)}
-                placeholder="Necessidade, volume, produtos apresentados, objeções e acordos feitos..."
-              />
-            </Field>
+            <div className="sm:col-span-2">
+              <div className="mb-2 flex items-center justify-between gap-3">
+                <label htmlFor="attendance-facts" className="text-sm font-semibold text-stone-700">O que aconteceu *</label>
+                {dictation.supported && <button type="button" disabled={saving || loading} onClick={dictation.listening ? dictation.stop : dictation.start} aria-pressed={dictation.listening} className={`inline-flex min-h-11 items-center gap-2 rounded-xl px-4 text-sm font-semibold disabled:opacity-50 ${dictation.listening ? "bg-rose-600 text-white" : "bg-violet-50 text-violet-800"}`}>
+                  {dictation.listening ? <><MicOff size={17} /> Parar ditado</> : <><Mic size={17} /> Ditar relato</>}
+                </button>}
+              </div>
+              <textarea id="attendance-facts" rows={5} value={facts} onChange={(event) => setFacts(event.target.value)} placeholder={dictation.supported ? "Toque em Ditar relato e conte como foi a visita, ou escreva aqui." : "Necessidade, volume, produtos apresentados, objeções e acordos feitos..."} className="w-full rounded-xl border border-stone-200 px-3 py-3 text-base outline-none focus:border-violet-500 focus:ring-2 focus:ring-violet-100" />
+              <p className="mt-2 text-xs text-stone-500">{dictation.supported ? "Permita o microfone quando solicitado. Pare o ditado, revise o texto e registre no histórico. O arquivo de áudio não é salvo." : "Se o botão de ditado não aparecer neste navegador, use o microfone do teclado do celular para preencher o relato."}</p>
+              {dictation.listening && <p role="status" className="mt-2 text-sm font-semibold text-rose-700">Ouvindo… Toque em Parar ditado antes de salvar.</p>}
+              {dictation.interim && <p aria-live="polite" className="mt-2 text-sm italic text-stone-500">{dictation.interim}…</p>}
+              {dictation.error && <p role="alert" className="mt-2 text-sm text-rose-700">{dictation.error}</p>}
+            </div>
             <Field label="Próxima ação" wide>
               <input
                 value={nextAction}
@@ -474,7 +488,7 @@ export default function AtendimentoPage() {
           )}
           <button
             type="button"
-            disabled={saving || loading}
+            disabled={saving || loading || dictation.listening}
             onClick={() => void save()}
             className="sticky bottom-3 z-10 mt-5 inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-stone-950 px-4 py-3 text-sm font-semibold text-white shadow-lg disabled:opacity-50 xl:static xl:shadow-none"
           >
