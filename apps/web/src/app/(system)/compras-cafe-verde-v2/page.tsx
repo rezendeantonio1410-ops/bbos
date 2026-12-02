@@ -12,6 +12,8 @@ const ROOT = getApiBaseUrl();
 const API = `${ROOT}/green-coffee-purchases`;
 const input = "w-full rounded-lg border border-[var(--bbos-border)] bg-[var(--bbos-surface-elevated)] px-3 py-2 text-sm text-[var(--bbos-text-primary)] outline-none transition focus:border-[var(--bbos-focus-ring)] focus:ring-2 focus:ring-[var(--bbos-focus-ring)]/15 disabled:cursor-not-allowed disabled:bg-[var(--bbos-surface-subtle)] disabled:opacity-60";
 
+const brazilStates = "AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO".split(" ");
+
 const packagingWeights: Record<string, number | null> = {
   BAG_30_KG: 30,
   BAG_60_KG: 60,
@@ -116,6 +118,14 @@ export default function PurchaseFormV2Page() {
   const [wizardStep, setWizardStep] = useState<1 | 2 | 3>(1);
   const [advancedQuality, setAdvancedQuality] = useState(false);
   const [originUnitId, setOriginUnitId] = useState("");
+  const [addedOriginUnits, setAddedOriginUnits] = useState<Record<string, OriginUnit[]>>({});
+  const [showNewOrigin, setShowNewOrigin] = useState(false);
+  const [newOriginName, setNewOriginName] = useState("");
+  const [newOriginState, setNewOriginState] = useState("");
+  const [newOriginMunicipality, setNewOriginMunicipality] = useState("");
+  const [newOriginRegionId, setNewOriginRegionId] = useState("");
+  const [originError, setOriginError] = useState("");
+  const [savingOrigin, setSavingOrigin] = useState(false);
   const [speciesCode, setSpeciesCode] = useState("");
   const [cultivarId, setCultivarId] = useState("");
   const [supplierContacts, setSupplierContacts] = useState<Contact[]>([]);
@@ -210,6 +220,46 @@ export default function PurchaseFormV2Page() {
       .catch(() => setSupplierContacts([]));
   }, [supplierId, references?.suppliers]);
 
+  useEffect(() => {
+    setShowNewOrigin(false);
+    setNewOriginName("");
+    setNewOriginState("");
+    setNewOriginMunicipality("");
+    setNewOriginRegionId("");
+    setOriginError("");
+  }, [supplierId]);
+
+  const createOrigin = async () => {
+    if (!supplierId || savingOrigin) return;
+    if (!newOriginName.trim() || !newOriginState || !newOriginMunicipality.trim()) {
+      setOriginError("Informe o nome da fazenda, a UF e o município de produção.");
+      return;
+    }
+    const targetSupplierId = supplierId;
+    setSavingOrigin(true);
+    setOriginError("");
+    try {
+      const created = await req<OriginUnit>(`${API}/suppliers/${targetSupplierId}/origin-units`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: newOriginName.trim(), originType: "FARM", country: "Brasil", state: newOriginState, municipality: newOriginMunicipality.trim(), coffeeRegionId: newOriginRegionId || null }),
+      });
+      const region = references?.regions.find((item) => item.id === created.coffeeRegionId);
+      const unit = { ...created, coffeeRegion: region ?? null };
+      setAddedOriginUnits((current) => ({ ...current, [targetSupplierId]: [...(current[targetSupplierId] ?? []).filter((item) => item.id !== unit.id), unit] }));
+      setOriginUnitId(unit.id);
+      setShowNewOrigin(false);
+      setNewOriginName("");
+      setNewOriginMunicipality("");
+      setNewOriginRegionId("");
+      setMessage(`Fazenda ${unit.name} cadastrada e selecionada.`);
+    } catch (cause) {
+      setOriginError(cause instanceof Error ? cause.message : "Não foi possível cadastrar a fazenda.");
+    } finally {
+      setSavingOrigin(false);
+    }
+  };
+
   const createContact = async () => {
     if (!supplierId || !newContactName.trim() || savingContact) return;
     setSavingContact(true);
@@ -250,7 +300,7 @@ export default function PurchaseFormV2Page() {
   const supplierStates = Array.from(new Set((references?.suppliers ?? []).map((item) => item.state?.trim().toUpperCase()).filter((state): state is string => Boolean(state)))).sort();
   const suppliersInState = (references?.suppliers ?? []).filter((item) => item.state?.trim().toUpperCase() === supplierState);
   const supplier = suppliersInState.find((item) => item.id === supplierId);
-  const originUnits = supplier?.originUnits ?? [];
+  const originUnits = [...(supplier?.originUnits ?? []), ...(addedOriginUnits[supplierId] ?? [])];
   const originUnit = originUnits.find((item) => item.id === originUnitId);
   const unitProductions = originUnit?.productions ?? [];
   const availableSpecies = references?.species.filter((item) => !unitProductions.length || unitProductions.some((production) => production.speciesId === item.id)) ?? [];
@@ -280,7 +330,7 @@ export default function PurchaseFormV2Page() {
 
   const submit = async (event: React.FormEvent<HTMLFormElement>, action: "SUBMIT" | "APPROVE" = "SUBMIT") => {
     event.preventDefault();
-    if (submitting || submittedNumber) return;
+    if (submitting || submittedNumber || savingOrigin) return;
     setError("");
     setMessage("");
     if (!supplierState || !supplier || !species) { setWizardStep(1); return setError("Selecione a UF, o fornecedor comercial desse estado e a espécie do café."); }
@@ -376,10 +426,21 @@ export default function PurchaseFormV2Page() {
         <fieldset disabled={Boolean(submittedNumber)} className="contents">
         <div className={wizardStep === 1 ? "block" : "hidden"} aria-hidden={wizardStep !== 1}>
         <Section title="1 · Fornecedor e origem produtiva" tone="origin" icon={MapPinned}>
-          <Field label="UF do fornecedor"><select required className={input} value={supplierState} onChange={(e) => { setSupplierState(e.target.value); setSupplierId(""); setOriginUnitId(""); setSpeciesCode(""); setCultivarId(""); setSupplierContacts([]); setSelectedContactId(""); }}><option value="">Selecione o estado</option>{supplierStates.map((state) => <option key={state} value={state}>{state}</option>)}</select></Field>
-          <Field label="Fornecedor comercial / fiscal"><select required className={input} disabled={!supplierState} value={supplierId} onChange={(e) => { setSupplierId(e.target.value); setOriginUnitId(""); setSpeciesCode(""); setCultivarId(""); }}><option value="">{supplierState ? "Selecione o fornecedor" : "Primeiro selecione a UF"}</option>{suppliersInState.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></Field>
-          <Field label={supplier?.supplierType === "RURAL_PERSON" ? "Fazenda de origem do café" : "Origem produtiva (quando conhecida)"}><select className={input} disabled={!supplierId} value={originUnitId} onChange={(e) => { setOriginUnitId(e.target.value); setSpeciesCode(""); setCultivarId(""); }}><option value="">Não informada — não vincular fazenda</option>{originUnits.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></Field>
+          <Field label="UF do fornecedor"><select required disabled={savingOrigin} className={input} value={supplierState} onChange={(e) => { setSupplierState(e.target.value); setSupplierId(""); setOriginUnitId(""); setSpeciesCode(""); setCultivarId(""); setSupplierContacts([]); setSelectedContactId(""); }}><option value="">Selecione o estado</option>{supplierStates.map((state) => <option key={state} value={state}>{state}</option>)}</select></Field>
+          <Field label="Fornecedor comercial / fiscal"><select required className={input} disabled={!supplierState || savingOrigin} value={supplierId} onChange={(e) => { setSupplierId(e.target.value); setOriginUnitId(""); setSpeciesCode(""); setCultivarId(""); }}><option value="">{supplierState ? "Selecione o fornecedor" : "Primeiro selecione a UF"}</option>{suppliersInState.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></Field>
+          <div><Field label={supplier?.supplierType === "RURAL_PERSON" ? "Fazenda de origem do café" : "Origem produtiva (quando conhecida)"}><select className={input} disabled={!supplierId || savingOrigin} value={originUnitId} onChange={(e) => { setOriginUnitId(e.target.value); setSpeciesCode(""); setCultivarId(""); }}><option value="">Não informada — não vincular fazenda</option>{originUnits.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></Field><button type="button" disabled={!supplierId || savingOrigin} aria-expanded={showNewOrigin} aria-controls="new-purchase-farm" onClick={() => { setShowNewOrigin((value) => !value); setOriginError(""); }} className="mt-1 rounded-lg border border-[var(--bbos-border)] bg-[var(--bbos-surface-elevated)] px-3 py-2 text-xs font-bold text-[var(--bbos-coffee-green)] disabled:opacity-50">+ Cadastrar fazenda</button></div>
           <Field label="Safra"><select required className={input} value={harvest} onChange={(e) => setHarvest(e.target.value)}>{harvestOptions().map((item) => <option key={item}>{item}</option>)}</select></Field>
+          {showNewOrigin && supplier && <div id="new-purchase-farm" onKeyDown={(event) => { if (event.key === "Enter" && !(event.target instanceof HTMLButtonElement)) event.preventDefault(); }} className="rounded-xl border border-[var(--bbos-border)] bg-[var(--bbos-surface-subtle)] p-4 sm:col-span-2 lg:col-span-4">
+            <h3 className="text-sm font-bold">Cadastrar fazenda</h3><p className="mt-1 text-xs text-[var(--bbos-text-secondary)]">Vinculada a {supplier.name}. A UF de produção pode ser diferente da UF do fornecedor.</p>
+            <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+              <Field label="Nome da fazenda *"><input disabled={savingOrigin} className={input} value={newOriginName} onChange={(e) => setNewOriginName(e.target.value)} /></Field>
+              <Field label="UF da fazenda *"><select disabled={savingOrigin} className={input} value={newOriginState} onChange={(e) => { setNewOriginState(e.target.value); setNewOriginRegionId(""); }}><option value="">Selecione a UF de produção</option>{brazilStates.map((state) => <option key={state}>{state}</option>)}</select></Field>
+              <Field label="Município da fazenda *"><input disabled={savingOrigin} className={input} value={newOriginMunicipality} onChange={(e) => setNewOriginMunicipality(e.target.value)} /></Field>
+              <Field label="Região cafeeira (quando conhecida)"><select disabled={!newOriginState || savingOrigin} className={input} value={newOriginRegionId} onChange={(e) => setNewOriginRegionId(e.target.value)}><option value="">Não informada</option>{references?.regions.filter((region) => region.state === newOriginState).map((region) => <option key={region.id} value={region.id}>{region.name}</option>)}</select></Field>
+            </div>
+            {originError && <p role="alert" className="mt-2 text-sm text-[var(--bbos-state-critical)]">{originError}</p>}
+            <div className="mt-3 flex justify-end gap-2"><button type="button" disabled={savingOrigin} onClick={() => setShowNewOrigin(false)} className="rounded-lg border px-3 py-2 text-xs font-bold">Cancelar cadastro</button><button type="button" disabled={savingOrigin || !newOriginName.trim() || !newOriginState || !newOriginMunicipality.trim()} onClick={() => void createOrigin()} className="rounded-lg bg-forest-900 px-4 py-2 text-xs font-bold text-white disabled:opacity-50">{savingOrigin ? "Salvando fazenda..." : "Salvar e selecionar fazenda"}</button></div>
+          </div>}
           {supplier && <div className="rounded-lg border border-[var(--bbos-border)] bg-[var(--bbos-surface-subtle)] px-3 py-2 text-xs text-[var(--bbos-text-secondary)] sm:col-span-2 lg:col-span-4">
             <b className="text-[var(--bbos-text-primary)]">{supplier.supplierType === "RURAL_PERSON" ? "Produtor rural pessoa física" : supplier.supplierType === "COOPERATIVE" ? "Cooperativa" : "Fornecedor comercial / fiscal"}</b>
             {" · "}{supplier.supplierType === "RURAL_PERSON"
