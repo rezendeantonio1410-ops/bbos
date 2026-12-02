@@ -453,12 +453,12 @@ export default function AtendimentoPage() {
               <div className="mb-2 flex items-center justify-between gap-3">
                 <label htmlFor="attendance-facts" className="text-sm font-semibold text-stone-700">O que aconteceu *</label>
                 {dictation.supported && <button type="button" disabled={saving || loading} onClick={dictation.listening ? dictation.stop : dictation.start} aria-pressed={dictation.listening} className={`inline-flex min-h-11 items-center gap-2 rounded-xl px-4 text-sm font-semibold disabled:opacity-50 ${dictation.listening ? "bg-rose-600 text-white" : "bg-violet-50 text-violet-800"}`}>
-                  {dictation.listening ? <><MicOff size={17} /> Parar ditado</> : <><Mic size={17} /> Ditar relato</>}
+                  {dictation.listening ? <><MicOff size={17} /> Parar gravação</> : <><Mic size={17} /> Gravar relato</>}
                 </button>}
               </div>
-              <textarea id="attendance-facts" rows={5} value={facts} onChange={(event) => setFacts(event.target.value)} placeholder={dictation.supported ? "Toque em Ditar relato e conte como foi a visita, ou escreva aqui." : "Necessidade, volume, produtos apresentados, objeções e acordos feitos..."} className="w-full rounded-xl border border-stone-200 px-3 py-3 text-base outline-none focus:border-violet-500 focus:ring-2 focus:ring-violet-100" />
+              <textarea id="attendance-facts" rows={5} value={facts} onChange={(event) => setFacts(event.target.value)} placeholder={dictation.supported ? "Toque em Gravar relato e conte como foi a visita, ou escreva aqui." : "Necessidade, volume, produtos apresentados, objeções e acordos feitos..."} className="w-full rounded-xl border border-stone-200 px-3 py-3 text-base outline-none focus:border-violet-500 focus:ring-2 focus:ring-violet-100" />
               <p className="mt-2 text-xs text-stone-500">{dictation.supported ? "Permita o microfone quando solicitado. Pare o ditado, revise o texto e registre no histórico. O arquivo de áudio não é salvo." : "Se o botão de ditado não aparecer neste navegador, use o microfone do teclado do celular para preencher o relato."}</p>
-              {dictation.listening && <p role="status" className="mt-2 text-sm font-semibold text-rose-700">Ouvindo… Toque em Parar ditado antes de salvar.</p>}
+              {dictation.listening && <p role="status" className="mt-2 text-sm font-semibold text-rose-700">Ouvindo… Toque em Parar gravação antes de salvar.</p>}
               {dictation.interim && <p aria-live="polite" className="mt-2 text-sm italic text-stone-500">{dictation.interim}…</p>}
               {dictation.error && <p role="alert" className="mt-2 text-sm text-rose-700">{dictation.error}</p>}
             </div>
