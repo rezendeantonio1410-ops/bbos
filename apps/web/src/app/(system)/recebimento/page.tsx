@@ -8,7 +8,7 @@ import {
   PackageOpen,
   X,
 } from "lucide-react";
-import { Badge, Button, Card } from "@bbos/ui";
+import { Button, Card } from "@bbos/ui";
 import { fetchSessionIdentity, type SessionIdentity } from "@/lib/auth-session";
 import { getApiBaseUrl } from "@/lib/api-url";
 import { LotLinesPicker } from "@/components/lot-lines-picker";
@@ -61,13 +61,16 @@ type FiscalDocument = { id: string; number: string | null; accessKey: string; st
 type Row = {
   id: string;
   receiptNumber: string;
+  confirmedAt?: string | null;
+  purchaseId?: string | null;
+  warehouse?: { name?: string } | null;
   qualityStatus: string;
   netWeightKg: string;
   origin: string;
   stockBalanceKg: number;
   supplier: O;
-  coffeeLot: { id: string; code: string };
-  labSample?: { sampleNumber: string };
+  coffeeLot: { id: string; code: string; status?: string };
+  labSample?: { sampleNumber: string; status?: string };
 };
 type ReceiptResult = {
   receiptNumber: string;
@@ -661,13 +664,21 @@ function Wizard({
     </div>
   );
 }
+const QUALITY: Record<string, [string, string]> = {
+  AWAITING_ANALYSIS: ["⏳ em quarentena", "bg-[#fff4e5] text-[#e76500]"],
+  APPROVED: ["✓ aprovado", "bg-[#e7f4ea] text-[#256f3a]"],
+  APPROVED_WITH_RESTRICTION: ["✓ aprovado com restrição", "bg-[#e8f1fb] text-[#0a6ed1]"],
+  BLOCKED: ["⛔ bloqueado", "bg-[#fde8e8] text-[#aa0808]"],
+  REJECTED: ["⛔ recusado", "bg-[#fde8e8] text-[#aa0808]"],
+};
 export default function Page() {
   const [o, setO] = useState<Opt | null>(null),
     [rows, setRows] = useState<Row[]>([]),
     [open, setOpen] = useState(false),
     [msg, setMsg] = useState(""),
     [err, setErr] = useState(""),
-    [selectedPurchaseId, setSelectedPurchaseId] = useState("");
+    [selectedPurchaseId, setSelectedPurchaseId] = useState(""),
+    [tab, setTab] = useState<"WAITING" | "PARTIAL" | "QUARANTINE" | "DONE">("WAITING");
   const load = () =>
     Promise.all([
       req<Opt>(`${API}/options`, { credentials: "include" }),
@@ -693,66 +704,100 @@ export default function Page() {
     () => rows.reduce((s, r) => s + Number(r.netWeightKg), 0),
     [rows],
   );
+  const today = new Date(Date.now() - 3 * 3_600_000).toISOString().slice(0, 10);
+  const waiting = (o?.purchases ?? []).filter((p) => Number(p.receivedKg) <= 0);
+  const partial = (o?.purchases ?? []).filter((p) => Number(p.receivedKg) > 0);
+  const toReceive = (o?.purchases ?? []).reduce((sum, p) => sum + Number(p.balanceKg), 0);
+  const quarantine = rows.filter((r) => r.qualityStatus === "AWAITING_ANALYSIS");
+  const done = rows.filter((r) => r.qualityStatus !== "AWAITING_ANALYSIS");
+  const monthRows = rows.filter((r) => (r.confirmedAt ?? "").slice(0, 7) === today.slice(0, 7));
+  const monthKg = monthRows.reduce((sum, r) => sum + Number(r.netWeightKg), 0);
+  const oldest = quarantine.map((r) => r.confirmedAt).filter(Boolean).sort()[0];
+  const oldestDays = oldest ? Math.max(0, Math.round((Date.parse(today) - Date.parse(oldest.slice(0, 10))) / 86_400_000)) : null;
   return (
-    <div className="mx-auto max-w-[1480px]">
-      <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <p className="text-xs font-bold uppercase text-forest-700">
-            <PackageOpen className="inline" size={15} /> Processo operacional
-          </p>
-          <h1 className="mt-2 text-3xl font-bold">Recebimento de café verde</h1>
-          <p className="mt-2 text-sm text-stone-500">Fila operacional de entradas vinculadas a compras confirmadas.</p>
+    <div className="mx-auto max-w-[1280px] text-[#1d2d3e]">
+      {msg && <p className="mb-3 rounded-lg border border-[#b9dcc3] bg-[#e7f4ea] px-3 py-2 text-[12.5px] text-[#256f3a]">{msg}</p>}
+      {err && <p className="mb-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[12.5px] text-red-700">{err}</p>}
+      <section className="overflow-hidden rounded-xl border border-[#d9e1e8] bg-white">
+        <div className="flex flex-wrap items-start justify-between gap-3 px-4 pb-2.5 pt-3.5 sm:px-5">
+          <div>
+            <p className="text-[11.5px] text-[#556b82]"><Link href="/cafe-verde" className="hover:text-[#0a6ed1]">Compras</Link> › Recebimento</p>
+            <h1 className="mt-0.5 text-[21px] font-bold">Recebimento de café verde</h1>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Link href="/compras-cafe-verde" className="inline-flex min-h-9 items-center rounded-lg border border-[#d9e1e8] bg-white px-3 text-[12px] font-bold text-[#0a6ed1]">Compras</Link>
+            <button type="button" disabled={!o?.purchases.length} onClick={() => { setSelectedPurchaseId(waiting[0]?.id ?? partial[0]?.id ?? ""); setOpen(true); }} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-[#0e191d] px-3.5 text-[12px] font-bold text-white disabled:opacity-40"><PackageOpen size={14} />Registrar entrada</button>
+          </div>
         </div>
-      </header>
-      {msg && (
-        <p className="mt-5 rounded-xl bg-emerald-50 p-4 text-sm text-emerald-800">
-          {msg}
-        </p>
-      )}
-      {err && (
-        <p className="mt-5 rounded-xl bg-red-50 p-4 text-sm text-red-700">
-          {err}
-        </p>
-      )}
-      <div className="mt-7 flex flex-wrap gap-2"><button className="min-h-11 rounded-xl bg-forest-900 px-4 text-sm font-bold text-white">Aguardando entrada ({o?.purchases.length ?? 0})</button><button className="min-h-11 rounded-xl border px-4 text-sm font-semibold">Recebimento parcial</button><button className="min-h-11 rounded-xl border px-4 text-sm font-semibold">Em quarentena</button><button className="min-h-11 rounded-xl border px-4 text-sm font-semibold">Laboratório</button><button className="min-h-11 rounded-xl border px-4 text-sm font-semibold">Concluídos</button></div>
-      <div className="mt-5 grid gap-4 sm:grid-cols-3">
-        <Card className="p-5">
-          Recebimentos<b className="mt-2 block text-xl">{rows.length}</b>
-        </Card>
-        <Card className="p-5">
-          Peso físico<b className="mt-2 block text-xl">{kg} kg</b>
-        </Card>
-        <Card className="p-5">
-          Em quarentena
-          <b className="mt-2 block text-xl">
-            {rows.filter((r) => r.qualityStatus === "AWAITING_ANALYSIS").length}
-          </b>
-        </Card>
-      </div>
-      <section className="mt-7"><div className="mb-3"><h2 className="text-lg font-bold">Aguardando entrada</h2><p className="text-sm text-stone-500">Compras aprovadas, confirmadas e com saldo físico disponível.</p></div><div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{o?.purchases.map((purchase) => <button key={purchase.id} type="button" onClick={() => { setSelectedPurchaseId(purchase.id); setOpen(true); }} className="rounded-2xl border border-amber-200 bg-white p-5 text-left shadow-sm transition hover:-translate-y-0.5 hover:border-amber-400 focus:outline-none focus:ring-2 focus:ring-amber-500"><div className="flex items-start justify-between gap-3"><div><p className="text-xs font-bold uppercase tracking-wide text-forest-700">{purchase.purchaseNumber}</p><h3 className="mt-1 text-lg font-bold">{purchase.supplier.name}</h3></div><span className="rounded-full bg-amber-50 px-2.5 py-1 text-xs font-bold text-amber-800">Pronto para recebimento</span></div><p className="mt-3 text-sm text-stone-600">{displayEnum(purchase.qualityCategory)} · {speciesDisplay[purchase.species] ?? displayEnum(purchase.species)} · {displayEnum(purchase.variety)}</p><div className="mt-4 grid grid-cols-3 gap-3 text-xs"><span><small className="block text-stone-500">Contratado</small><b>{purchase.contractedWeightKg} kg · {purchase.volumeQuantity} volumes</b></span><span><small className="block text-stone-500">Recebido</small><b>{purchase.receivedKg} kg</b></span><span><small className="block text-stone-500">Saldo</small><b>{purchase.balanceKg} kg</b></span></div><p className="mt-4 text-xs text-stone-500">{purchase.expectedAt ? `Entrega prevista: ${new Date(purchase.expectedAt).toLocaleDateString("pt-BR")}` : "Entrega ainda não programada"}</p></button>)}</div>{o && o.purchases.length === 0 && <Card className="p-6 text-sm text-stone-500">Nenhuma compra elegível aguardando entrada.</Card>}</section>
-      <div className="mt-7 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-        {rows.map((r) => (
-          <Card key={r.id} className="p-5">
-            <div className="flex justify-between">
-              <b>{r.receiptNumber}</b>
-              <Badge tone="warning">{r.qualityStatus}</Badge>
+        <dl className="grid grid-cols-2 border-t border-[#d9e1e8] lg:grid-cols-4">
+          {[
+            { label: "A receber", value: `${Math.round(toReceive).toLocaleString("pt-BR")} kg`, note: `${o?.purchases.length ?? 0} compra(s)` },
+            { label: "Recebido no mês", value: `${Math.round(monthKg).toLocaleString("pt-BR")} kg`, note: `${monthRows.length} entrada(s)` },
+            { label: "Em quarentena", value: String(quarantine.length), note: oldestDays !== null ? `mais antigo há ${oldestDays} dia(s)` : "nenhum lote esperando", warn: quarantine.length > 0 },
+            { label: "Saldo físico", value: `${Math.round(kg).toLocaleString("pt-BR")} kg`, note: `${rows.length} entrada(s) registradas` },
+          ].map((k) => (
+            <div key={k.label} className="border-b border-r border-[#d9e1e8] px-4 py-2.5 lg:border-b-0 lg:last:border-r-0 sm:px-5">
+              <dt className="text-[10.5px] font-bold uppercase tracking-[.06em] text-[#556b82]">{k.label}</dt>
+              <dd className={`mt-0.5 text-[18px] font-bold ${k.warn ? "text-[#e76500]" : ""}`}>{k.value}</dd>
+              <dd className="text-[11.5px] text-[#556b82]">{k.note}</dd>
             </div>
-            <h3 className="mt-2 font-bold">{r.coffeeLot.code}</h3>
-            <p className="mt-2 text-sm">
-              {r.supplier.name} · {r.origin}
-            </p>
-            <p className="mt-3 text-xs">
-              {r.netWeightKg} kg · saldo por movimentos {r.stockBalanceKg} kg
-            </p>
-            <a
-              href={`/estoque?lot=${r.coffeeLot.id}`}
-              className="mt-3 inline-block min-h-11 text-xs font-bold text-forest-700"
-            >
-              Ver lote e rastreabilidade →
-            </a>
-          </Card>
-        ))}
-      </div>
+          ))}
+        </dl>
+        <nav aria-label="Fila de recebimento" className="flex gap-1 overflow-x-auto border-t border-[#d9e1e8] px-2 sm:px-3">
+          {([["WAITING", "Aguardando entrada", waiting.length], ["PARTIAL", "Recebimento parcial", partial.length], ["QUARANTINE", "Em quarentena", quarantine.length], ["DONE", "Entradas concluídas", done.length]] as const).map(([key, label, count]) => (
+            <button key={key} type="button" onClick={() => setTab(key)} aria-pressed={tab === key} className={`whitespace-nowrap border-b-[3px] px-2.5 py-2 text-[12.5px] font-semibold ${tab === key ? "border-[#0a6ed1] text-[#0a6ed1]" : "border-transparent text-[#556b82] hover:text-[#1d2d3e]"}`}>
+              {label}<span className="ml-1.5 rounded-full bg-[#eef1f4] px-1.5 text-[10.5px] text-[#1d2d3e]">{count}</span>
+            </button>
+          ))}
+        </nav>
+        <div className="overflow-x-auto">
+          {(tab === "WAITING" || tab === "PARTIAL") ? (
+            <table className="w-full min-w-[760px] text-[12.5px]">
+              <thead><tr className="border-t border-[#d9e1e8] bg-[#f5f6f7] text-left text-[10.5px] uppercase tracking-[.05em] text-[#556b82]"><th className="px-4 py-2 font-bold sm:px-5">Compra</th><th className="px-3 py-2 font-bold">Fornecedor</th><th className="px-3 py-2 font-bold">Café</th><th className="px-3 py-2 text-right font-bold">Contratado</th><th className="px-3 py-2 text-right font-bold">Recebido</th><th className="px-3 py-2 text-right font-bold">Falta</th><th className="px-3 py-2 font-bold">Previsão</th><th className="px-4 py-2 sm:px-5" /></tr></thead>
+              <tbody>
+                {(tab === "WAITING" ? waiting : partial).length === 0 && <tr><td colSpan={8} className="px-5 py-8 text-center text-[#556b82]">{tab === "WAITING" ? "Nenhuma compra aguardando entrada." : "Nenhuma compra recebida pela metade."}</td></tr>}
+                {(tab === "WAITING" ? waiting : partial).map((purchase) => {
+                  const late = purchase.expectedAt && purchase.expectedAt.slice(0, 10) < today;
+                  return (
+                    <tr key={purchase.id} className="border-t border-[#eef1f4] hover:bg-[#f7f9fb]">
+                      <td className="px-4 py-2 sm:px-5"><Link href={`/compras-cafe-verde/${purchase.id}`} className="font-bold hover:text-[#0a6ed1]">{purchase.purchaseNumber}</Link><span className="block text-[11px] text-[#556b82]">safra {purchase.harvest}</span></td>
+                      <td className="px-3 py-2">{purchase.supplier.name}</td>
+                      <td className="px-3 py-2">{[speciesDisplay[purchase.species] ?? displayEnum(purchase.species), purchase.variety ? displayEnum(purchase.variety.toLowerCase()) : null].filter(Boolean).join(" · ")}</td>
+                      <td className="px-3 py-2 text-right">{Number(purchase.contractedWeightKg).toLocaleString("pt-BR")} kg<span className="block text-[11px] text-[#556b82]">{purchase.volumeQuantity} volume(s)</span></td>
+                      <td className="px-3 py-2 text-right">{Number(purchase.receivedKg).toLocaleString("pt-BR")} kg</td>
+                      <td className="px-3 py-2 text-right font-bold">{Number(purchase.balanceKg).toLocaleString("pt-BR")} kg</td>
+                      <td className={`px-3 py-2 ${late ? "font-bold text-[#aa0808]" : ""}`}>{purchase.expectedAt ? `${late ? "atrasada · " : ""}${new Date(purchase.expectedAt).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" })}` : "sem data"}</td>
+                      <td className="px-4 py-2 text-right sm:px-5"><button type="button" onClick={() => { setSelectedPurchaseId(purchase.id); setOpen(true); }} className="whitespace-nowrap text-[12px] font-bold text-[#0a6ed1] hover:underline">Receber ›</button></td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          ) : (
+            <table className="w-full min-w-[760px] text-[12.5px]">
+              <thead><tr className="border-t border-[#d9e1e8] bg-[#f5f6f7] text-left text-[10.5px] uppercase tracking-[.05em] text-[#556b82]"><th className="px-4 py-2 font-bold sm:px-5">Entrada</th><th className="px-3 py-2 font-bold">Lote</th><th className="px-3 py-2 font-bold">Fornecedor / origem</th><th className="px-3 py-2 text-right font-bold">Peso líquido</th><th className="px-3 py-2 text-right font-bold">Saldo</th><th className="px-3 py-2 font-bold">Data</th><th className="px-3 py-2 font-bold">Qualidade</th><th className="px-4 py-2 sm:px-5" /></tr></thead>
+              <tbody>
+                {(tab === "QUARANTINE" ? quarantine : done).length === 0 && <tr><td colSpan={8} className="px-5 py-8 text-center text-[#556b82]">{tab === "QUARANTINE" ? "Nenhum lote em quarentena." : "Nenhuma entrada concluída ainda."}</td></tr>}
+                {(tab === "QUARANTINE" ? quarantine : done).map((r) => {
+                  const q = QUALITY[r.qualityStatus] ?? [r.qualityStatus.toLowerCase(), "bg-stone-100 text-stone-600"];
+                  return (
+                    <tr key={r.id} className="border-t border-[#eef1f4] hover:bg-[#f7f9fb]">
+                      <td className="px-4 py-2 font-bold sm:px-5">{r.receiptNumber}{r.labSample?.sampleNumber && <span className="block text-[11px] font-normal text-[#556b82]">amostra {r.labSample.sampleNumber}</span>}</td>
+                      <td className="px-3 py-2">{r.coffeeLot.code}</td>
+                      <td className="px-3 py-2">{r.supplier.name}<span className="block text-[11px] text-[#556b82]">{r.origin}</span></td>
+                      <td className="px-3 py-2 text-right">{Number(r.netWeightKg).toLocaleString("pt-BR")} kg</td>
+                      <td className="px-3 py-2 text-right">{Math.round(r.stockBalanceKg).toLocaleString("pt-BR")} kg</td>
+                      <td className="px-3 py-2">{r.confirmedAt ? new Date(r.confirmedAt).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" }) : "—"}</td>
+                      <td className="px-3 py-2"><span className={`whitespace-nowrap rounded-full px-2 py-px text-[11px] font-bold ${q[1]}`}>{q[0]}</span></td>
+                      <td className="px-4 py-2 text-right sm:px-5"><Link href={r.qualityStatus === "AWAITING_ANALYSIS" ? "/laboratorio" : `/estoque?lot=${r.coffeeLot.id}`} className="whitespace-nowrap text-[12px] font-bold text-[#0a6ed1] hover:underline">{r.qualityStatus === "AWAITING_ANALYSIS" ? "Analisar ›" : "Ver lote ›"}</Link></td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          )}
+        </div>
+      </section>
       {open && o && o.purchases.length > 0 && (
         <Wizard
           o={o}
