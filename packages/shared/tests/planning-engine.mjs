@@ -70,3 +70,16 @@ test("pesos e sazonalidade do histórico", () => {
   assert.deepEqual(seasonalityFromHistory([100, 200, 300, null]), [50, 100, 150, 100, 100, 100, 100, 100, 100, 100, 100, 100]);
   assert.deepEqual(seasonalityFromHistory([100]), Array(12).fill(100));
 });
+
+import { sanitizeAssumptions } from "../dist/planning-engine.js";
+test("premissas da tela são limpas e limitadas", () => {
+  const a = sanitizeAssumptions({ revenueMode: "x", annualRevenue: "-5", contributionMarginPercent: 300, people: [{ name: "  Ana ", monthlySalary: "3000", startMonth: 15 }], seasonality: [1, 2], channels: [{ label: "ML", sharePercent: 30, weights: Array(12).fill(50) }] });
+  assert.equal(a.revenueMode, "revenue");
+  assert.equal(a.annualRevenue, 0);
+  assert.equal(a.contributionMarginPercent, 95);
+  assert.equal(a.people[0].name, "Ana");
+  assert.equal(a.people[0].startMonth, 12);
+  assert.equal(a.people[0].chargesPercent, 70);
+  assert.equal(a.seasonality.length, 12);
+  assert.equal(a.channels[0].weights.length, 12);
+});

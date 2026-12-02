@@ -155,3 +155,44 @@ export function seasonalityFromHistory(monthlyRevenue: Array<number | null | und
   const avg = known.reduce((t, v) => t + v, 0) / known.length;
   return values.map((v) => (v > 0 ? Math.round((v / avg) * 100) : 100));
 }
+
+const num = (v: unknown, min: number, max: number, fallback = 0) => {
+  const n = Number(v);
+  return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback;
+};
+const text = (v: unknown, max = 80) => (typeof v === "string" ? v.trim().slice(0, max) : "");
+
+/** Valida e limpa premissas vindas da tela (o servidor guarda só isto). */
+export function sanitizeAssumptions(raw: unknown): PlanningAssumptions {
+  const r = (raw ?? {}) as Record<string, unknown>;
+  const arr = (v: unknown, limit: number) => (Array.isArray(v) ? v.slice(0, limit) : []);
+  const weights = (v: unknown) => (Array.isArray(v) && v.length === 12 ? v.map((x) => num(x, 0, 1000, 100)) : null);
+  return {
+    revenueMode: r.revenueMode === "profit" ? "profit" : "revenue",
+    annualRevenue: num(r.annualRevenue, 0, 1e9),
+    desiredMonthlyProfit: num(r.desiredMonthlyProfit, 0, 1e8),
+    contributionMarginPercent: num(r.contributionMarginPercent, 0, 95, 40),
+    proLaboreMonthly: num(r.proLaboreMonthly, 0, 1e7),
+    people: arr(r.people, 200).map((p, i) => {
+      const x = (p ?? {}) as Record<string, unknown>;
+      return { id: text(x.id, 40) || `p${i}`, name: text(x.name), role: text(x.role), monthlySalary: num(x.monthlySalary, 0, 1e6), chargesPercent: num(x.chargesPercent, 0, 200, 70), startMonth: Math.round(num(x.startMonth, 1, 12, 1)), endMonth: x.endMonth == null || x.endMonth === "" ? null : Math.round(num(x.endMonth, 1, 12, 12)) };
+    }),
+    expenses: arr(r.expenses, 200).map((e, i) => {
+      const x = (e ?? {}) as Record<string, unknown>;
+      return { id: text(x.id, 40) || `e${i}`, label: text(x.label), monthly: num(x.monthly, 0, 1e8), startMonth: Math.round(num(x.startMonth, 1, 12, 1)) };
+    }),
+    marketingMonthly: num(r.marketingMonthly, 0, 1e8),
+    marketingPercentOfRevenue: num(r.marketingPercentOfRevenue, 0, 50),
+    seasonality: weights(r.seasonality) ?? Array.from({ length: 12 }, () => 100),
+    lines: arr(r.lines, 30).map((l, i) => {
+      const x = (l ?? {}) as Record<string, unknown>;
+      return { key: text(x.key, 40) || `L${i}`, label: text(x.label) || `Linha ${i + 1}`, sharePercent: num(x.sharePercent, 0, 100), pricePerKg: x.pricePerKg == null || x.pricePerKg === "" ? null : num(x.pricePerKg, 0, 1e5), marginPercent: x.marginPercent == null || x.marginPercent === "" ? null : num(x.marginPercent, -100, 100) };
+    }),
+    channels: arr(r.channels, 30).map((c, i) => {
+      const x = (c ?? {}) as Record<string, unknown>;
+      return { key: text(x.key, 40) || `C${i}`, label: text(x.label) || `Canal ${i + 1}`, sharePercent: num(x.sharePercent, 0, 100), weights: weights(x.weights) };
+    }),
+    scenarioRevenueFactor: num(r.scenarioRevenueFactor, 0.1, 5, 1),
+    scenarioMarginDelta: num(r.scenarioMarginDelta, -50, 50, 0),
+  };
+}

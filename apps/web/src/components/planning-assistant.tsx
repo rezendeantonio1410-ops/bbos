@@ -1,0 +1,548 @@
+"use client";
+
+import * as React from "react";
+import { Plus, Save, Send, Trash2 } from "lucide-react";
+import { computePlan, type PlanningAssumptions, type PlanningResult } from "@bbos/shared";
+import { getApiBaseUrl } from "@/lib/api-url";
+
+/**
+ * Assistente de planejamento (padrão SAP, com o melhor de cada sistema):
+ * versões e árvore de metas (SAP), DRE projetada mês a mês (Oracle), pessoas
+ * com salário, encargos e mês de início (Workday), cenários e recálculo na
+ * hora (Anaplan). Linhas e canais com sazonalidade de cada canal.
+ */
+
+type Channel = { key: string; label: string; revenue12m: number; sharePercent: number; monthly: number[]; seasonality: number[] };
+type Line = { line: string; revenue: number; kg: number; pricePerKg: number | null; marginPercent: number | null };
+type Scenario = { id: string; name: string; kind: string; status: string; assumptions: PlanningAssumptions; appliedAt: string | null; updatedByName: string | null; updatedAt: string };
+type PlanningData = {
+  year: number;
+  history: {
+    window: string;
+    revenue12m: number;
+    monthly: number[];
+    seasonality: number[];
+    channels: Channel[];
+    marginPercent: number | null;
+    fixed: { rent: number; marketing: number; payroll: number; other: number };
+    monthlyRevenue90: number;
+    lines: Line[];
+    previousYear: Array<number | null>;
+    baseline: { lockedAt: string; lockedBy: string | null } | null;
+  };
+  scenarios: Scenario[];
+};
+
+const API = () => `${getApiBaseUrl()}/bi/planning`;
+const MONTHS = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"];
+const LINE_LABEL: Record<string, string> = { SUPERIOR: "Superior", GOURMET: "Gourmet", CLASSICOS: "Clássicos", EPICOS: "Épicos", RAROS: "Raros", GREEN_COFFEE: "Café verde" };
+/** Paleta categórica validada (ordem fixa). */
+const PALETTE = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#6a4ce2"];
+const OTHER = "#a8a29e";
+const brl = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
+const brlK = (v: number) => (Math.abs(v) >= 1_000_000 ? `R$ ${(v / 1_000_000).toLocaleString("pt-BR", { maximumFractionDigits: 2 })} mi` : Math.abs(v) >= 1000 ? `R$ ${Math.round(v / 1000).toLocaleString("pt-BR")} mil` : brl(v));
+const KEY_DATES: Record<number, string> = { 1: "Férias · recompra da carteira", 2: "Carnaval · kits para eventos", 3: "Volta às aulas e aos escritórios", 4: "Páscoa · presentes", 5: "Dia das Mães · Épicos e Raros", 6: "Dia dos Namorados · kits", 8: "Dia dos Pais · presentes", 10: "Dia Internacional do Café (1/10)", 11: "Black Friday · loja e Mercado Livre", 12: "Natal · cestas e corporativo" };
+const SCENARIOS = [
+  { kind: "PESSIMISTIC", label: "Pessimista", factor: 0.85, delta: -2 },
+  { kind: "BASE", label: "Base", factor: 1, delta: 0 },
+  { kind: "OPTIMISTIC", label: "Otimista", factor: 1.15, delta: 1 },
+] as const;
+
+function defaultsFrom(data: PlanningData): PlanningAssumptions {
+  const h = data.history;
+  const lineTotal = h.lines.reduce((t, l) => t + l.revenue, 0);
+  return {
+    revenueMode: "revenue",
+    annualRevenue: Math.round((h.revenue12m || h.monthlyRevenue90 * 12) / 1000) * 1000,
+    desiredMonthlyProfit: 0,
+    contributionMarginPercent: h.marginPercent ?? 40,
+    proLaboreMonthly: 0,
+    people: [],
+    expenses: [
+      ...(h.fixed.rent ? [{ id: "rent", label: "Aluguel", monthly: h.fixed.rent }] : []),
+      ...(h.fixed.other ? [{ id: "other", label: "Outras despesas fixas", monthly: h.fixed.other }] : []),
+    ],
+    marketingMonthly: h.fixed.marketing || 0,
+    marketingPercentOfRevenue: 0,
+    seasonality: h.seasonality,
+    lines: h.lines.map((l) => ({ key: l.line, label: LINE_LABEL[l.line] ?? l.line, sharePercent: lineTotal > 0 ? Math.round((l.revenue / lineTotal) * 1000) / 10 : 0, pricePerKg: l.pricePerKg, marginPercent: l.marginPercent })),
+    channels: h.channels.map((c) => ({ key: c.key, label: c.label, sharePercent: c.sharePercent, weights: c.seasonality })),
+    scenarioRevenueFactor: 1,
+    scenarioMarginDelta: 0,
+  };
+}
+
+export function PlanningAssistant() {
+  const nowYear = new Date(Date.now() - 3 * 3_600_000).getUTCFullYear();
+  const [year, setYear] = React.useState(nowYear + 1);
+  const [data, setData] = React.useState<PlanningData | null>(null);
+  const [error, setError] = React.useState("");
+  const [message, setMessage] = React.useState("");
+  const [busy, setBusy] = React.useState("");
+  const [name, setName] = React.useState("Base");
+  const [kind, setKind] = React.useState("BASE");
+  const [a, setA] = React.useState<PlanningAssumptions | null>(null);
+  const [dirty, setDirty] = React.useState(false);
+  const [tab, setTab] = React.useState<"dre" | "receita" | "pessoas" | "despesas" | "sazonalidade" | "cenarios">("dre");
+
+  const load = React.useCallback(async (y: number, keepName?: string) => {
+    setError("");
+    try {
+      const response = await fetch(`${API()}?year=${y}`, { credentials: "include", cache: "no-store" });
+      if (!response.ok) throw new Error(response.status === 403 ? "O planejamento é só para a diretoria." : "Não foi possível carregar o planejamento.");
+      const next = (await response.json()) as PlanningData;
+      setData(next);
+      const chosen = next.scenarios.find((s) => s.name === keepName) ?? next.scenarios[0];
+      if (chosen) { setName(chosen.name); setKind(chosen.kind); setA(chosen.assumptions); }
+      else { setName("Base"); setKind("BASE"); setA(defaultsFrom(next)); }
+      setDirty(false);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Falha ao carregar.");
+    }
+  }, []);
+  React.useEffect(() => { void load(year); }, [load, year]);
+
+  const result = React.useMemo(() => (a ? computePlan(a) : null), [a]);
+  const update = (patch: Partial<PlanningAssumptions>) => { setA((cur) => (cur ? { ...cur, ...patch } : cur)); setDirty(true); };
+
+  const save = async (status: "DRAFT" | "APPROVED" = "DRAFT") => {
+    if (!a) return;
+    setBusy("save"); setMessage(""); setError("");
+    try {
+      const response = await fetch(API(), { method: "PUT", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ year, name, kind, status, assumptions: a }) });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.message ?? "Não foi possível salvar.");
+      setMessage(`Versão "${name}" salva.`);
+      await load(year, name);
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Falha ao salvar."); }
+    finally { setBusy(""); }
+  };
+  const apply = async () => {
+    if (!result) return;
+    if (dirty) { setError("Salve a versão antes de aplicar ao plano."); return; }
+    if (!window.confirm(`Aplicar a versão "${name}" ao Plano e metas de ${year}? A meta de cada mês passa a ser a receita desta versão (${brlK(result.totals.revenue)} no ano). O plano original travado não muda.`)) return;
+    setBusy("apply"); setMessage(""); setError("");
+    try {
+      const response = await fetch(`${API()}/apply`, { method: "POST", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ year, name }) });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.message ?? "Não foi possível aplicar.");
+      setMessage(`Metas de ${year} atualizadas com a versão "${name}". Veja em Plano e metas.`);
+      await load(year, name);
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Falha ao aplicar."); }
+    finally { setBusy(""); }
+  };
+  const pickScenario = (s: Scenario) => {
+    if (dirty && !window.confirm("Há mudanças não salvas nesta versão. Trocar mesmo assim?")) return;
+    setName(s.name); setKind(s.kind); setA(s.assumptions); setDirty(false);
+  };
+  const newVersion = () => {
+    const label = window.prompt("Nome da nova versão (ex.: Otimista, Com novo vendedor):", "Nova versão");
+    if (!label?.trim()) return;
+    setName(label.trim().slice(0, 60)); setKind(/otimist/i.test(label) ? "OPTIMISTIC" : /pessimist/i.test(label) ? "PESSIMISTIC" : /base/i.test(label) ? "BASE" : "CUSTOM"); setDirty(true);
+  };
+
+  if (error && !data) return <p className="rounded-xl bg-red-50 p-4 text-sm text-red-800">{error}</p>;
+  if (!data || !a || !result) return <p className="p-4 text-sm text-stone-500">Carregando o planejamento…</p>;
+  const peopleYear = result.totals.people + result.totals.proLabore;
+  const costYear = result.totals.expenses + result.totals.marketing;
+  const kpis = [
+    { label: "Receita do ano", value: brlK(result.totals.revenue), note: `${brlK(result.totals.revenue / 12)} por mês · ${Math.round(result.totals.kg).toLocaleString("pt-BR")} kg` },
+    { label: "Margem de contribuição", value: `${result.marginPercent.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%`, note: brlK(result.totals.contribution) },
+    { label: "Pessoas e pró-labore", value: brlK(peopleYear), note: `${result.headcount} pessoa(s) + pró-labore` },
+    { label: "Despesas e marketing", value: brlK(costYear), note: "no ano" },
+    { label: "Resultado do ano", value: brlK(result.totals.result), note: `${brlK(result.totals.result / 12)} por mês`, tone: result.totals.result >= 0 ? "good" : "bad" },
+    { label: "Ponto de equilíbrio", value: brlK(result.breakEvenMonthly), note: "receita mínima por mês" },
+  ];
+
+  return (
+    <div className="space-y-3 text-[#1d2d3e]">
+      <section className="overflow-hidden rounded-xl border border-[#d9e1e8] bg-white">
+        <div className="flex flex-wrap items-start justify-between gap-3 px-4 pb-2.5 pt-3.5 sm:px-5">
+          <div>
+            <p className="text-[11.5px] text-[#556b82]">Inteligência › Planejamento</p>
+            <h2 className="mt-0.5 flex flex-wrap items-center gap-2 text-[21px] font-bold">
+              Assistente de planejamento
+              <select value={year} onChange={(e) => setYear(Number(e.target.value))} className="rounded-lg border border-[#d9e1e8] bg-white px-2 py-0.5 text-[16px] font-bold" aria-label="Ano">
+                {[nowYear, nowYear + 1, nowYear + 2].map((y) => <option key={y}>{y}</option>)}
+              </select>
+            </h2>
+            <p className="text-[12px] text-[#556b82]">Muda um número e tudo recalcula na hora. Histórico: {data.history.window}.</p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" disabled={!!busy} onClick={() => void save()} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[#d9e1e8] bg-white px-3 text-[12px] font-bold text-[#0a6ed1] disabled:opacity-50"><Save size={13} />{busy === "save" ? "Salvando…" : dirty ? "Salvar versão •" : "Salvar versão"}</button>
+            <button type="button" disabled={!!busy} onClick={() => void apply()} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-[#0e191d] px-3.5 text-[12px] font-bold text-white disabled:opacity-50"><Send size={13} />{busy === "apply" ? "Aplicando…" : "Aplicar ao plano"}</button>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 border-t border-[#d9e1e8] bg-[#fafbfc] px-4 py-2 sm:px-5">
+          <span className="text-[11px] font-bold uppercase tracking-[.06em] text-[#556b82]">Versões</span>
+          {data.scenarios.map((s) => (
+            <button key={s.id} type="button" onClick={() => pickScenario(s)} className={`rounded-full border px-3 py-1 text-[12px] font-semibold ${s.name === name ? "border-[#9cc3ea] bg-[#e8f1fb] text-[#0a6ed1]" : "border-[#d9e1e8] bg-white"}`}>
+              {s.name}{s.status === "APPROVED" ? " ✓" : ""}{s.appliedAt ? " · aplicada" : ""}
+            </button>
+          ))}
+          {!data.scenarios.some((s) => s.name === name) && <span className="rounded-full border border-dashed border-[#9cc3ea] bg-[#e8f1fb] px-3 py-1 text-[12px] font-semibold text-[#0a6ed1]">{name} (não salva)</span>}
+          <button type="button" onClick={newVersion} className="inline-flex items-center gap-1 rounded-full border border-[#d9e1e8] bg-white px-3 py-1 text-[12px] font-bold text-[#0a6ed1]"><Plus size={12} />Nova versão</button>
+          <button type="button" onClick={() => { if (window.confirm("Recomeçar esta versão a partir do histórico?")) { setA(defaultsFrom(data)); setDirty(true); } }} className="text-[12px] font-bold text-[#556b82] hover:underline">Recomeçar do histórico</button>
+        </div>
+        <dl className="grid grid-cols-2 border-t border-[#d9e1e8] sm:grid-cols-3 lg:grid-cols-6">
+          {kpis.map((k) => (
+            <div key={k.label} className="border-b border-r border-[#d9e1e8] px-4 py-2.5 lg:border-b-0 lg:last:border-r-0 sm:px-5">
+              <dt className="text-[10.5px] font-bold uppercase tracking-[.06em] text-[#556b82]">{k.label}</dt>
+              <dd className={`mt-0.5 text-[18px] font-bold ${k.tone === "good" ? "text-[#256f3a]" : k.tone === "bad" ? "text-[#aa0808]" : ""}`}>{k.value}</dd>
+              <dd className="text-[11.5px] text-[#556b82]">{k.note}</dd>
+            </div>
+          ))}
+        </dl>
+        <nav aria-label="Partes do planejamento" className="flex gap-1 overflow-x-auto border-t border-[#d9e1e8] px-2 sm:px-3">
+          {([["dre", "DRE projetada"], ["receita", "Receita"], ["pessoas", "Pessoas"], ["despesas", "Despesas"], ["sazonalidade", "Sazonalidade"], ["cenarios", "Cenários"]] as const).map(([key, label]) => (
+            <button key={key} type="button" onClick={() => setTab(key)} aria-pressed={tab === key} className={`whitespace-nowrap border-b-[3px] px-2.5 py-2 text-[12.5px] font-semibold ${tab === key ? "border-[#0a6ed1] text-[#0a6ed1]" : "border-transparent text-[#556b82] hover:text-[#1d2d3e]"}`}>{label}</button>
+          ))}
+        </nav>
+      </section>
+
+      {message && <p className="rounded-lg border border-[#b9dcc3] bg-[#e7f4ea] px-3 py-2 text-[12.5px] text-[#256f3a]">{message}</p>}
+      {error && <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[12.5px] text-red-700">{error}</p>}
+      {result.warnings.map((w) => <p key={w} className="rounded-lg border border-[#f5c48a] bg-[#fff8ef] px-3 py-2 text-[12.5px]"><b className="text-[#e76500]">Atenção: </b>{w}</p>)}
+
+      {tab === "dre" && <DreTab a={a} result={result} data={data} />}
+      {tab === "receita" && <RevenueTab a={a} update={update} result={result} data={data} />}
+      {tab === "pessoas" && <PeopleTab a={a} update={update} result={result} />}
+      {tab === "despesas" && <ExpensesTab a={a} update={update} result={result} />}
+      {tab === "sazonalidade" && <SeasonalityTab a={a} update={update} data={data} />}
+      {tab === "cenarios" && <ScenariosTab a={a} update={update} />}
+    </div>
+  );
+}
+
+function Panel({ title, sub, children, right }: { title: string; sub?: string; children: React.ReactNode; right?: React.ReactNode }) {
+  return (
+    <section className="overflow-hidden rounded-xl border border-[#d9e1e8] bg-white">
+      <div className="flex flex-wrap items-start justify-between gap-2 border-b border-[#d9e1e8] px-4 py-2.5 sm:px-5">
+        <div><h3 className="text-[14px] font-bold">{title}</h3>{sub && <p className="text-[11.5px] text-[#556b82]">{sub}</p>}</div>
+        {right}
+      </div>
+      <div className="px-4 py-3 sm:px-5">{children}</div>
+    </section>
+  );
+}
+
+function Num({ value, onChange, suffix, prefix, width = "w-28", label, step }: { value: number | null; onChange: (v: number) => void; suffix?: string; prefix?: string; width?: string; label: string; step?: number }) {
+  const [text, setText] = React.useState(value == null ? "" : String(value));
+  React.useEffect(() => { setText(value == null ? "" : String(Math.round(value * 100) / 100)); }, [value]);
+  return (
+    <span className={`inline-flex items-center rounded-md border border-[#d9e1e8] bg-[#f7faff] px-2 py-1 ${width}`}>
+      {prefix && <span className="mr-1 text-[11px] text-[#556b82]">{prefix}</span>}
+      <input aria-label={label} inputMode="decimal" step={step} value={text} onChange={(e) => setText(e.target.value)} onBlur={() => { const n = Number(text.replace(/\./g, "").replace(",", ".")); if (Number.isFinite(n)) onChange(n); else setText(value == null ? "" : String(value)); }} onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }} className="w-full min-w-0 bg-transparent text-right text-[12.5px] font-semibold outline-none" />
+      {suffix && <span className="ml-1 text-[11px] text-[#556b82]">{suffix}</span>}
+    </span>
+  );
+}
+
+function DreTab({ a, result, data }: { a: PlanningAssumptions; result: PlanningResult; data: PlanningData }) {
+  const rows: Array<[string, (m: PlanningResult["months"][number]) => number, string?]> = [
+    ["Receita", (m) => m.revenue, "font-bold"],
+    ["(−) Custos variáveis", (m) => -(m.revenue - m.contribution)],
+    ["= Margem de contribuição", (m) => m.contribution, "font-bold bg-[#f5f6f7]"],
+    ["(−) Pessoas", (m) => -m.people],
+    ["(−) Pró-labore", (m) => -m.proLabore],
+    ["(−) Despesas fixas", (m) => -m.expenses],
+    ["(−) Marketing", (m) => -m.marketing],
+    ["= Resultado", (m) => m.result, "font-extrabold bg-[#f5f6f7]"],
+  ];
+  const channelKeys = (a.channels.length ? a.channels.map((c) => c.key) : ["TOTAL"]);
+  const color = (i: number) => PALETTE[i] ?? OTHER;
+  const maxRev = Math.max(1, ...result.months.map((m) => m.revenue), ...data.history.previousYear.map((v) => v ?? 0));
+  const maxAbs = Math.max(1, ...result.months.map((m) => Math.abs(m.result)));
+  return (
+    <div className="space-y-3">
+      <Panel title="Árvore de metas" sub="Como o resultado do ano é formado. Mude os números nas abas e a árvore recalcula.">
+        <div className="grid items-stretch gap-2 text-center text-[12px] md:grid-cols-[1fr_auto_1fr_auto_1fr]">
+          <TreeBox title="Resultado do ano" value={brlK(result.totals.result)} tone={result.totals.result >= 0 ? "good" : "bad"} />
+          <span className="self-center text-[18px] text-[#556b82]">=</span>
+          <div className="grid gap-2">
+            <TreeBox title="Margem de contribuição" value={brlK(result.totals.contribution)} note={`${brlK(result.totals.revenue)} × ${result.marginPercent.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%`} />
+            <div className="grid grid-cols-2 gap-2">{a.channels.slice(0, 4).map((c, i) => <TreeBox key={c.key} small title={c.label} value={brlK(result.months.reduce((t, m) => t + (m.byChannel[c.key] ?? 0), 0))} color={color(i)} />)}</div>
+          </div>
+          <span className="self-center text-[18px] text-[#556b82]">−</span>
+          <div className="grid gap-2">
+            <TreeBox title="Pessoas e pró-labore" value={brlK(result.totals.people + result.totals.proLabore)} note={`${result.headcount} pessoa(s)`} />
+            <TreeBox title="Despesas e marketing" value={brlK(result.totals.expenses + result.totals.marketing)} />
+          </div>
+        </div>
+      </Panel>
+      <div className="grid gap-3 lg:grid-cols-2">
+        <Panel title="Receita por mês" sub="Barras = plano por canal · traço cinza = mesmo mês do ano anterior">
+          <div className="flex h-40 items-end gap-1.5 border-b border-[#d9e1e8]">
+            {result.months.map((m, i) => (
+              <div key={m.month} className="relative flex h-full flex-1 flex-col justify-end" title={`${MONTHS[i]}: ${brl(m.revenue)}`}>
+                {data.history.previousYear[i] ? <i className="absolute left-0 right-0 border-t-2 border-[#8396a8]" style={{ bottom: `${((data.history.previousYear[i] ?? 0) / maxRev) * 100}%` }} /> : null}
+                {channelKeys.map((key, ci) => <i key={key} className="block w-full first:rounded-b-none last:rounded-t" style={{ height: `${((m.byChannel[key] ?? 0) / maxRev) * 100}%`, background: a.channels.length ? color(ci) : "#257de0", borderTop: "1px solid #fff" }} />)}
+              </div>
+            ))}
+          </div>
+          <div className="flex gap-1.5 pt-1 text-center text-[10.5px] text-[#556b82]">{MONTHS.map((m) => <span key={m} className="flex-1">{m}</span>)}</div>
+          {a.channels.length > 0 && <div className="mt-2 flex flex-wrap gap-3 text-[11px] text-[#556b82]">{a.channels.map((c, i) => <span key={c.key}><i className="mr-1 inline-block size-2.5 rounded-sm align-[-1px]" style={{ background: color(i) }} />{c.label}</span>)}</div>}
+        </Panel>
+        <Panel title="Resultado por mês" sub="Verde = sobra · vermelho = falta">
+          <div className="relative flex h-40 items-center gap-1.5">
+            <i className="absolute left-0 right-0 top-1/2 border-t border-[#d9e1e8]" />
+            {result.months.map((m, i) => (
+              <div key={m.month} className="relative flex h-full flex-1 flex-col" title={`${MONTHS[i]}: ${brl(m.result)}`}>
+                <div className="flex h-1/2 items-end">{m.result > 0 && <i className="block w-full rounded-t bg-[#256f3a]" style={{ height: `${(m.result / maxAbs) * 100}%` }} />}</div>
+                <div className="flex h-1/2 items-start">{m.result < 0 && <i className="block w-full rounded-b bg-[#aa0808]" style={{ height: `${(-m.result / maxAbs) * 100}%` }} />}</div>
+              </div>
+            ))}
+          </div>
+          <div className="flex gap-1.5 pt-1 text-center text-[10.5px] text-[#556b82]">{MONTHS.map((m) => <span key={m} className="flex-1">{m}</span>)}</div>
+        </Panel>
+      </div>
+      <Panel title="DRE projetada" sub="Mês a mês, em reais">
+        <div className="-mx-4 overflow-x-auto sm:-mx-5">
+          <table className="w-full min-w-[980px] text-[12px]">
+            <thead><tr className="bg-[#f5f6f7] text-right text-[10.5px] uppercase tracking-[.05em] text-[#556b82]"><th className="px-3 py-2 text-left font-bold">Linha</th>{MONTHS.map((m) => <th key={m} className="px-2 py-2 font-bold">{m}</th>)}<th className="px-3 py-2 font-bold">Ano</th></tr></thead>
+            <tbody>
+              {rows.map(([label, pick, cls]) => {
+                const values = result.months.map(pick);
+                const total = values.reduce((t, v) => t + v, 0);
+                return (
+                  <tr key={label} className={`border-t border-[#eef1f4] text-right ${cls ?? ""}`}>
+                    <td className="whitespace-nowrap px-3 py-1.5 text-left">{label}</td>
+                    {values.map((v, i) => <td key={i} className={`px-2 py-1.5 ${label.startsWith("= Resultado") ? (v >= 0 ? "text-[#256f3a]" : "text-[#aa0808]") : ""}`}>{Math.round(v / 100) / 10 === 0 ? "—" : `${(v / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 1 })}`}</td>)}
+                    <td className={`px-3 py-1.5 font-bold ${label.startsWith("= Resultado") ? (total >= 0 ? "text-[#256f3a]" : "text-[#aa0808]") : ""}`}>{(total / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 1 })}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+        <p className="mt-2 text-[11px] text-[#556b82]">Valores em milhares de reais (mil). Custos variáveis = café, torra, embalagem, frete, comissão e impostos, pela margem de contribuição.</p>
+      </Panel>
+    </div>
+  );
+}
+
+function TreeBox({ title, value, note, tone, color, small }: { title: string; value: string; note?: string; tone?: "good" | "bad"; color?: string; small?: boolean }) {
+  return (
+    <div className={`flex flex-col justify-center rounded-lg border border-[#d9e1e8] bg-white ${small ? "px-2 py-1.5" : "px-3 py-2.5"}`} style={color ? { borderLeft: `4px solid ${color}` } : undefined}>
+      <span className={`${small ? "text-[10.5px]" : "text-[11px]"} font-bold uppercase tracking-[.05em] text-[#556b82]`}>{title}</span>
+      <b className={`${small ? "text-[13px]" : "text-[17px]"} ${tone === "good" ? "text-[#256f3a]" : tone === "bad" ? "text-[#aa0808]" : ""}`}>{value}</b>
+      {note && <span className="text-[11px] text-[#556b82]">{note}</span>}
+    </div>
+  );
+}
+
+function RevenueTab({ a, update, result, data }: { a: PlanningAssumptions; update: (p: Partial<PlanningAssumptions>) => void; result: PlanningResult; data: PlanningData }) {
+  const lineSum = a.lines.reduce((t, l) => t + l.sharePercent, 0);
+  const chSum = a.channels.reduce((t, c) => t + c.sharePercent, 0);
+  return (
+    <div className="space-y-3">
+      <Panel title="Como definir a receita do ano" sub="Escolha entre digitar a receita ou pedir ao assistente a receita que entrega o resultado que você quer.">
+        <div className="grid gap-3 md:grid-cols-2">
+          <label className={`cursor-pointer rounded-lg border p-3 ${a.revenueMode === "revenue" ? "border-[#0a6ed1] bg-[#f3f8fe]" : "border-[#d9e1e8]"}`}>
+            <span className="flex items-center gap-2 text-[13px] font-bold"><input type="radio" checked={a.revenueMode === "revenue"} onChange={() => update({ revenueMode: "revenue" })} />Digitar a receita do ano</span>
+            <span className="mt-2 flex items-center gap-2 text-[12.5px]">Receita do ano <Num label="Receita do ano" prefix="R$" width="w-40" value={a.annualRevenue} onChange={(v) => update({ annualRevenue: v })} /></span>
+            <span className="mt-1 block text-[11.5px] text-[#556b82]">Últimos 12 meses: {brlK(data.history.revenue12m)}.</span>
+          </label>
+          <label className={`cursor-pointer rounded-lg border p-3 ${a.revenueMode === "profit" ? "border-[#0a6ed1] bg-[#f3f8fe]" : "border-[#d9e1e8]"}`}>
+            <span className="flex items-center gap-2 text-[13px] font-bold"><input type="radio" checked={a.revenueMode === "profit"} onChange={() => update({ revenueMode: "profit" })} />Calcular pela sobra desejada</span>
+            <span className="mt-2 flex items-center gap-2 text-[12.5px]">Sobra por mês <Num label="Sobra desejada por mês" prefix="R$" width="w-36" value={a.desiredMonthlyProfit} onChange={(v) => update({ desiredMonthlyProfit: v })} /></span>
+            <span className="mt-1 block text-[11.5px] text-[#556b82]">Receita necessária: <b>{brlK(result.totals.revenue)}</b> no ano ({brlK(result.totals.revenue / 12)}/mês).</span>
+          </label>
+        </div>
+        <p className="mt-3 flex flex-wrap items-center gap-2 text-[12.5px]">Margem de contribuição <Num label="Margem de contribuição" suffix="%" width="w-24" value={a.contributionMarginPercent} onChange={(v) => update({ contributionMarginPercent: v })} /><span className="text-[11.5px] text-[#556b82]">Histórico (90 dias): {data.history.marginPercent == null ? "—" : `${data.history.marginPercent.toLocaleString("pt-BR")}%`} — já desconta café, torra, embalagem, frete, comissão e impostos.</span></p>
+      </Panel>
+      <Panel title="Receita por linha" sub={`% da receita e preço por kg → kg necessários. Soma: ${lineSum.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%`} right={<button type="button" onClick={() => update({ lines: [...a.lines, { key: `NOVA${Date.now()}`, label: "Nova linha", sharePercent: 0, pricePerKg: null, marginPercent: null }] })} className="inline-flex items-center gap-1 text-[12px] font-bold text-[#0a6ed1]"><Plus size={12} />Adicionar linha</button>}>
+        <EditTable head={["Linha", "% da receita", "R$/kg", "Receita no ano", "kg no ano", "kg/mês", ""]}>
+          {a.lines.map((l, i) => {
+            const revenue = result.months.reduce((t, m) => t + (m.byLine[l.key] ?? 0), 0);
+            const kg = l.pricePerKg ? revenue / l.pricePerKg : 0;
+            const set = (patch: Partial<typeof l>) => update({ lines: a.lines.map((x, k) => (k === i ? { ...x, ...patch } : x)) });
+            return (
+              <tr key={l.key} className="border-t border-[#eef1f4]">
+                <td className="px-3 py-1.5"><i className="mr-1.5 inline-block size-2.5 rounded-sm align-[-1px]" style={{ background: PALETTE[i] ?? OTHER }} /><input aria-label="Nome da linha" value={l.label} onChange={(e) => set({ label: e.target.value })} className="w-32 bg-transparent font-semibold outline-none" /></td>
+                <td className="px-3 py-1.5 text-right"><Num label={`% ${l.label}`} suffix="%" width="w-20" value={l.sharePercent} onChange={(v) => set({ sharePercent: v })} /></td>
+                <td className="px-3 py-1.5 text-right"><Num label={`R$/kg ${l.label}`} prefix="R$" width="w-24" value={l.pricePerKg} onChange={(v) => set({ pricePerKg: v })} /></td>
+                <td className="px-3 py-1.5 text-right font-semibold">{brlK(revenue)}</td>
+                <td className="px-3 py-1.5 text-right">{kg ? Math.round(kg).toLocaleString("pt-BR") : "—"}</td>
+                <td className="px-3 py-1.5 text-right">{kg ? Math.round(kg / 12).toLocaleString("pt-BR") : "—"}</td>
+                <td className="px-3 py-1.5 text-right"><button type="button" aria-label="Remover linha" onClick={() => update({ lines: a.lines.filter((_, k) => k !== i) })} className="text-[#556b82] hover:text-[#aa0808]"><Trash2 size={14} /></button></td>
+              </tr>
+            );
+          })}
+        </EditTable>
+      </Panel>
+      <Panel title="Receita por canal" sub={`% da receita de cada canal; a sazonalidade de cada canal vem do histórico (aba Sazonalidade). Soma: ${chSum.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%`} right={<button type="button" onClick={() => update({ channels: [...a.channels, { key: `CANAL${Date.now()}`, label: "Novo canal", sharePercent: 0, weights: null }] })} className="inline-flex items-center gap-1 text-[12px] font-bold text-[#0a6ed1]"><Plus size={12} />Adicionar canal</button>}>
+        <EditTable head={["Canal", "% da receita", "Últimos 12 meses", "Plano no ano", "Plano/mês", "Crescimento", ""]}>
+          {a.channels.map((c, i) => {
+            const plan = result.months.reduce((t, m) => t + (m.byChannel[c.key] ?? 0), 0);
+            const hist = data.history.channels.find((h) => h.key === c.key)?.revenue12m ?? 0;
+            const set = (patch: Partial<typeof c>) => update({ channels: a.channels.map((x, k) => (k === i ? { ...x, ...patch } : x)) });
+            return (
+              <tr key={c.key} className="border-t border-[#eef1f4]">
+                <td className="px-3 py-1.5"><i className="mr-1.5 inline-block size-2.5 rounded-sm align-[-1px]" style={{ background: PALETTE[i] ?? OTHER }} /><input aria-label="Nome do canal" value={c.label} onChange={(e) => set({ label: e.target.value })} className="w-40 bg-transparent font-semibold outline-none" /></td>
+                <td className="px-3 py-1.5 text-right"><Num label={`% ${c.label}`} suffix="%" width="w-20" value={c.sharePercent} onChange={(v) => set({ sharePercent: v })} /></td>
+                <td className="px-3 py-1.5 text-right text-[#556b82]">{hist ? brlK(hist) : "novo"}</td>
+                <td className="px-3 py-1.5 text-right font-semibold">{brlK(plan)}</td>
+                <td className="px-3 py-1.5 text-right">{brlK(plan / 12)}</td>
+                <td className={`px-3 py-1.5 text-right font-semibold ${hist && Math.round(((plan - hist) / hist) * 100) > 0 ? "text-[#256f3a]" : hist && Math.round(((plan - hist) / hist) * 100) < 0 ? "text-[#aa0808]" : "text-[#556b82]"}`}>{hist ? (Math.round(((plan - hist) / hist) * 100) === 0 ? "igual" : `${plan > hist ? "▲" : "▼"} ${Math.abs(Math.round(((plan - hist) / hist) * 100))}%`) : "—"}</td>
+                <td className="px-3 py-1.5 text-right"><button type="button" aria-label="Remover canal" onClick={() => update({ channels: a.channels.filter((_, k) => k !== i) })} className="text-[#556b82] hover:text-[#aa0808]"><Trash2 size={14} /></button></td>
+              </tr>
+            );
+          })}
+        </EditTable>
+      </Panel>
+    </div>
+  );
+}
+
+function EditTable({ head, children }: { head: string[]; children: React.ReactNode }) {
+  return (
+    <div className="-mx-4 overflow-x-auto sm:-mx-5">
+      <table className="w-full min-w-[720px] text-[12.5px]">
+        <thead><tr className="bg-[#f5f6f7] text-[10.5px] uppercase tracking-[.05em] text-[#556b82]">{head.map((h, i) => <th key={i} className={`px-3 py-2 font-bold ${i === 0 ? "text-left" : "text-right"}`}>{h}</th>)}</tr></thead>
+        <tbody>{children}</tbody>
+      </table>
+    </div>
+  );
+}
+
+function MonthSelect({ value, onChange, label, allowNone }: { value: number | null | undefined; onChange: (v: number | null) => void; label: string; allowNone?: boolean }) {
+  return (
+    <select aria-label={label} value={value ?? ""} onChange={(e) => onChange(e.target.value ? Number(e.target.value) : null)} className="rounded-md border border-[#d9e1e8] bg-[#f7faff] px-2 py-1 text-[12.5px]">
+      {allowNone && <option value="">até dez</option>}
+      {MONTHS.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}
+    </select>
+  );
+}
+
+function PeopleTab({ a, update, result }: { a: PlanningAssumptions; update: (p: Partial<PlanningAssumptions>) => void; result: PlanningResult }) {
+  return (
+    <div className="space-y-3">
+      <Panel title="Pró-labore" sub="Retirada dos sócios por mês.">
+        <span className="flex items-center gap-2 text-[12.5px]">Pró-labore mensal <Num label="Pró-labore mensal" prefix="R$" width="w-36" value={a.proLaboreMonthly} onChange={(v) => update({ proLaboreMonthly: v })} /><span className="text-[11.5px] text-[#556b82]">{brlK(a.proLaboreMonthly * 12)} no ano</span></span>
+      </Panel>
+      <Panel title="Equipe" sub="Funcionários com salário, encargos (INSS, FGTS, férias, 13º…) e mês de início. Quem entra no meio do ano só pesa a partir do mês de início." right={<button type="button" onClick={() => update({ people: [...a.people, { id: `p${Date.now()}`, name: "", role: "", monthlySalary: 0, chargesPercent: 70, startMonth: 1, endMonth: null }] })} className="inline-flex items-center gap-1 text-[12px] font-bold text-[#0a6ed1]"><Plus size={12} />Adicionar pessoa</button>}>
+        <EditTable head={["Nome", "Cargo", "Salário", "Encargos", "Início", "Fim", "Custo/mês", "No ano", ""]}>
+          {a.people.length === 0 && <tr><td colSpan={9} className="px-3 py-4 text-center text-[#556b82]">Nenhuma pessoa ainda. Adicione a equipe atual e as contratações previstas.</td></tr>}
+          {a.people.map((p, i) => {
+            const set = (patch: Partial<typeof p>) => update({ people: a.people.map((x, k) => (k === i ? { ...x, ...patch } : x)) });
+            const monthly = p.monthlySalary * (1 + p.chargesPercent / 100);
+            const months = Math.max(0, (p.endMonth ?? 12) - p.startMonth + 1);
+            return (
+              <tr key={p.id} className="border-t border-[#eef1f4]">
+                <td className="px-3 py-1.5"><input aria-label="Nome" value={p.name} onChange={(e) => set({ name: e.target.value })} placeholder="Nome" className="w-32 rounded-md border border-[#d9e1e8] bg-[#f7faff] px-2 py-1" /></td>
+                <td className="px-3 py-1.5 text-right"><input aria-label="Cargo" value={p.role} onChange={(e) => set({ role: e.target.value })} placeholder="Cargo" className="w-28 rounded-md border border-[#d9e1e8] bg-[#f7faff] px-2 py-1" /></td>
+                <td className="px-3 py-1.5 text-right"><Num label="Salário" prefix="R$" width="w-28" value={p.monthlySalary} onChange={(v) => set({ monthlySalary: v })} /></td>
+                <td className="px-3 py-1.5 text-right"><Num label="Encargos" suffix="%" width="w-20" value={p.chargesPercent} onChange={(v) => set({ chargesPercent: v })} /></td>
+                <td className="px-3 py-1.5 text-right"><MonthSelect label="Mês de início" value={p.startMonth} onChange={(v) => set({ startMonth: v ?? 1 })} /></td>
+                <td className="px-3 py-1.5 text-right"><MonthSelect label="Mês de saída" allowNone value={p.endMonth} onChange={(v) => set({ endMonth: v })} /></td>
+                <td className="px-3 py-1.5 text-right font-semibold">{brl(monthly)}</td>
+                <td className="px-3 py-1.5 text-right">{brlK(monthly * months)}</td>
+                <td className="px-3 py-1.5 text-right"><button type="button" aria-label="Remover pessoa" onClick={() => update({ people: a.people.filter((_, k) => k !== i) })} className="text-[#556b82] hover:text-[#aa0808]"><Trash2 size={14} /></button></td>
+              </tr>
+            );
+          })}
+        </EditTable>
+        <p className="mt-2 text-right text-[12.5px]">Pessoas no ano: <b>{brlK(result.totals.people)}</b> · com pró-labore: <b>{brlK(result.totals.people + result.totals.proLabore)}</b></p>
+      </Panel>
+    </div>
+  );
+}
+
+function ExpensesTab({ a, update, result }: { a: PlanningAssumptions; update: (p: Partial<PlanningAssumptions>) => void; result: PlanningResult }) {
+  return (
+    <div className="space-y-3">
+      <Panel title="Despesas fixas" sub="Começam com a média dos últimos 3 meses do Contas a pagar; edite, apague ou adicione." right={<button type="button" onClick={() => update({ expenses: [...a.expenses, { id: `e${Date.now()}`, label: "Nova despesa", monthly: 0, startMonth: 1 }] })} className="inline-flex items-center gap-1 text-[12px] font-bold text-[#0a6ed1]"><Plus size={12} />Adicionar despesa</button>}>
+        <EditTable head={["Despesa", "Por mês", "A partir de", "No ano", ""]}>
+          {a.expenses.map((e, i) => {
+            const set = (patch: Partial<typeof e>) => update({ expenses: a.expenses.map((x, k) => (k === i ? { ...x, ...patch } : x)) });
+            return (
+              <tr key={e.id} className="border-t border-[#eef1f4]">
+                <td className="px-3 py-1.5"><input aria-label="Nome da despesa" value={e.label} onChange={(ev) => set({ label: ev.target.value })} className="w-52 rounded-md border border-[#d9e1e8] bg-[#f7faff] px-2 py-1" /></td>
+                <td className="px-3 py-1.5 text-right"><Num label="Valor por mês" prefix="R$" width="w-28" value={e.monthly} onChange={(v) => set({ monthly: v })} /></td>
+                <td className="px-3 py-1.5 text-right"><MonthSelect label="Mês de início" value={e.startMonth ?? 1} onChange={(v) => set({ startMonth: v ?? 1 })} /></td>
+                <td className="px-3 py-1.5 text-right">{brlK(e.monthly * (13 - (e.startMonth ?? 1)))}</td>
+                <td className="px-3 py-1.5 text-right"><button type="button" aria-label="Remover despesa" onClick={() => update({ expenses: a.expenses.filter((_, k) => k !== i) })} className="text-[#556b82] hover:text-[#aa0808]"><Trash2 size={14} /></button></td>
+              </tr>
+            );
+          })}
+        </EditTable>
+      </Panel>
+      <Panel title="Marketing" sub="Valor fixo por mês e/ou % da receita (ex.: anúncios do Mercado Livre).">
+        <div className="flex flex-wrap items-center gap-4 text-[12.5px]">
+          <span className="flex items-center gap-2">Fixo por mês <Num label="Marketing fixo" prefix="R$" width="w-28" value={a.marketingMonthly} onChange={(v) => update({ marketingMonthly: v })} /></span>
+          <span className="flex items-center gap-2">% da receita <Num label="Marketing % da receita" suffix="%" width="w-20" value={a.marketingPercentOfRevenue} onChange={(v) => update({ marketingPercentOfRevenue: v })} /></span>
+          <span className="text-[#556b82]">Marketing no ano: <b className="text-[#1d2d3e]">{brlK(result.totals.marketing)}</b></span>
+        </div>
+      </Panel>
+    </div>
+  );
+}
+
+function SeasonalityTab({ a, update, data }: { a: PlanningAssumptions; update: (p: Partial<PlanningAssumptions>) => void; data: PlanningData }) {
+  const max = Math.max(150, ...a.seasonality);
+  return (
+    <div className="space-y-3">
+      <Panel title="Peso de cada mês" sub="100 = mês médio. 120 = 20% acima da média. Vale para canais sem ritmo próprio (canais novos); os demais seguem a sazonalidade do canal, abaixo. As datas trazem uma estratégia sugerida." right={<button type="button" onClick={() => update({ seasonality: data.history.seasonality })} className="text-[12px] font-bold text-[#0a6ed1]">Usar histórico</button>}>
+        <div className="grid grid-cols-3 gap-2 sm:grid-cols-6 lg:grid-cols-12">
+          {MONTHS.map((m, i) => (
+            <div key={m} className="flex flex-col items-center gap-1 rounded-lg border border-[#eef1f4] px-1 py-2">
+              <div className="flex h-20 w-full items-end justify-center"><i className="block w-6 rounded-t" style={{ height: `${(a.seasonality[i]! / max) * 100}%`, background: a.seasonality[i]! >= 110 ? "#256f3a" : a.seasonality[i]! <= 90 ? "#e76500" : "#257de0" }} /></div>
+              <b className="text-[11.5px]">{m}</b>
+              <Num label={`Peso de ${m}`} width="w-16" value={a.seasonality[i]!} onChange={(v) => update({ seasonality: a.seasonality.map((x, k) => (k === i ? Math.max(0, v) : x)) })} />
+              {KEY_DATES[i + 1] && <span className="text-center text-[10px] leading-tight text-[#556b82]">{KEY_DATES[i + 1]}</span>}
+            </div>
+          ))}
+        </div>
+      </Panel>
+      <Panel title="Sazonalidade por canal" sub="Como cada canal vendeu em cada mês nos últimos 12 meses (100 = mês médio do canal). O plano de cada canal segue o seu próprio ritmo.">
+        <div className="grid gap-3 md:grid-cols-2">
+          {a.channels.map((c, ci) => {
+            const hist = data.history.channels.find((h) => h.key === c.key);
+            const w = c.weights ?? a.seasonality;
+            const cmax = Math.max(1, ...w);
+            const peak = w.indexOf(Math.max(...w));
+            const low = w.indexOf(Math.min(...w));
+            return (
+              <div key={c.key} className="rounded-lg border border-[#d9e1e8] p-3" style={{ borderLeft: `4px solid ${PALETTE[ci] ?? OTHER}` }}>
+                <div className="flex items-center justify-between gap-2"><b className="text-[13px]">{c.label}</b>{hist && <button type="button" onClick={() => update({ channels: a.channels.map((x) => (x.key === c.key ? { ...x, weights: hist.seasonality } : x)) })} className="text-[11.5px] font-bold text-[#0a6ed1]">Usar histórico</button>}</div>
+                <div className="mt-2 flex h-14 items-end gap-1">{w.map((v, i) => <i key={i} title={`${MONTHS[i]}: ${v}`} className="block flex-1 rounded-t" style={{ height: `${(v / cmax) * 100}%`, background: PALETTE[ci] ?? OTHER, opacity: i === peak ? 1 : 0.55 }} />)}</div>
+                <div className="flex gap-1 text-center text-[9.5px] text-[#556b82]">{MONTHS.map((m) => <span key={m} className="flex-1">{m[0]}</span>)}</div>
+                <p className="mt-1 text-[11.5px] text-[#556b82]">Pico em <b className="text-[#1d2d3e]">{MONTHS[peak]}</b> ({w[peak]}) · mais fraco em <b className="text-[#1d2d3e]">{MONTHS[low]}</b> ({w[low]}){hist ? ` · ${brlK(hist.revenue12m)} em 12 meses` : " · canal novo, usa o peso geral"}.</p>
+              </div>
+            );
+          })}
+          {a.channels.length === 0 && <p className="text-[12.5px] text-[#556b82]">Adicione canais na aba Receita.</p>}
+        </div>
+      </Panel>
+    </div>
+  );
+}
+
+function ScenariosTab({ a, update }: { a: PlanningAssumptions; update: (p: Partial<PlanningAssumptions>) => void }) {
+  const results = SCENARIOS.map((s) => ({ ...s, r: computePlan({ ...a, scenarioRevenueFactor: s.factor, scenarioMarginDelta: s.delta }) }));
+  return (
+    <div className="space-y-3">
+      <Panel title="Ajuste desta versão" sub="Multiplica a receita e soma pontos à margem desta versão (ex.: otimista ×1,15 e +1 p.p.).">
+        <div className="flex flex-wrap items-center gap-4 text-[12.5px]">
+          <span className="flex items-center gap-2">Receita × <Num label="Fator de receita" width="w-20" value={a.scenarioRevenueFactor} onChange={(v) => update({ scenarioRevenueFactor: v > 0 ? v : 1 })} /></span>
+          <span className="flex items-center gap-2">Margem + <Num label="Pontos de margem" suffix="p.p." width="w-24" value={a.scenarioMarginDelta} onChange={(v) => update({ scenarioMarginDelta: v })} /></span>
+          {SCENARIOS.map((s) => <button key={s.kind} type="button" onClick={() => update({ scenarioRevenueFactor: s.factor, scenarioMarginDelta: s.delta })} className="rounded-full border border-[#d9e1e8] bg-white px-3 py-1 text-[12px] font-semibold hover:border-[#9cc3ea]">Usar {s.label.toLowerCase()}</button>)}
+        </div>
+      </Panel>
+      <div className="grid gap-3 md:grid-cols-3">
+        {results.map((s) => (
+          <section key={s.kind} className="rounded-xl border border-[#d9e1e8] bg-white px-4 py-3" style={{ borderTop: `3px solid ${s.kind === "OPTIMISTIC" ? "#256f3a" : s.kind === "PESSIMISTIC" ? "#aa0808" : "#0a6ed1"}` }}>
+            <h3 className="text-[14px] font-bold">{s.label}</h3>
+            <p className="text-[11.5px] text-[#556b82]">receita ×{s.factor.toLocaleString("pt-BR")} · margem {s.delta >= 0 ? "+" : ""}{s.delta} p.p.</p>
+            <dl className="mt-2 text-[12.5px]">
+              {[["Receita", brlK(s.r.totals.revenue)], ["Margem", brlK(s.r.totals.contribution)], ["Pessoas + fixos", brlK(s.r.totals.people + s.r.totals.proLabore + s.r.totals.expenses + s.r.totals.marketing)]].map(([k, v]) => <div key={k} className="flex justify-between border-b border-[#eef1f4] py-1"><dt className="text-[#556b82]">{k}</dt><dd className="font-semibold">{v}</dd></div>)}
+              <div className="flex justify-between py-1"><dt className="font-bold">Resultado</dt><dd className={`font-extrabold ${s.r.totals.result >= 0 ? "text-[#256f3a]" : "text-[#aa0808]"}`}>{brlK(s.r.totals.result)}</dd></div>
+            </dl>
+            <p className="text-[11px] text-[#556b82]">{s.r.months.filter((m) => m.result < 0).length ? `${s.r.months.filter((m) => m.result < 0).length} mês(es) no vermelho` : "Todos os meses no azul"}</p>
+          </section>
+        ))}
+      </div>
+    </div>
+  );
+}

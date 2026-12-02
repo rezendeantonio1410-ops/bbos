@@ -1,4 +1,6 @@
-import { BadRequestException, Body, Controller, Get, Header, Put, Query, Req, UnauthorizedException } from "@nestjs/common";
+import { BadRequestException, Body, Controller, Get, Header, NotFoundException, Post, Put, Query, Req, UnauthorizedException } from "@nestjs/common";
+import { randomUUID } from "node:crypto";
+import { computePlan, sanitizeAssumptions, seasonalityFromHistory } from "@bbos/shared";
 import { prisma } from "@bbos/database";
 import type { Request } from "express";
 import { AuthService } from "./auth.service";
@@ -381,6 +383,129 @@ export class BiReadingController {
       );
     }
     return { saved: rows.length };
+  }
+
+  /**
+   * Assistente de planejamento: histórico que alimenta as premissas (margem,
+   * despesas, linhas, receita por canal mês a mês e sazonalidade de cada
+   * canal) e as versões salvas do plano do ano.
+   */
+  @Get("planning")
+  @Header("Cache-Control", "private, no-store")
+  async planning(@Query("year") yearParam: string | undefined, @Req() req: Request) {
+    const { companyId } = await this.actor(req);
+    const base = await this.plan(yearParam, req);
+    const now = new Date();
+    const local = new Date(now.getTime() - 3 * 3_600_000);
+    const from = new Date(Date.UTC(local.getUTCFullYear(), local.getUTCMonth() - 12, 1, 3));
+    const until = new Date(Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), 1, 3));
+    const keyOf = (d: Date) => new Date(new Date(d).getTime() - 3 * 3_600_000).toISOString().slice(0, 7);
+    const [orders, ml, scenarios] = await Promise.all([
+      this.database.$queryRawUnsafe<Array<{ at: Date; revenue: number; segment: string | null; partner: boolean; web: boolean }>>(
+        `SELECT o."orderedAt" AS at,o."totalAmount"::float AS revenue,c.segment,
+                (EXISTS (SELECT 1 FROM "StorefrontPartnerCustomer" l JOIN "User" pu ON pu."storefrontPartnerId"=l."partnerId"
+                          WHERE l."customerId"=o."customerId" AND pu.role::text='PARTNER')
+                 OR EXISTS (SELECT 1 FROM "User" pu WHERE pu."storefrontPartnerId"=o."createdByStorefrontPartnerId" AND pu.role::text='PARTNER')) AS partner,
+                (COALESCE(o."orderNumber",'') LIKE 'WEB-%') AS web
+           FROM "SalesOrder" o JOIN "Customer" c ON c.id=o."customerId"
+          WHERE o."companyId"=$1 AND o."orderType"='COMMERCIAL' AND o.status::text<>'CANCELLED'
+            AND o."orderedAt">=$2 AND o."orderedAt"<$3 AND ${NOT_INTERNAL}`, companyId, from, until),
+      this.database.$queryRawUnsafe<Array<{ at: Date; gross: number }>>(
+        `SELECT COALESCE(moi."orderedAt",moi."firstSeenAt") AS at,COALESCE(moi."grossAmount",0)::float AS gross
+           FROM "MarketplaceOrderInbox" moi
+          WHERE moi."companyId"=$1 AND moi."salesOrderId" IS NULL AND LOWER(COALESCE(moi."externalStatus",'')) NOT IN ('cancelled','canceled','cancelado')
+            AND COALESCE(moi."orderedAt",moi."firstSeenAt")>=$2 AND COALESCE(moi."orderedAt",moi."firstSeenAt")<$3`, companyId, from, until).catch(() => []),
+      this.database.$queryRawUnsafe<Array<{ id: string; name: string; kind: string; status: string; assumptions: unknown; appliedAt: Date | null; updatedByName: string | null; updatedAt: Date }>>(
+        `SELECT id,name,kind,status,assumptions,"appliedAt","updatedByName","updatedAt" FROM "PlanningScenario"
+          WHERE "companyId"=$1 AND year=$2 ORDER BY CASE kind WHEN 'BASE' THEN 0 WHEN 'OPTIMISTIC' THEN 1 WHEN 'PESSIMISTIC' THEN 2 ELSE 3 END,name`,
+        companyId, base.year).catch(() => []),
+    ]);
+    // Receita por canal em cada mês-calendário (jan..dez) dos últimos 12 meses fechados.
+    const byChannel = new Map<string, number[]>();
+    const add = (channel: string, at: Date, value: number) => {
+      const month = Number(keyOf(at).slice(5, 7)) - 1;
+      const row = byChannel.get(channel) ?? byChannel.set(channel, Array.from({ length: 12 }, () => 0)).get(channel)!;
+      row[month] = (row[month] ?? 0) + value;
+    };
+    for (const o of orders) add(salesGroup({ partnerB2B: o.partner, webStore: o.web, segment: o.segment }), o.at, o.revenue);
+    for (const m of ml) add("Mercado Livre", m.at, m.gross);
+    const total12 = [...byChannel.values()].reduce((t, row) => t + row.reduce((a, b) => a + b, 0), 0);
+    const channels = [...byChannel.entries()].map(([label, monthly]) => {
+      const revenue = monthly.reduce((a, b) => a + b, 0);
+      return { key: label, label, revenue12m: Math.round(revenue), sharePercent: total12 > 0 ? Math.round((revenue / total12) * 1000) / 10 : 0, monthly: monthly.map((v) => Math.round(v)), seasonality: seasonalityFromHistory(monthly) };
+    }).sort((a, b) => b.revenue12m - a.revenue12m);
+    const totalMonthly = Array.from({ length: 12 }, (_, i) => channels.reduce((t, c) => t + (c.monthly[i] ?? 0), 0));
+    return {
+      year: base.year,
+      history: {
+        window: "últimos 12 meses fechados",
+        revenue12m: Math.round(total12),
+        monthly: totalMonthly,
+        seasonality: seasonalityFromHistory(totalMonthly),
+        channels,
+        marginPercent: base.stress.marginPercent,
+        marginParts: base.stress.marginParts,
+        fixed: base.stress.fixed,
+        monthlyRevenue90: base.stress.monthlyRevenue,
+        lines: base.lines,
+        previousYear: base.months.map((m) => m.previousRevenue),
+        baseline: base.baseline,
+      },
+      scenarios: scenarios.map((x) => ({ ...x, assumptions: sanitizeAssumptions(x.assumptions), appliedAt: x.appliedAt ? new Date(x.appliedAt).toISOString() : null, updatedAt: new Date(x.updatedAt).toISOString() })),
+    };
+  }
+
+  /** Salva (ou atualiza) uma versão do plano. Só diretoria (controller LEADERSHIP). */
+  @Put("planning")
+  async savePlanning(@Body() body: { year?: number; name?: string; kind?: string; status?: string; assumptions?: unknown }, @Req() req: Request) {
+    const actor = await this.actor(req);
+    const year = Number(body?.year);
+    if (!(year >= 2024 && year <= 2100)) throw new BadRequestException("Ano inválido.");
+    const name = typeof body?.name === "string" ? body.name.trim().slice(0, 60) : "";
+    if (!name) throw new BadRequestException("Dê um nome para a versão.");
+    const kind = ["BASE", "OPTIMISTIC", "PESSIMISTIC"].includes(String(body?.kind)) ? String(body.kind) : "CUSTOM";
+    const status = body?.status === "APPROVED" ? "APPROVED" : "DRAFT";
+    const assumptions = sanitizeAssumptions(body?.assumptions);
+    const rows = await this.database.$queryRawUnsafe<Array<{ id: string }>>(
+      `INSERT INTO "PlanningScenario" (id,"companyId",year,name,kind,status,assumptions,"updatedByName","updatedAt")
+       VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,$8,NOW())
+       ON CONFLICT ("companyId",year,name) DO UPDATE SET kind=EXCLUDED.kind,status=EXCLUDED.status,assumptions=EXCLUDED.assumptions,
+         "updatedByName"=EXCLUDED."updatedByName","updatedAt"=NOW()
+       RETURNING id`,
+      randomUUID(), actor.companyId, year, name, kind, status, JSON.stringify(assumptions), String(actor.name ?? "").slice(0, 120),
+    );
+    return { id: rows[0]?.id, name, year, kind, status };
+  }
+
+  /**
+   * Aplica uma versão ao Plano e metas: a receita e os kg de cada mês viram a
+   * meta revisada (o plano original travado não muda) e a estratégia do mês
+   * recebe o nome da versão.
+   */
+  @Post("planning/apply")
+  async applyPlanning(@Body() body: { year?: number; name?: string }, @Req() req: Request) {
+    const actor = await this.actor(req);
+    const year = Number(body?.year);
+    const name = typeof body?.name === "string" ? body.name.trim() : "";
+    const rows = await this.database.$queryRawUnsafe<Array<{ id: string; assumptions: unknown }>>(
+      `SELECT id,assumptions FROM "PlanningScenario" WHERE "companyId"=$1 AND year=$2 AND name=$3`, actor.companyId, year, name,
+    );
+    if (!rows[0]) throw new NotFoundException("Versão do plano não encontrada. Salve antes de aplicar.");
+    const result = computePlan(sanitizeAssumptions(rows[0].assumptions));
+    if (result.totals.revenue <= 0) throw new BadRequestException("A versão não tem receita para aplicar.");
+    const months = yearMonths(year);
+    for (const [index, month] of months.entries()) {
+      const m = result.months[index]!;
+      await this.database.$executeRawUnsafe(
+        `INSERT INTO "CommandCenterGoal" ("companyId",month,"salesTarget","volumeTargetKg","updatedByName","updatedAt")
+         VALUES ($1,$2,$3::numeric,$4::numeric,$5,NOW())
+         ON CONFLICT ("companyId",month) DO UPDATE SET "salesTarget"=EXCLUDED."salesTarget","volumeTargetKg"=EXCLUDED."volumeTargetKg",
+           "updatedByName"=EXCLUDED."updatedByName","updatedAt"=NOW()`,
+        actor.companyId, month, m.revenue.toFixed(2), m.kg > 0 ? m.kg.toFixed(1) : null, `${String(actor.name ?? "").slice(0, 90)} · ${name.slice(0, 28)}`,
+      );
+    }
+    await this.database.$executeRawUnsafe(`UPDATE "PlanningScenario" SET "appliedAt"=NOW() WHERE id=$1`, rows[0].id);
+    return { applied: months.length, revenue: result.totals.revenue };
   }
 
   @Get("reading")
