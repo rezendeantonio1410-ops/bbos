@@ -2,6 +2,7 @@ import {
   BadRequestException,
   Body,
   Controller,
+  ConflictException,
   ForbiddenException,
   Get,
   NotFoundException,
@@ -1486,29 +1487,36 @@ export class GreenCoffeePurchasesController {
       throw new BadRequestException(
         "Região cafeeira inválida para o Estado selecionado.",
       );
-    return this.db.supplierOriginUnit.create({
-      data: {
-        supplierId,
-        name: body.name.trim(),
-        originType,
-        taxId: body.taxId || null,
-        stateRegistration: body.stateRegistration || null,
-        state: body.state,
-        municipality: body.municipality || null,
-        country: body.country || "Brasil",
-        address: body.address || null,
-        postalCode: normalizePostalCode(body.postalCode),
-        district: body.district || null,
-        addressComplement: body.addressComplement || null,
-        ibgeCityCode: body.ibgeCityCode || null,
-        latitude: body.latitude ?? null,
-        longitude: body.longitude ?? null,
-        altitudeMeters: body.altitudeMeters ?? null,
-        coffeeAreaHa: body.coffeeAreaHa ?? null,
-        coffeeRegionId: region?.id ?? null,
-        active: body.active !== false,
-      },
-    });
+    try {
+      return await this.db.supplierOriginUnit.create({
+        data: {
+          supplierId,
+          name: body.name.trim(),
+          originType,
+          taxId: body.taxId || null,
+          stateRegistration: body.stateRegistration || null,
+          state: body.state,
+          municipality: body.municipality || null,
+          country: body.country || "Brasil",
+          address: body.address || null,
+          postalCode: normalizePostalCode(body.postalCode),
+          district: body.district || null,
+          addressComplement: body.addressComplement || null,
+          ibgeCityCode: body.ibgeCityCode || null,
+          latitude: body.latitude ?? null,
+          longitude: body.longitude ?? null,
+          altitudeMeters: body.altitudeMeters ?? null,
+          coffeeAreaHa: body.coffeeAreaHa ?? null,
+          coffeeRegionId: region?.id ?? null,
+          active: body.active !== false,
+        },
+      });
+    } catch (cause) {
+      if (cause instanceof Prisma.PrismaClientKnownRequestError && cause.code === "P2002") {
+        throw new ConflictException("Já existe uma fazenda com esse nome para este fornecedor. Selecione o cadastro existente.");
+      }
+      throw cause;
+    }
   }
 
   @Patch("suppliers/:supplierId/origin-units/:unitId")
