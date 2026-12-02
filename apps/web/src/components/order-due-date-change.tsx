@@ -12,7 +12,7 @@ function todayInSaoPaulo() {
  * Nova data de pagamento combinada com o cliente. Só José ou Suzi
  * (o servidor confere). Muda apenas o vencimento e fica no histórico.
  */
-export function OrderDueDateChange({ orderId, currentDueDate, onDone }: { orderId: string; currentDueDate: string | null; onDone: () => void | Promise<void> }) {
+export function OrderDueDateChange({ orderId, currentDueDate, onDone, variant = "button" }: { orderId: string; currentDueDate: string | null; onDone: () => void | Promise<void>; variant?: "button" | "link" }) {
   const [open, setOpen] = useState(false);
   const [dueDate, setDueDate] = useState(currentDueDate ? currentDueDate.slice(0, 10) : "");
   const [reason, setReason] = useState("");
@@ -45,9 +45,9 @@ export function OrderDueDateChange({ orderId, currentDueDate, onDone }: { orderI
   };
 
   return (
-    <div className="mt-3">
+    <div className={variant === "link" ? "" : "mt-3"}>
       {!open && (
-        <button type="button" onClick={() => { setOpen(true); setMessage(""); }} className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-emerald-300 bg-white px-4 text-xs font-bold text-emerald-900">
+        <button type="button" onClick={() => { setOpen(true); setMessage(""); }} className={variant === "link" ? "inline-flex items-center gap-1 text-[12px] font-bold text-[#0a6ed1] hover:underline" : "inline-flex min-h-10 items-center gap-2 rounded-xl border border-emerald-300 bg-white px-4 text-xs font-bold text-emerald-900"}>
           <CalendarClock size={14} /> Alterar data de pagamento
         </button>
       )}

@@ -12,7 +12,7 @@ function todayInSaoPaulo() {
  * Remarcar a entrega de um pedido que ainda não saiu. Só José ou Suzi
  * (o servidor confere). Muda apenas a data prevista e fica no histórico.
  */
-export function OrderDeliveryDateChange({ orderId, currentDate, onDone }: { orderId: string; currentDate: string | null; onDone: () => void | Promise<void> }) {
+export function OrderDeliveryDateChange({ orderId, currentDate, onDone, variant = "button" }: { orderId: string; currentDate: string | null; onDone: () => void | Promise<void>; variant?: "button" | "link" }) {
   const [open, setOpen] = useState(false);
   const [deliveryDate, setDeliveryDate] = useState(currentDate ? currentDate.slice(0, 10) : "");
   const [reason, setReason] = useState("");
@@ -45,9 +45,9 @@ export function OrderDeliveryDateChange({ orderId, currentDate, onDone }: { orde
   };
 
   return (
-    <div className="sm:col-span-2">
+    <div className={variant === "link" ? "" : "sm:col-span-2"}>
       {!open && (
-        <button type="button" onClick={() => { setOpen(true); setMessage(""); }} className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-stone-300 bg-white px-4 text-xs font-bold text-stone-800">
+        <button type="button" onClick={() => { setOpen(true); setMessage(""); }} className={variant === "link" ? "inline-flex items-center gap-1 text-[12px] font-bold text-[#0a6ed1] hover:underline" : "inline-flex min-h-10 items-center gap-2 rounded-xl border border-stone-300 bg-white px-4 text-xs font-bold text-stone-800"}>
           <CalendarClock size={14} /> Remarcar entrega
         </button>
       )}
