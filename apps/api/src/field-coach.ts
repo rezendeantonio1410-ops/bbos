@@ -86,7 +86,7 @@ export function dayReview(input: ReviewInput) {
     byDistrict.set(district, row);
     if (sequence.at(-1) !== district) sequence.push(district);
   });
-  const districts = [...byDistrict.values()].sort((a, b) => b.sold - a.sold || b.visits - a.visits).map(({ first: _f, ...d }) => d);
+  const districts = [...byDistrict.values()].sort((a, b) => b.sold - a.sold || b.visits - a.visits).map((d) => ({ district: d.district, visits: d.visits, sold: d.sold, minutes: d.minutes }));
 
   const congrats: string[] = [];
   const kaizen: string[] = [];
