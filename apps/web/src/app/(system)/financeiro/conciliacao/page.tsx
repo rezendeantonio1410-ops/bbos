@@ -4,8 +4,10 @@ import * as React from "react";
 import Link from "next/link";
 import { AlertTriangle, ArrowDownLeft, ArrowLeft, ArrowUpRight, Building2, Check, ChevronDown, FileUp, GitCompareArrows, RefreshCw, RotateCcw, Search, ShieldCheck, Sparkles, X } from "lucide-react";
 import { Badge, Card } from "@bbos/ui";
+import { getApiBaseUrl } from "@/lib/api-url";
 
-const API = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:3001/api") + "/finance/reconciliation";
+// Mesmo caminho das outras telas: o proxy do próprio site (/api), que leva o cookie da sessão.
+const API = `${getApiBaseUrl()}/finance/reconciliation`;
 const money = (value: number, currency = "BRL") => new Intl.NumberFormat("pt-BR", { style: "currency", currency }).format(value);
 type Status = "PENDING" | "MATCHED" | "PARTIALLY_MATCHED" | "DIVERGENT" | "IGNORED";
 type Item = { id: string; occurredAt: string; description: string; documentReference?: string | null; counterpartyName?: string | null; direction: "IN" | "OUT"; amount: string | number; matchedAmount: string | number; difference: string | number; currency: string; status: Status; matchedAt?: string | null; financialAccount?: Account | null; financialTransaction?: { id: string; category: string; description: string } | null; bankTransaction?: { source: string; importedAt: string } | null };

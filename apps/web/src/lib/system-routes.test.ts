@@ -335,3 +335,16 @@ test("Emitir NF-e na Central abre os pedidos prontos e o pedido quando só há u
   assert.match(orders, /ready\.length !== 1/);
   assert.match(orders, /id="proxima-acao"/);
 });
+
+test("telas internas chamam a API pelo proxy do próprio site, nunca por endereço fixo", async () => {
+  const { readdirSync, statSync } = await import("node:fs");
+  const walk = (dir: string): string[] => readdirSync(dir).flatMap((name) => {
+    const path = join(dir, name);
+    return statSync(path).isDirectory() ? walk(path) : path.endsWith(".tsx") ? [path] : [];
+  });
+  const offenders = walk(join(__dirname, "../app/(system)")).filter((file) => {
+    const source = readFileSync(file, "utf8");
+    return source.includes('"use client"') && /process\.env\.NEXT_PUBLIC_API_URL|localhost:3001/.test(source);
+  });
+  assert.deepEqual(offenders, []);
+});
