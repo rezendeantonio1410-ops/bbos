@@ -968,6 +968,19 @@ export class SalesOrdersController {
       const subtotal = order.subtotal == null ? null : Math.round((Number(order.subtotal) - plan.grossDelta) * 100) / 100;
       if (totalAmount < 0) throw new BadRequestException("O total do pedido ficaria negativo.");
       await tx.salesOrder.update({ where: { id }, data: { totalAmount, ...(subtotal === null ? {} : { subtotal }) } });
+      // Agenda de recebimento criada no faturamento: mesmas parcelas e datas, valores pelo novo total.
+      const schedule = await tx.$queryRawUnsafe<Array<{ id: string }>>(
+        `SELECT id FROM "SalesOrderPaymentSchedule" WHERE "salesOrderId"=$1 ORDER BY installment ASC`, id,
+      );
+      if (schedule.length) {
+        const base = Math.floor((totalAmount / schedule.length) * 100) / 100;
+        let remaining = totalAmount;
+        for (const [index, row] of schedule.entries()) {
+          const amount = index === schedule.length - 1 ? Math.round(remaining * 100) / 100 : base;
+          await tx.$executeRawUnsafe(`UPDATE "SalesOrderPaymentSchedule" SET amount=$2::numeric WHERE id=$1`, row.id, amount.toFixed(2));
+          remaining -= base;
+        }
+      }
       if (receivable) {
         const amount = Math.round((Number(receivable.amount) - plan.amountDelta) * 100) / 100;
         await tx.accountsReceivable.update({ where: { id: receivable.id }, data: { amount, openAmount: amount } });
