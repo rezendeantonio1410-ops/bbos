@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { Check, Coffee, FlaskConical, GraduationCap, Layers, Plus, X } from "lucide-react";
-import { Badge, Button, Card } from "@bbos/ui";
+import { Button, Card } from "@bbos/ui";
 import { getApiBaseUrl } from "@/lib/api-url";
 import { LotLinesPicker } from "@/components/lot-lines-picker";
 import { labDecisionForForm } from "@/lib/lab-decision";
@@ -86,7 +86,7 @@ function NewSessionChooser({ close, offer, professional, training }: { close: ()
 }
 
 function SessionEntryCards({ offer, professional, training }: { offer: () => void; professional: () => void; training: () => void }) {
-  return <section aria-label="Escolha o tipo de sessão" className="mt-6 grid gap-3 md:grid-cols-3"><button type="button" onClick={offer} className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-left transition hover:-translate-y-0.5 hover:shadow-md"><div className="flex items-center gap-2 font-bold"><Coffee size={18} /> Amostra de oferta</div><p className="mt-2 text-sm text-stone-600">Avaliar um café antes da compra.</p></button><button type="button" onClick={professional} className="rounded-2xl border border-sky-200 bg-sky-50 p-4 text-left transition hover:-translate-y-0.5 hover:shadow-md"><div className="flex items-center gap-2 font-bold"><Layers size={18} /> Lote / avaliação profissional</div><p className="mt-2 text-sm text-stone-600">Avaliar um café ligado à operação.</p></button><button type="button" onClick={training} className="rounded-2xl border border-violet-200 bg-violet-50 p-4 text-left transition hover:-translate-y-0.5 hover:shadow-md"><div className="flex items-center gap-2 font-bold"><GraduationCap size={18} /> Training & calibração</div><p className="mt-2 text-sm text-stone-600">Treinar percepção e calibrar a equipe.</p></button></section>;
+  return <section aria-label="Escolha o tipo de sessão" className="grid gap-3 md:grid-cols-3"><button type="button" onClick={offer} className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-left transition hover:-translate-y-0.5 hover:shadow-md"><div className="flex items-center gap-2 font-bold"><Coffee size={18} /> Amostra de oferta</div><p className="mt-2 text-sm text-stone-600">Avaliar um café antes da compra.</p></button><button type="button" onClick={professional} className="rounded-2xl border border-sky-200 bg-sky-50 p-4 text-left transition hover:-translate-y-0.5 hover:shadow-md"><div className="flex items-center gap-2 font-bold"><Layers size={18} /> Lote / avaliação profissional</div><p className="mt-2 text-sm text-stone-600">Avaliar um café ligado à operação.</p></button><button type="button" onClick={training} className="rounded-2xl border border-violet-200 bg-violet-50 p-4 text-left transition hover:-translate-y-0.5 hover:shadow-md"><div className="flex items-center gap-2 font-bold"><GraduationCap size={18} /> Training & calibração</div><p className="mt-2 text-sm text-stone-600">Treinar percepção e calibrar a equipe.</p></button></section>;
 }
 
 function OfferSampleForm({ close, saved }: { close: () => void; saved: () => void }) {
@@ -129,6 +129,30 @@ const qualityLabel: Record<string, string> = {
   REJECTED: "Reprovado",
   BLOCKED: "Bloqueado",
 };
+
+function matchTab(sample: Sample, filter: string) {
+  if (filter === "pending") return sample.status === "PENDING";
+  if (filter === "analysis") return sample.status === "IN_ANALYSIS";
+  if (filter === "approved") return sample.receipt.qualityStatus === "APPROVED" || sample.receipt.qualityStatus === "APPROVED_WITH_RESTRICTION";
+  if (filter === "rejected") return sample.receipt.qualityStatus === "REJECTED";
+  if (filter === "completed") return sample.status === "COMPLETED" || sample.status === "REJECTED";
+  return true;
+}
+const SAMPLE_PILL: Record<string, [string, string]> = {
+  AWAITING_ANALYSIS: ["bg-[#fff4e5] text-[#e76500]", "⏳ aguardando análise"],
+  APPROVED: ["bg-[#e7f4ea] text-[#256f3a]", "✓ aprovado"],
+  APPROVED_WITH_RESTRICTION: ["bg-[#e8f1fb] text-[#0a6ed1]", "✓ com ressalva"],
+  REJECTED: ["bg-[#fde8e8] text-[#aa0808]", "⛔ reprovado"],
+  BLOCKED: ["bg-[#fde8e8] text-[#aa0808]", "⛔ bloqueado"],
+};
+function LabCard({ color, title, sub, children }: { color: string; title: string; sub: string; children: React.ReactNode }) {
+  return <section className="rounded-xl border border-[#d9e1e8] bg-white px-3.5 py-3" style={{ borderTop: `3px solid ${color}` }}><h2 className="text-[13.5px] font-bold">{title}</h2><p className="mb-2 text-[11.5px] text-[#556b82]">{sub}</p>{children}</section>;
+}
+function LabDonut({ parts, total }: { parts: Array<[number, string]>; total: number }) {
+  const sum = parts.reduce((t, [n]) => t + n, 0) || 1;
+  let offset = 25;
+  return <svg viewBox="0 0 42 42" className="w-[96px] shrink-0" role="img" aria-label={`${total} amostras`}><circle cx="21" cy="21" r="15.9" fill="none" stroke="#eef1f4" strokeWidth="6" />{parts.filter(([n]) => n > 0).map(([n, c]) => { const len = (n / sum) * 100; const el = <circle key={c} cx="21" cy="21" r="15.9" fill="none" stroke={c} strokeWidth="6" strokeDasharray={`${Math.max(0, len - 1)} ${100 - Math.max(0, len - 1)}`} strokeDashoffset={offset} />; offset -= len; return el; })}<text x="21" y="23.5" textAnchor="middle" fontSize="7" fontWeight="800" fill="#1d2d3e">{total}</text></svg>;
+}
 
 function SampleDrawer({
   sample,
@@ -457,24 +481,7 @@ export default function LaboratorioPage() {
   useEffect(() => {
     void load();
   }, []);
-  const visible = useMemo(
-    () =>
-      samples.filter((sample) => {
-        if (filter === "pending") return sample.status === "PENDING";
-        if (filter === "analysis") return sample.status === "IN_ANALYSIS";
-        if (filter === "approved")
-          return (
-            sample.receipt.qualityStatus === "APPROVED" ||
-            sample.receipt.qualityStatus === "APPROVED_WITH_RESTRICTION"
-          );
-        if (filter === "rejected")
-          return sample.receipt.qualityStatus === "REJECTED";
-        if (filter === "completed")
-          return sample.status === "COMPLETED" || sample.status === "REJECTED";
-        return true;
-      }),
-    [samples, filter],
-  );
+  const visible = useMemo(() => samples.filter((sample) => matchTab(sample, filter)), [samples, filter]);
   const tabs = [
     ["pending", "Pendentes"],
     ["analysis", "Em análise"],
@@ -482,115 +489,161 @@ export default function LaboratorioPage() {
     ["approved", "Aprovadas"],
     ["rejected", "Reprovadas"],
   ] as const;
+  const count = (value: string) => samples.filter((sample) => matchTab(sample, value)).length;
+  const decided = samples.filter((x) => ["APPROVED", "APPROVED_WITH_RESTRICTION", "REJECTED", "BLOCKED"].includes(x.receipt.qualityStatus));
+  const approvedN = decided.filter((x) => x.receipt.qualityStatus === "APPROVED").length;
+  const restrictedN = decided.filter((x) => x.receipt.qualityStatus === "APPROVED_WITH_RESTRICTION").length;
+  const rejectedN = decided.filter((x) => ["REJECTED", "BLOCKED"].includes(x.receipt.qualityStatus)).length;
+  const waitingN = samples.filter((x) => x.receipt.qualityStatus === "AWAITING_ANALYSIS").length;
+  const scores = samples.map((x) => x.measured.score ?? x.lot.qualityScore).filter((v): v is number => typeof v === "number" && v > 0);
+  const avgScore = scores.length ? scores.reduce((t, v) => t + v, 0) / scores.length : null;
+  const measuredWithContract = samples.filter((x) => x.contract && (x.measured.score != null || x.measured.moisturePercent != null || x.measured.defects != null));
+  const outside = measuredWithContract.filter((x) => !x.comparison.withinContract);
+  const issueCounts = outside.flatMap((x) => x.comparison.issues).reduce<Record<string, number>>((acc, issue) => ((acc[issue] = (acc[issue] ?? 0) + 1), acc), {});
+  const today = new Date(Date.now() - 3 * 3_600_000).toISOString().slice(0, 10);
+  const oldestPending = samples.filter((x) => x.status === "PENDING").map((x) => x.createdAt).sort()[0];
+  const oldestDays = oldestPending ? Math.max(0, Math.round((Date.parse(today) - Date.parse(oldestPending.slice(0, 10))) / 86_400_000)) : null;
+  const buckets = [["< 80", 0, 80], ["80–82", 80, 82], ["82–84", 82, 84], ["84–86", 84, 86], ["86+", 86, 101]] as const;
+  const bucketCounts = buckets.map(([label, min, max]) => ({ label, n: scores.filter((v) => v >= min && v < max).length }));
+  const maxBucket = Math.max(1, ...bucketCounts.map((x) => x.n));
+  const offers = professionalSamples.filter((item) => item.source === "OFFER");
   return (
-    <div className="mx-auto max-w-[1480px]">
-      <header>
-        <p className="flex items-center gap-2 text-xs font-bold uppercase tracking-[.14em] text-forest-700">
-          <FlaskConical size={15} /> Qualidade do café verde
-        </p>
-        <h1 className="mt-2 text-3xl font-bold">Laboratório &amp; Cupping</h1>
-      <p className="mt-2 text-sm text-stone-500">
-        Avalie cafés, tome decisões de qualidade ou treine sua percepção.
-      </p>
-      <Button onClick={() => setNewSessionChooser(true)} className="mt-4"><Plus size={16} /> Nova sessão</Button>
-      <div className="mt-3 flex flex-wrap gap-2">
-        <Link href="/laboratorio/cupping" className="inline-flex min-h-10 items-center rounded-xl border px-4 text-sm font-semibold">Histórico</Link>
-        <Link href="/laboratorio/cupping-training" className="inline-flex min-h-10 items-center rounded-xl border px-4 text-sm font-semibold">Training & calibração</Link>
-      </div>
-      <SessionEntryCards offer={() => setOfferForm(true)} professional={() => { window.location.href = "/laboratorio/cupping"; }} training={() => { window.location.href = "/laboratorio/cupping-training"; }} />
-      </header>
-      {error && (
-        <p className="mt-5 rounded-xl bg-red-50 p-4 text-sm text-red-700">
-          {error}
-        </p>
-      )}
-      <div className="mt-7 flex flex-wrap gap-2">
-        {tabs.map(([value, label]) => (
-          <button
-            key={value}
-            onClick={() => setFilter(value)}
-            className={`min-h-10 rounded-xl px-4 text-sm font-semibold ${filter === value ? "bg-forest-900 text-white" : "border bg-white text-stone-700"}`}
-          >
-            {label} ·{" "}
-            {
-              samples.filter((sample) =>
-                value === "pending"
-                  ? sample.status === "PENDING"
-                  : value === "analysis"
-                    ? sample.status === "IN_ANALYSIS"
-                    : value === "approved"
-                      ? ["APPROVED", "APPROVED_WITH_RESTRICTION"].includes(
-                          sample.receipt.qualityStatus,
-                        )
-                      : value === "rejected"
-                        ? sample.receipt.qualityStatus === "REJECTED"
-                        : ["COMPLETED", "REJECTED"].includes(sample.status),
-              ).length
-            }
-          </button>
-        ))}
-      </div>
-      <section className="mt-6 space-y-3">
-        {visible.map((sample) => (
-          <button
-            key={sample.id}
-            onClick={() => setSelected(sample)}
-            className="w-full text-left"
-          >
-            <Card className="p-5 transition hover:-translate-y-0.5 hover:shadow-md">
-              <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-                <div>
-                  <p className="text-xs font-bold uppercase tracking-wide text-forest-700">
-                    {sample.sampleNumber} · {sample.receipt.receiptNumber}
-                  </p>
-                  <h2 className="mt-1 text-lg font-bold">
-                    {sample.supplier.name}
-                  </h2>
-                  <p className="mt-1 text-sm text-stone-500">
-                    {sample.origin.farmName ?? "Fazenda não informada"} ·{" "}
-                    {sample.origin.species} ·{" "}
-                    {sample.origin.variety ?? "Cultivar não informada"} · Safra{" "}
-                    {sample.origin.harvest ?? "—"}
-                  </p>
-                </div>
-                <div className="flex items-center gap-3">
-                  <span className="text-xs text-stone-500">
-                    {new Date(sample.createdAt).toLocaleString("pt-BR")}
-                  </span>
-                  <Badge
-                    tone={
-                      sample.receipt.qualityStatus === "REJECTED"
-                        ? "danger"
-                        : sample.receipt.qualityStatus === "AWAITING_ANALYSIS"
-                          ? "warning"
-                          : "success"
-                    }
-                  >
-                    {qualityLabel[sample.receipt.qualityStatus] ??
-                      statusLabel[sample.status] ??
-                      sample.status}
-                  </Badge>
-                </div>
-              </div>
-              <p className="mt-3 text-xs text-stone-500">
-                Lote {sample.lot.code} · {sample.origin.municipality ?? "—"}/
-                {sample.origin.state ?? "—"} ·{" "}
-                {sample.receipt.netWeightKg.toLocaleString("pt-BR")} kg
-              </p>
-            </Card>
-          </button>
-        ))}
-        {visible.length === 0 && (
-          <Card className="p-10 text-center text-sm text-stone-500">
-            <Check className="mx-auto text-forest-700" />
-            <p className="mt-3 font-semibold">Nenhuma amostra esperando por você.</p>
-            <p className="mt-1">Você pode avaliar uma oferta, analisar um lote recebido ou iniciar uma sessão de treinamento.</p>
-          </Card>
-        )}
+    <div className="mx-auto max-w-[1280px] space-y-3 text-[#1d2d3e]">
+      <section className="overflow-hidden rounded-xl border border-[#d9e1e8] bg-white">
+        <div className="flex flex-wrap items-start justify-between gap-3 px-4 pb-2.5 pt-3.5 sm:px-5">
+          <div>
+            <p className="flex items-center gap-1.5 text-[11.5px] text-[#556b82]"><FlaskConical size={12} />Qualidade › Laboratório</p>
+            <h1 className="mt-0.5 text-[21px] font-bold">Laboratório &amp; Cupping</h1>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Link href="/laboratorio/cupping" className="inline-flex min-h-9 items-center rounded-lg border border-[#d9e1e8] bg-white px-3 text-[12px] font-bold text-[#0a6ed1]">Histórico</Link>
+            <Link href="/laboratorio/cupping-training" className="inline-flex min-h-9 items-center rounded-lg border border-[#d9e1e8] bg-white px-3 text-[12px] font-bold text-[#0a6ed1]">Treinamento</Link>
+            <button type="button" onClick={() => setNewSessionChooser(true)} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-[#0e191d] px-3.5 text-[12px] font-bold text-white"><Plus size={14} />Nova sessão</button>
+          </div>
+        </div>
+        <dl className="grid grid-cols-2 border-t border-[#d9e1e8] sm:grid-cols-3 lg:grid-cols-5">
+          {[
+            { label: "Pendentes", value: String(count("pending")), note: oldestDays !== null ? `mais antiga há ${oldestDays} dia(s)` : "nada esperando", tone: count("pending") ? "warn" : undefined },
+            { label: "Em análise", value: String(count("analysis")), note: "amostras abertas" },
+            { label: "Aprovação", value: decided.length ? `${Math.round(((approvedN + restrictedN) / decided.length) * 100)}%` : "—", note: `${decided.length} lote(s) decidido(s)`, tone: decided.length && rejectedN === 0 ? "good" : undefined },
+            { label: "Pontuação média", value: avgScore === null ? "—" : avgScore.toLocaleString("pt-BR", { maximumFractionDigits: 1 }), note: `${scores.length} amostra(s) pontuada(s)` },
+            { label: "Fora do contrato", value: String(outside.length), note: measuredWithContract.length ? `de ${measuredWithContract.length} medida(s)` : "sem medições", tone: outside.length ? "bad" : undefined },
+          ].map((k) => (
+            <div key={k.label} className="border-b border-r border-[#d9e1e8] px-4 py-2.5 lg:border-b-0 lg:last:border-r-0 sm:px-5">
+              <dt className="text-[10.5px] font-bold uppercase tracking-[.06em] text-[#556b82]">{k.label}</dt>
+              <dd className={`mt-0.5 text-[18px] font-bold ${k.tone === "warn" ? "text-[#e76500]" : k.tone === "bad" ? "text-[#aa0808]" : k.tone === "good" ? "text-[#256f3a]" : ""}`}>{k.value}</dd>
+              <dd className="text-[11.5px] text-[#556b82]">{k.note}</dd>
+            </div>
+          ))}
+        </dl>
       </section>
-      <section className="mt-8">
-        <div className="mb-3 flex items-end justify-between"><div><p className="text-xs font-bold uppercase tracking-[.14em] text-forest-700">Cupping profissional</p><h2 className="mt-1 text-xl font-bold">Amostras de oferta</h2></div><span className="text-sm text-stone-500">{professionalSamples.length} registradas</span></div>
-        {professionalSamples.length === 0 ? <Card className="p-8 text-center text-sm text-stone-500"><p className="font-semibold">Nenhuma amostra esperando por você.</p><p className="mt-1">Registre uma oferta antes da compra ou analise um lote recebido.</p></Card> : <div className="grid gap-3 lg:grid-cols-2">{professionalSamples.filter((item) => item.source === "OFFER").map((item) => <Card key={item.id} className="p-4"><div className="flex items-start justify-between gap-3"><div><p className="text-xs font-bold uppercase tracking-wide text-forest-700">{item.code} · Amostra de oferta</p><h3 className="mt-1 font-bold">{item.supplier?.name ?? "Fornecedor não informado"}</h3><p className="mt-1 text-sm text-stone-500">{item.originUnit?.name ?? "Origem não informada"} · {item.species ?? "—"} · {item.cultivar ?? "—"} · Safra {item.harvest ?? "—"}</p></div><Badge tone={item.status === "APPROVED_FOR_PURCHASE" ? "success" : item.status === "REJECTED" ? "danger" : "warning"}>{item.status === "APPROVED_FOR_PURCHASE" ? "Aprovada para compra" : item.status === "IN_ANALYSIS" ? "Em análise" : item.status === "EVALUATED" ? "Avaliada" : item.status === "REJECTED" ? "Reprovada" : "Recebida"}</Badge></div><div className="mt-3 flex flex-wrap gap-2"><Link href={`/laboratorio/cupping-profissional/${encodeURIComponent(item.id)}`} className="inline-flex min-h-10 items-center rounded-xl border px-4 text-sm font-semibold">Abrir cupping</Link>{item.status === "APPROVED_FOR_PURCHASE" && <Link href={`/compras-cafe-verde-v2?sampleId=${encodeURIComponent(item.id)}`} className="inline-flex min-h-10 items-center rounded-xl bg-forest-900 px-4 text-sm font-bold text-white">Usar em nova compra</Link>}</div></Card>)}</div>}
+      {error && <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[12.5px] text-red-700">{error}</p>}
+
+      <div className="grid gap-3 md:grid-cols-3">
+        <LabCard color="#6a4ce2" title="Pontuação das amostras" sub="Quantas amostras em cada faixa (SCA)">
+          <div className="flex h-28 items-end gap-2 border-b border-[#d9e1e8] px-1">
+            {bucketCounts.map((x, i) => (
+              <div key={x.label} className="flex h-full flex-1 flex-col items-center justify-end gap-1">
+                <span className="text-[11px] font-bold">{x.n || ""}</span>
+                <i title={`${x.label}: ${x.n}`} className="block w-full max-w-10 rounded-t" style={{ height: `${(x.n / maxBucket) * 85}%`, minHeight: x.n ? 4 : 0, background: ["#c5cfd8", "#9fb3c8", "#257de0", "#1d5fb0", "#6a4ce2"][i] }} />
+              </div>
+            ))}
+          </div>
+          <div className="flex gap-2 px-1 pt-1 text-center text-[10.5px] text-[#556b82]">{bucketCounts.map((x) => <span key={x.label} className="flex-1">{x.label}</span>)}</div>
+        </LabCard>
+        <LabCard color="#256f3a" title="Decisões de qualidade" sub="Lotes recebidos, por resultado">
+          <div className="flex items-center gap-4">
+            <LabDonut parts={[[approvedN, "#256f3a"], [restrictedN, "#0a6ed1"], [rejectedN, "#aa0808"], [waitingN, "#e76500"]]} total={samples.length} />
+            <div className="flex-1 text-[12px]">
+              {([["✓ Aprovados", approvedN, "#256f3a"], ["✓ Com ressalva", restrictedN, "#0a6ed1"], ["⛔ Reprovados", rejectedN, "#aa0808"], ["⏳ Aguardando", waitingN, "#e76500"]] as const).map(([label, n, c]) => (
+                <div key={label} className="flex items-center justify-between border-b border-[#eef1f4] py-1 last:border-b-0"><span><i className="mr-1.5 inline-block size-2 rounded-sm" style={{ background: c }} />{label}</span><b>{n}</b></div>
+              ))}
+            </div>
+          </div>
+        </LabCard>
+        <LabCard color="#aa0808" title="Contrato × medido" sub="O que mais sai do combinado na compra">
+          {measuredWithContract.length === 0 ? <p className="py-6 text-center text-[12px] text-[#556b82]">Ainda não há medições comparadas com o contrato.</p> : (
+            <>
+              <div className="flex h-3 overflow-hidden rounded-full bg-[#eef1f4]" title={`${measuredWithContract.length - outside.length} dentro · ${outside.length} fora`}>
+                <i className="block h-full bg-[#256f3a]" style={{ width: `${((measuredWithContract.length - outside.length) / measuredWithContract.length) * 100}%` }} />
+                <i className="block h-full bg-[#aa0808]" style={{ width: `${(outside.length / measuredWithContract.length) * 100}%` }} />
+              </div>
+              <p className="mt-1 text-[11.5px] text-[#556b82]"><b className="text-[#256f3a]">{measuredWithContract.length - outside.length} dentro</b> · <b className="text-[#aa0808]">{outside.length} fora</b> do contrato</p>
+              <div className="mt-2 text-[12px]">
+                {Object.entries(issueCounts).sort((x, y) => y[1] - x[1]).slice(0, 4).map(([issue, n]) => <div key={issue} className="flex justify-between gap-2 border-b border-[#eef1f4] py-1 last:border-b-0"><span className="min-w-0 truncate">{issue}</span><b>{n}</b></div>)}
+                {outside.length === 0 && <p className="text-[#256f3a]">Todas as amostras medidas estão dentro do contrato.</p>}
+              </div>
+            </>
+          )}
+        </LabCard>
+      </div>
+
+      <SessionEntryCards offer={() => setOfferForm(true)} professional={() => { window.location.href = "/laboratorio/cupping"; }} training={() => { window.location.href = "/laboratorio/cupping-training"; }} />
+
+      <section className="overflow-hidden rounded-xl border border-[#d9e1e8] bg-white">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-4 pt-2.5 sm:px-5"><h2 className="text-[14px] font-bold">Amostras de lotes recebidos</h2></div>
+        <nav aria-label="Situação das amostras" className="mt-1 flex gap-1 overflow-x-auto border-b border-[#d9e1e8] px-2 sm:px-3">
+          {tabs.map(([value, label]) => (
+            <button key={value} type="button" onClick={() => setFilter(value)} aria-pressed={filter === value} className={`whitespace-nowrap border-b-[3px] px-2.5 py-2 text-[12.5px] font-semibold ${filter === value ? "border-[#0a6ed1] text-[#0a6ed1]" : "border-transparent text-[#556b82] hover:text-[#1d2d3e]"}`}>
+              {label}<span className="ml-1.5 rounded-full bg-[#eef1f4] px-1.5 text-[10.5px] text-[#1d2d3e]">{count(value)}</span>
+            </button>
+          ))}
+        </nav>
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[860px] text-[12.5px]">
+            <thead><tr className="bg-[#f5f6f7] text-left text-[10.5px] uppercase tracking-[.05em] text-[#556b82]"><th className="px-4 py-2 font-bold sm:px-5">Amostra</th><th className="px-3 py-2 font-bold">Lote</th><th className="px-3 py-2 font-bold">Fornecedor / origem</th><th className="px-3 py-2 font-bold">Café</th><th className="px-3 py-2 text-right font-bold">kg</th><th className="px-3 py-2 text-right font-bold">Pontos</th><th className="px-3 py-2 text-right font-bold">Umidade</th><th className="px-3 py-2 font-bold">Situação</th><th className="px-4 py-2 sm:px-5" /></tr></thead>
+            <tbody>
+              {visible.length === 0 && <tr><td colSpan={9} className="px-5 py-8 text-center text-[#556b82]"><Check className="mx-auto mb-1 text-[#256f3a]" size={18} />Nenhuma amostra nesta situação.</td></tr>}
+              {visible.map((sample) => {
+                const st = SAMPLE_PILL[sample.receipt.qualityStatus] ?? ["bg-stone-100 text-stone-700", qualityLabel[sample.receipt.qualityStatus] ?? statusLabel[sample.status] ?? sample.status];
+                const score = sample.measured.score ?? sample.lot.qualityScore ?? null;
+                const minScore = sample.contract?.minimumScore ?? null;
+                const moist = sample.measured.moisturePercent ?? null;
+                const maxMoist = sample.contract?.maxMoisturePercent ?? null;
+                return (
+                  <tr key={sample.id} className="cursor-pointer border-t border-[#eef1f4] hover:bg-[#f7f9fb]" onClick={() => setSelected(sample)}>
+                    <td className="px-4 py-2 sm:px-5"><b>{sample.sampleNumber}</b><span className="block text-[11px] text-[#556b82]">{sample.receipt.receiptNumber} · {new Date(sample.createdAt).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" })}</span></td>
+                    <td className="px-3 py-2">{sample.lot.code}</td>
+                    <td className="px-3 py-2">{sample.supplier.name}<span className="block text-[11px] text-[#556b82]">{[sample.origin.farmName, sample.origin.municipality && `${sample.origin.municipality}/${sample.origin.state ?? "—"}`].filter(Boolean).join(" · ") || "origem não informada"}</span></td>
+                    <td className="px-3 py-2">{[sample.origin.variety ?? sample.origin.species, sample.origin.process].filter(Boolean).map((v) => String(v).replaceAll("_", " ").toLowerCase()).join(" · ")}<span className="block text-[11px] text-[#556b82]">safra {sample.origin.harvest ?? "—"}</span></td>
+                    <td className="px-3 py-2 text-right">{Number(sample.receipt.netWeightKg).toLocaleString("pt-BR")}</td>
+                    <td className={`px-3 py-2 text-right font-bold ${score !== null && minScore !== null && score < minScore ? "text-[#aa0808]" : ""}`}>{score === null ? "—" : score.toLocaleString("pt-BR")}{minScore !== null && <span className="block text-[11px] font-normal text-[#556b82]">mín. {minScore}</span>}</td>
+                    <td className={`px-3 py-2 text-right ${moist !== null && maxMoist !== null && moist > maxMoist ? "font-bold text-[#aa0808]" : ""}`}>{moist === null ? "—" : `${moist.toLocaleString("pt-BR")}%`}{maxMoist !== null && <span className="block text-[11px] font-normal text-[#556b82]">máx. {maxMoist}%</span>}</td>
+                    <td className="px-3 py-2"><span className={`whitespace-nowrap rounded-full px-2 py-px text-[11px] font-bold ${st[0]}`}>{st[1]}</span>{sample.contract && !sample.comparison.withinContract && sample.comparison.issues.length > 0 && <span className="mt-0.5 block text-[11px] font-semibold text-[#aa0808]">fora do contrato</span>}</td>
+                    <td className="px-4 py-2 text-right sm:px-5"><button type="button" onClick={(event) => { event.stopPropagation(); setSelected(sample); }} className="whitespace-nowrap text-[12px] font-bold text-[#0a6ed1] hover:underline">{sample.receipt.qualityStatus === "AWAITING_ANALYSIS" ? "Analisar ›" : "Ver ›"}</button></td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section className="overflow-hidden rounded-xl border border-[#d9e1e8] bg-white">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#d9e1e8] px-4 py-2.5 sm:px-5"><h2 className="flex items-center gap-2 text-[14px] font-bold">Amostras de oferta <span className="rounded-full bg-[#e8f1fb] px-2 py-px text-[11px] font-bold text-[#0a6ed1]">{offers.length}</span></h2><button type="button" onClick={() => setOfferForm(true)} className="text-[12px] font-bold text-[#0a6ed1] hover:underline">+ Registrar oferta</button></div>
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[720px] text-[12.5px]">
+            <thead><tr className="bg-[#f5f6f7] text-left text-[10.5px] uppercase tracking-[.05em] text-[#556b82]"><th className="px-4 py-2 font-bold sm:px-5">Oferta</th><th className="px-3 py-2 font-bold">Fornecedor / origem</th><th className="px-3 py-2 font-bold">Café</th><th className="px-3 py-2 text-right font-bold">Pontos</th><th className="px-3 py-2 font-bold">Situação</th><th className="px-4 py-2 sm:px-5" /></tr></thead>
+            <tbody>
+              {offers.length === 0 && <tr><td colSpan={6} className="px-5 py-6 text-center text-[#556b82]">Nenhuma oferta registrada. Registre uma amostra antes de comprar.</td></tr>}
+              {offers.map((item) => {
+                const evalScores = item.evaluations.map((e) => e.score).filter((v): v is number => typeof v === "number");
+                const offerScore = evalScores.length ? evalScores.reduce((t, v) => t + v, 0) / evalScores.length : null;
+                const pill = item.status === "APPROVED_FOR_PURCHASE" ? ["bg-[#e7f4ea] text-[#256f3a]", "aprovada para compra"] : item.status === "REJECTED" ? ["bg-[#fde8e8] text-[#aa0808]", "reprovada"] : item.status === "EVALUATED" ? ["bg-[#e8f1fb] text-[#0a6ed1]", "avaliada"] : item.status === "IN_ANALYSIS" ? ["bg-[#fff4e5] text-[#e76500]", "em análise"] : ["bg-stone-100 text-stone-700", "recebida"];
+                return (
+                  <tr key={item.id} className="border-t border-[#eef1f4] hover:bg-[#f7f9fb]">
+                    <td className="px-4 py-2 font-bold sm:px-5">{item.code}</td>
+                    <td className="px-3 py-2">{item.supplier?.name ?? "Fornecedor não informado"}<span className="block text-[11px] text-[#556b82]">{item.originUnit?.name ?? "origem não informada"}</span></td>
+                    <td className="px-3 py-2">{[item.species, item.cultivar, item.process].filter(Boolean).map((v) => String(v).replaceAll("_", " ").toLowerCase()).join(" · ") || "—"}<span className="block text-[11px] text-[#556b82]">safra {item.harvest ?? "—"}</span></td>
+                    <td className="px-3 py-2 text-right font-bold">{offerScore === null ? "—" : offerScore.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}</td>
+                    <td className="px-3 py-2"><span className={`whitespace-nowrap rounded-full px-2 py-px text-[11px] font-bold ${pill[0]}`}>{pill[1]}</span></td>
+                    <td className="whitespace-nowrap px-4 py-2 text-right sm:px-5"><Link href={`/laboratorio/cupping-profissional/${encodeURIComponent(item.id)}`} className="text-[12px] font-bold text-[#0a6ed1] hover:underline">Cupping ›</Link>{item.status === "APPROVED_FOR_PURCHASE" && <Link href={`/compras-cafe-verde-v2?sampleId=${encodeURIComponent(item.id)}`} className="ml-3 text-[12px] font-bold text-[#256f3a] hover:underline">Comprar ›</Link>}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
       </section>
       {selected && (
         <SampleDrawer
