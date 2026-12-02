@@ -1,20 +1,13 @@
 "use client";
 
-import { useVisitFieldDictation, VisitDictationButton } from "@/components/visit-field-dictation";
+import { micFor, useVisitFieldDictation } from "@/components/visit-field-dictation";
 import { appendVisitSpeech } from "@/lib/visit-field-dictation";
+import { splitVisitSpeech } from "@/lib/visit-speech-split";
 import { VisitsTabs } from "@/components/visits-tabs";
-import Link from "next/link";
+import { ActionBar, BisuStrip, Chips, FieldButton, FieldCard, FieldHeader, FieldRow, Pill, Strip, VoiceField } from "@/components/field-ui";
+import { CustomerBrief } from "@/components/customer-brief";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import {
-  CalendarClock,
-  CheckCircle2,
-  ClipboardList,
-  Clock3,
-  History,
-  Search,
-  Send,
-  UserRound,
-} from "lucide-react";
+import { CheckCircle2, Mic, Search, Send, Square } from "lucide-react";
 import { CustomerTaxIdSuggestionWorkflow } from "@/components/customer-tax-id-suggestion-workflow";
 
 type Customer = {
@@ -100,16 +93,39 @@ export default function AtendimentoPage() {
   const [nextAction, setNextAction] = useState("");
   const [nextActionAt, setNextActionAt] = useState("");
   const [search, setSearch] = useState("");
-  const [activePanel, setActivePanel] = useState<"form" | "history">("form");
+  const [whenChoice, setWhenChoice] = useState<"" | "1" | "3" | "7" | "pick">("");
+  const [editTime, setEditTime] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
-  const dictation = useVisitFieldDictation<"contactName" | "facts" | "nextAction">((field, text) => {
+  // "all": um relato só, falado de uma vez, que o BBOS separa nos campos.
+  const dictation = useVisitFieldDictation<"contactName" | "facts" | "nextAction" | "all">((field, text) => {
+    if (field === "all") {
+      const split = splitVisitSpeech(text);
+      setFacts((current) => appendVisitSpeech(current, split.facts));
+      if (split.contactName) setContactName((current) => current || split.contactName!);
+      if (split.nextAction) setNextAction((current) => current || split.nextAction!);
+      if (split.when) {
+        setNextActionAt((current) => current || `${split.when}T09:00`);
+        setWhenChoice((current) => current || "pick");
+      }
+      return;
+    }
     const setter = { contactName: setContactName, facts: setFacts, nextAction: setNextAction }[field];
     setter((current) => appendVisitSpeech(current, text));
   });
+
+  /** "Quando": Amanhã / Em 3 dias / Semana que vem / Escolher data (9h da manhã). */
+  const pickWhen = (choice: "1" | "3" | "7" | "pick") => {
+    setWhenChoice(choice);
+    if (choice === "pick") return;
+    const d = new Date();
+    d.setDate(d.getDate() + Number(choice));
+    if (choice === "7") d.setDate(d.getDate() + ((8 - d.getDay()) % 7)); // segunda da semana que vem
+    setNextActionAt(`${localDateTimeInput(d).slice(0, 10)}T09:00`);
+  };
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -202,10 +218,10 @@ export default function AtendimentoPage() {
       setFacts("");
       setNextAction("");
       setNextActionAt("");
+      setWhenChoice("");
       setVisitAt(localDateTimeInput());
-      setNotice("Atendimento registrado no histórico do cliente.");
+      setNotice(nextActionAt ? "Visita registrada. O BBOS vai lembrar você da próxima ação no dia combinado." : "Visita registrada no histórico do cliente.");
       await load();
-      setActivePanel("history");
     } catch (cause) {
       setError(
         cause instanceof Error
@@ -262,373 +278,152 @@ export default function AtendimentoPage() {
   );
 
   const today = new Date();
-  const lastThirtyDays = visits.filter(
-    (visit) =>
-      new Date(visit.visitAt).getTime() >= today.getTime() - 30 * 86_400_000,
-  ).length;
-  const nextActions = visits.filter(
-    (visit) => visit.nextAction && visit.nextActionAt,
-  );
-  const overdueActions = nextActions.filter(
-    (visit) => new Date(visit.nextActionAt!).getTime() < today.getTime(),
-  ).length;
+  const lastThirtyDays = visits.filter((visit) => new Date(visit.visitAt).getTime() >= today.getTime() - 30 * 86_400_000).length;
+  const nextActions = visits.filter((visit) => visit.nextAction && visit.nextActionAt);
+  const overdueActions = nextActions.filter((visit) => new Date(visit.nextActionAt!).getTime() < today.getTime()).length;
+  const customerVisits = visits.filter((v) => v.customerId === customerId).slice(0, 4);
+  const allMic = micFor(dictation, "all", saving || loading);
+  const locked = saving || loading;
+  const customerLabel = selectedCustomer ? selectedCustomer.tradeName || selectedCustomer.name : "";
 
   return (
-    <div className="mx-auto max-w-[1500px] space-y-6">
+    <div className="mx-auto max-w-[1100px] pb-6">
       <VisitsTabs />
-      <header className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <p className="text-[11px] font-bold uppercase tracking-[.18em] text-blue-700">
-            Relacionamento comercial
-          </p>
-          <h1 className="mt-1 text-3xl font-semibold tracking-tight">
-            Atendimento e visitas
-          </h1>
-          <p className="mt-1 max-w-3xl text-sm text-stone-500">
-            Registre o que aconteceu, o resultado e a próxima ação. O relato
-            entra automaticamente no histórico do cliente com autor e data.
-          </p>
-        </div>
-        <Link
-          href="/clientes"
-          className="inline-flex min-h-12 items-center justify-center rounded-xl border border-stone-200 bg-white px-4 py-2.5 text-sm font-semibold text-stone-700"
-        >
-          Abrir cadastro de clientes
-        </Link>
-      </header>
-
-      <section className="grid gap-3 sm:grid-cols-3">
-        <SummaryCard
-          icon={ClipboardList}
-          label="Relatos nos últimos 30 dias"
-          value={lastThirtyDays}
-          tone="blue"
+      <div className="space-y-2.5">
+        <FieldHeader
+          crumb={`Campo › Visitas${customerLabel ? ` › ${customerLabel}` : ""}`}
+          title="Registrar visita"
+          aside={<Pill tone="blue">{editTime ? "data da visita" : `${dateTime(new Date(visitAt).toISOString())}`}</Pill>}
+          kpis={[
+            { label: "Relatos 30 dias", value: lastThirtyDays },
+            { label: "Próximas ações", value: nextActions.length },
+            { label: "Com data vencida", value: overdueActions, tone: overdueActions > 0 ? "warn" : undefined },
+          ]}
         />
-        <SummaryCard
-          icon={CalendarClock}
-          label="Próximas ações registradas"
-          value={nextActions.length}
-          tone="green"
-        />
-        <SummaryCard
-          icon={Clock3}
-          label="Ações com data vencida"
-          value={overdueActions}
-          tone={overdueActions > 0 ? "amber" : "neutral"}
-        />
-      </section>
 
-      {notice && (
-        <div className="flex items-center gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900">
-          <CheckCircle2 size={19} className="shrink-0" />
-          <span className="flex-1 font-semibold">{notice}</span>
-          <button
-            type="button"
-            onClick={() => setNotice("")}
-            className="min-h-11 rounded-xl px-3 text-xs font-semibold"
-          >
-            Fechar
-          </button>
-        </div>
-      )}
+        {notice && (
+          <Strip tone="ok" icon={<CheckCircle2 size={17} className="text-[#256f3a]" />} actions={<FieldButton className="flex-none" onClick={() => setNotice("")}>Fechar</FieldButton>}>
+            <b>{notice}</b>
+          </Strip>
+        )}
 
-      <div className="grid grid-cols-2 rounded-2xl border border-stone-200 bg-white p-1.5 shadow-sm xl:hidden">
-        <button
-          type="button"
-          aria-pressed={activePanel === "form"}
-          onClick={() => setActivePanel("form")}
-          className={`inline-flex min-h-12 items-center justify-center gap-2 rounded-xl px-3 text-sm font-semibold transition ${activePanel === "form" ? "bg-stone-950 text-white shadow-sm" : "text-stone-600"}`}
-        >
-          <ClipboardList size={17} /> Registrar
-        </button>
-        <button
-          type="button"
-          aria-pressed={activePanel === "history"}
-          onClick={() => { dictation.stop(); setActivePanel("history"); }}
-          className={`inline-flex min-h-12 items-center justify-center gap-2 rounded-xl px-3 text-sm font-semibold transition ${activePanel === "history" ? "bg-stone-950 text-white shadow-sm" : "text-stone-600"}`}
-        >
-          <History size={17} /> Histórico
-        </button>
-      </div>
-
-      <div className="grid gap-5 xl:grid-cols-[.9fr_1.1fr]">
-        <section
-          className={`${activePanel === "form" ? "block" : "hidden"} rounded-3xl border border-stone-200 bg-white p-5 shadow-sm sm:p-6 xl:block`}
-        >
-          <div className="flex items-center gap-3">
-            <span className="grid size-11 place-items-center rounded-2xl bg-blue-50 text-blue-700">
-              <UserRound size={20} />
-            </span>
-            <div>
-              <h2 className="font-semibold">Novo relato</h2>
-              <p className="text-xs text-stone-500">
-                Os campos operacionais são simples e auditáveis.
-              </p>
-            </div>
-          </div>
-
-          <div className="mt-5 grid gap-4 sm:grid-cols-2">
-            <Field label="Cliente *" wide>
-              <select
-                value={customerId}
-                disabled={dictation.busy || saving}
-                onChange={(event) => setCustomerId(event.target.value)}
-              >
-                <option value="">Selecione o cliente</option>
-                {customers.map((customer) => (
-                  <option key={customer.id} value={customer.id}>
-                    {customer.tradeName || customer.name}
-                    {customer.city
-                      ? ` · ${customer.city}/${customer.state ?? ""}`
-                      : ""}
-                  </option>
-                ))}
-              </select>
-            </Field>
-            {customerId && (
-              <Link
-                href={`/clientes?cliente=${encodeURIComponent(customerId)}`}
-                className="inline-flex min-h-12 items-center justify-center rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm font-semibold text-blue-800 sm:col-span-2"
-              >
-                Ver histórico de vendas e pagamentos deste cliente
-              </Link>
-            )}
-            {selectedCustomer && (
-              <div className="sm:col-span-2">
-                <CustomerTaxIdSuggestionWorkflow
-                  customer={selectedCustomer}
-                  onConfirmed={handleTaxIdConfirmed}
-                  onManualEntry={() => {
-                    window.location.assign(
-                      `/clientes?cliente=${encodeURIComponent(selectedCustomer.id)}&editar=1`,
-                    );
-                  }}
-                />
-                <p className="mt-2 text-xs leading-5 text-stone-500">
-                  Esta conferência é independente do relato e não impede salvar
-                  a visita. O CNPJ só entra no cadastro fiscal depois da
-                  confirmação explícita.
-                </p>
+        <div className="grid gap-2.5 lg:grid-cols-[1.05fr_.95fr]">
+          <div className="space-y-2.5">
+            <FieldCard title="Cliente e resultado">
+              <div className="space-y-3 p-3.5">
+                <div>
+                  <label htmlFor="visit-customer" className="mb-1 block text-[12.5px] font-bold text-[#556b82]">Cliente *</label>
+                  <select id="visit-customer" value={customerId} disabled={dictation.busy || saving} onChange={(event) => setCustomerId(event.target.value)}
+                    className="min-h-12 w-full rounded-[10px] border border-[#d9e1e8] bg-[#f7faff] px-3 text-[15px] text-[#1d2d3e] outline-none focus:border-[#0a6ed1]">
+                    <option value="">Selecione o cliente</option>
+                    {customers.map((customer) => (
+                      <option key={customer.id} value={customer.id}>{customer.tradeName || customer.name}{customer.city ? ` · ${customer.district ? `${customer.district}, ` : ""}${customer.city}/${customer.state ?? ""}` : ""}</option>
+                    ))}
+                  </select>
+                </div>
+                <VoiceField id="visit-contact" label="Falei com" value={contactName} onChange={setContactName} placeholder="Nome e cargo — toque no microfone e fale" mic={micFor(dictation, "contactName", locked)} />
+                <div>
+                  <p className="mb-1 text-[12.5px] font-bold text-[#556b82]">Objetivo</p>
+                  <Chips label="Objetivo" value={purpose} onChange={setPurpose} options={purposeOptions.map(([v, l]) => [v, l] as [string, string])} />
+                </div>
+                <div>
+                  <p className="mb-1 text-[12.5px] font-bold text-[#556b82]">Resultado *</p>
+                  <Chips label="Resultado" value={outcome} onChange={setOutcome} options={outcomeOptions.map(([v, l]) => [v, l] as [string, string])} />
+                </div>
+                <div className="flex flex-wrap items-center gap-2 text-[12.5px] text-[#556b82]">
+                  <span>Visita em</span>
+                  {editTime
+                    ? <input type="datetime-local" value={visitAt} onChange={(event) => setVisitAt(event.target.value)} className="min-h-10 rounded-[10px] border border-[#d9e1e8] px-2 text-[14px] text-[#1d2d3e]" />
+                    : <b className="text-[#1d2d3e]">{dateTime(new Date(visitAt).toISOString())}</b>}
+                  <button type="button" onClick={() => setEditTime((v) => !v)} className="min-h-10 px-1 font-bold text-[#0a6ed1]">{editTime ? "ok" : "mudar"}</button>
+                </div>
               </div>
-            )}
-            <Field label="Data e hora *">
-              <input
-                type="datetime-local"
-                value={visitAt}
-                onChange={(event) => setVisitAt(event.target.value)}
-              />
-            </Field>
-            <Field label="Pessoa atendida" voice={<VisitDictationButton dictation={dictation} field="contactName" label="Pessoa atendida" disabled={saving || loading} />}>
-              <input
-                value={contactName}
-                onChange={(event) => setContactName(event.target.value)}
-                placeholder="Nome do contato"
-              />
-            </Field>
-            <Field label="Objetivo *">
-              <select
-                value={purpose}
-                onChange={(event) => setPurpose(event.target.value)}
-              >
-                {purposeOptions.map(([value, label]) => (
-                  <option key={value} value={value}>
-                    {label}
-                  </option>
-                ))}
-              </select>
-            </Field>
-            <Field label="Resultado *">
-              <select
-                value={outcome}
-                onChange={(event) => setOutcome(event.target.value)}
-              >
-                {outcomeOptions.map(([value, label]) => (
-                  <option key={value} value={value}>
-                    {label}
-                  </option>
-                ))}
-              </select>
-            </Field>
-            <div className="sm:col-span-2">
-              <div className="mb-2 flex items-center justify-between gap-3">
-                <label htmlFor="attendance-facts" className="text-sm font-semibold text-stone-700">O que aconteceu *</label>
+            </FieldCard>
 
-              </div>
-              <textarea id="attendance-facts" rows={5} value={facts} onChange={(event) => setFacts(event.target.value)} placeholder={dictation.supported ? "Toque em Gravar relato e conte como foi a visita, ou escreva aqui." : "Necessidade, volume, produtos apresentados, objeções e acordos feitos..."} className="w-full rounded-xl border border-stone-200 px-3 py-3 text-base outline-none focus:border-violet-500 focus:ring-2 focus:ring-violet-100" />
-              <p className="mt-2 text-xs text-stone-500">{dictation.supported ? "Permita o microfone quando solicitado. Pare o ditado, revise o texto e registre no histórico. O arquivo de áudio não é salvo." : "Se o botão de ditado não aparecer neste navegador, use o microfone do teclado do celular para preencher o relato."}</p>
-              <VisitDictationButton dictation={dictation} field="facts" label="O que aconteceu" disabled={saving || loading} />
-            </div>
-            <Field label="Próxima ação" wide voice={<VisitDictationButton dictation={dictation} field="nextAction" label="Próxima ação" disabled={saving || loading} />}>
-              <input
-                value={nextAction}
-                onChange={(event) => setNextAction(event.target.value)}
-                placeholder="Ex.: enviar proposta, ligar, agendar degustação"
-              />
-            </Field>
-            <Field label="Data da próxima ação">
-              <input
-                type="datetime-local"
-                value={nextActionAt}
-                onChange={(event) => setNextActionAt(event.target.value)}
-              />
-            </Field>
-          </div>
-
-          {error && (
-            <div
-              role="alert"
-              className="mt-4 rounded-xl bg-red-50 p-3 text-sm text-red-700"
-            >
-              {error}
-            </div>
-          )}
-          <button
-            type="button"
-            disabled={saving || loading || dictation.busy}
-            onClick={() => void save()}
-            className="sticky bottom-3 z-10 mt-5 inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-stone-950 px-4 py-3 text-sm font-semibold text-white shadow-lg disabled:opacity-50 xl:static xl:shadow-none"
-          >
-            <Send size={16} />
-            {saving ? "Salvando…" : "Registrar no histórico do cliente"}
-          </button>
-        </section>
-
-        <section
-          className={`${activePanel === "history" ? "block" : "hidden"} overflow-hidden rounded-3xl border border-stone-200 bg-white shadow-sm xl:block`}
-        >
-          <div className="border-b border-stone-100 p-5 sm:p-6">
-            <div className="flex items-center gap-3">
-              <span className="grid size-11 place-items-center rounded-2xl bg-stone-100 text-stone-700">
-                <History size={20} />
-              </span>
-              <div>
-                <h2 className="font-semibold">Histórico de atendimento</h2>
-                <p className="text-xs text-stone-500">
-                  Visível também dentro do cadastro de cada cliente.
-                </p>
-              </div>
-            </div>
-            <div className="mt-4 flex items-center gap-2 rounded-xl bg-stone-100 px-3 py-2.5 text-stone-500">
-              <Search size={16} />
-              <input
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-                placeholder="Buscar cliente, contato, vendedor ou assunto..."
-                className="w-full bg-transparent text-sm outline-none"
-              />
-            </div>
-          </div>
-
-          {loading ? (
-            <p className="p-8 text-sm text-stone-500">Carregando histórico…</p>
-          ) : visibleVisits.length === 0 ? (
-            <div className="p-10 text-center">
-              <History className="mx-auto text-stone-300" />
-              <p className="mt-3 font-semibold">
-                Nenhum atendimento registrado
-              </p>
-              <p className="mt-1 text-sm text-stone-500">
-                O primeiro relato aparecerá aqui e na ficha do cliente.
-              </p>
-            </div>
-          ) : (
-            <div className="max-h-[820px] divide-y overflow-y-auto">
-              {visibleVisits.map((visit) => (
-                <article key={visit.id} className="p-5 sm:p-6">
-                  <div className="flex flex-wrap items-start justify-between gap-2">
-                    <div>
-                      <p className="font-semibold">
-                        {visit.customerTradeName || visit.customerName}
-                      </p>
-                      <p className="mt-1 text-xs text-stone-500">
-                        {dateTime(visit.visitAt)} · {visit.recordedByName}
-                      </p>
-                    </div>
-                    <span className="rounded-full bg-blue-50 px-2.5 py-1 text-[10px] font-semibold text-blue-700">
-                      {purposeLabel[visit.purpose] ?? visit.purpose}
-                    </span>
-                  </div>
-                  <p className="mt-3 text-xs font-semibold text-stone-600">
-                    {outcomeLabel[visit.outcome] ?? visit.outcome}
-                    {visit.contactName
-                      ? ` · Contato: ${visit.contactName}`
-                      : ""}
-                  </p>
-                  <p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-stone-700">
-                    {visit.facts}
-                  </p>
-                  {visit.nextAction && (
-                    <div className="mt-3 rounded-xl bg-emerald-50 p-3 text-xs leading-5 text-emerald-900">
-                      <strong>Próxima ação:</strong> {visit.nextAction}
-                      {visit.nextActionAt
-                        ? ` · ${dateTime(visit.nextActionAt)}`
-                        : ""}
-                    </div>
+            <FieldCard title="O que aconteceu" aside="a voz preenche tudo">
+              {allMic.supported ? (
+                <button type="button" disabled={allMic.disabled && !allMic.listening} onClick={allMic.listening ? allMic.onStop : allMic.onStart}
+                  className={`m-3.5 flex w-[calc(100%-1.75rem)] items-center gap-3 rounded-xl border-2 border-dashed p-3 text-left disabled:opacity-50 ${allMic.listening ? "border-[#aa0808] bg-[#fdecec]" : "border-[#9cc3ea] bg-[#f3f8fe]"}`}>
+                  <span className={`grid size-12 shrink-0 place-items-center rounded-full text-white ${allMic.listening ? "animate-pulse bg-[#aa0808]" : "bg-[#0a6ed1]"}`}>{allMic.listening ? <Square size={18} fill="currentColor" /> : <Mic size={22} />}</span>
+                  <span>
+                    <b className="block text-[15px] text-[#1d2d3e]">{allMic.listening ? "Ouvindo… toque para parar" : allMic.waiting ? "Transformando em texto…" : "Toque e conte a visita"}</b>
+                    <span className="text-[12.5px] text-[#556b82]">Fale tudo de uma vez: com quem falou, o que aconteceu e quando volta. É 3× mais rápido que digitar — o BBOS separa nos campos e você revisa.</span>
+                  </span>
+                </button>
+              ) : (
+                <p className="mx-3.5 mt-3 rounded-[10px] bg-[#f3f8fe] p-2.5 text-[12.5px] text-[#556b82]">🎙 Use o microfone do teclado para ditar — é 3× mais rápido que digitar.</p>
+              )}
+              {allMic.interim && <p aria-live="polite" className="px-3.5 text-[13px] italic text-[#556b82]">{allMic.interim}…</p>}
+              {allMic.error && <p role="alert" className="px-3.5 text-[12px] text-[#aa0808]">{allMic.error}</p>}
+              <div className="space-y-3 p-3.5 pt-1">
+                <VoiceField id="attendance-facts" label="Relato" required multiline value={facts} onChange={setFacts} mic={micFor(dictation, "facts", locked)} />
+                <VoiceField id="visit-next" label="Próxima ação" value={nextAction} onChange={setNextAction} placeholder="Ex.: enviar proposta — toque no microfone e fale" mic={micFor(dictation, "nextAction", locked)} />
+                <div>
+                  <p className="mb-1 text-[12.5px] font-bold text-[#556b82]">Quando · o BBOS lembra você no dia</p>
+                  <Chips label="Quando" value={whenChoice} onChange={pickWhen} options={[["1", "Amanhã"], ["3", "Em 3 dias"], ["7", "Semana que vem"], ["pick", "Escolher data"]]} />
+                  {whenChoice === "pick" && (
+                    <input type="datetime-local" aria-label="Data da próxima ação" value={nextActionAt} onChange={(event) => setNextActionAt(event.target.value)} className="mt-2 min-h-12 w-full rounded-[10px] border border-[#d9e1e8] px-3 text-[15px]" />
                   )}
-                </article>
-              ))}
-            </div>
-          )}
-        </section>
-      </div>
-    </div>
-  );
-}
+                  {nextActionAt && <p className="mt-1.5 text-[12.5px] text-[#256f3a]">⏰ Lembrete em {dateTime(new Date(nextActionAt).toISOString())} — no Meu dia e no aviso do tablet, até você registrar ou remarcar.</p>}
+                </div>
+              </div>
+            </FieldCard>
 
-function Field({
-  label,
-  wide,
-  children,
-  voice,
-}: {
-  label: string;
-  wide?: boolean;
-  children: React.ReactNode;
-  voice?: React.ReactNode;
-}) {
-  return (
-    <div className={wide ? "sm:col-span-2" : ""}>
-    <label className="block text-sm font-semibold text-stone-700">
-      <span>{label}</span>
-      <div className="mt-1 [&_input]:min-h-12 [&_input]:w-full [&_input]:rounded-xl [&_input]:border [&_input]:border-stone-200 [&_input]:px-3 [&_input]:py-3 [&_input]:text-base [&_input]:font-normal [&_input]:outline-none [&_select]:min-h-12 [&_select]:w-full [&_select]:rounded-xl [&_select]:border [&_select]:border-stone-200 [&_select]:px-3 [&_select]:py-3 [&_select]:text-base [&_select]:font-normal [&_select]:outline-none [&_textarea]:w-full [&_textarea]:rounded-xl [&_textarea]:border [&_textarea]:border-stone-200 [&_textarea]:px-3 [&_textarea]:py-3 [&_textarea]:text-base [&_textarea]:font-normal [&_textarea]:outline-none sm:[&_input]:text-sm sm:[&_select]:text-sm sm:[&_textarea]:text-sm">
-        {children}
-      </div>
-    </label>
-    {voice}
-    </div>
-  );
-}
+            {selectedCustomer && (
+              <FieldCard title="Cadastro fiscal" aside="não impede salvar">
+                <div className="p-3.5">
+                  <CustomerTaxIdSuggestionWorkflow customer={selectedCustomer} onConfirmed={handleTaxIdConfirmed}
+                    onManualEntry={() => window.location.assign(`/clientes?cliente=${encodeURIComponent(selectedCustomer.id)}&editar=1`)} />
+                </div>
+              </FieldCard>
+            )}
+          </div>
 
-function SummaryCard({
-  icon: Icon,
-  label,
-  value,
-  tone,
-}: {
-  icon: typeof ClipboardList;
-  label: string;
-  value: number;
-  tone: "blue" | "green" | "amber" | "neutral";
-}) {
-  const tones = {
-    blue: "bg-blue-50 text-blue-700",
-    green: "bg-emerald-50 text-emerald-700",
-    amber: "bg-amber-50 text-amber-800",
-    neutral: "bg-stone-100 text-stone-600",
-  };
-  return (
-    <div className="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm">
-      <div className="flex items-center gap-3">
-        <span
-          className={`grid size-10 place-items-center rounded-xl ${tones[tone]}`}
-        >
-          <Icon size={18} />
-        </span>
-        <div>
-          <p className="text-2xl font-semibold">{value}</p>
-          <p className="text-xs text-stone-500">{label}</p>
+          <div className="space-y-2.5">
+            {customerId
+              ? <CustomerBrief customerId={customerId} onUsePlan={(plan) => {
+                  setNextAction((current) => current || plan.what);
+                  if (!nextActionAt) { setNextActionAt(`${plan.when.slice(0, 10)}T09:00`); setWhenChoice("pick"); }
+                }} />
+              : <BisuStrip>Escolha o cliente para ver a ficha da BISU: SWOT, o plano 5W2H da próxima ação e as perguntas SPIN para a conversa.</BisuStrip>}
+
+            {customerId && (
+              <FieldCard title="Últimas visitas deste cliente" aside="histórico na mesma tela">
+                {customerVisits.length ? customerVisits.map((visit) => (
+                  <FieldRow key={visit.id} dot="✓" dotTone={visit.outcome === "PEDIDO" ? "ok" : "blue"}
+                    title={`${dateTime(visit.visitAt)} · ${outcomeLabel[visit.outcome] ?? visit.outcome}`}
+                    sub={<>{visit.facts}{visit.nextAction ? <><br /><b className="text-[#256f3a]">Próxima ação:</b> {visit.nextAction}{visit.nextActionAt ? ` · ${dateTime(visit.nextActionAt)}` : ""}</> : null}</>}
+                    right={<span className="text-[11.5px] text-[#556b82]">{visit.recordedByName.split(" ")[0]}</span>} />
+                )) : <p className="px-3.5 py-3 text-[13px] text-[#556b82]">Primeira visita registrada para este cliente.</p>}
+              </FieldCard>
+            )}
+
+            <FieldCard title="Histórico de visitas" aside={`${visibleVisits.length}`}>
+              <div className="flex items-center gap-2 border-b border-[#eef1f4] px-3.5 py-2 text-[#556b82]">
+                <Search size={16} />
+                <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Buscar cliente, contato, vendedor ou assunto…" className="min-h-10 w-full bg-transparent text-[14px] outline-none" />
+              </div>
+              {loading ? <p className="p-4 text-[13px] text-[#556b82]">Carregando histórico…</p>
+                : visibleVisits.length === 0 ? <p className="p-4 text-[13px] text-[#556b82]">Nenhuma visita registrada ainda.</p>
+                : <div className="max-h-[520px] overflow-y-auto">
+                    {visibleVisits.slice(0, 60).map((visit) => (
+                      <FieldRow key={visit.id} dot="•" dotTone="gray" title={visit.customerTradeName || visit.customerName}
+                        sub={<>{dateTime(visit.visitAt)} · {purposeLabel[visit.purpose] ?? visit.purpose} · {outcomeLabel[visit.outcome] ?? visit.outcome}{visit.contactName ? ` · ${visit.contactName}` : ""}<br />{visit.facts}</>}
+                        onClick={() => { setCustomerId(visit.customerId); window.scrollTo({ top: 0, behavior: "smooth" }); }} />
+                    ))}
+                  </div>}
+            </FieldCard>
+          </div>
         </div>
+
+        {error && <p role="alert" className="rounded-xl border border-[#f1b3b3] bg-[#fdecec] p-3 text-sm text-[#aa0808]">{error}</p>}
+
+        <ActionBar>
+          <FieldButton href={customerId ? `/pedidos?novo=1&cliente=${encodeURIComponent(customerId)}` : "/pedidos?novo=1"}>Novo pedido</FieldButton>
+          <FieldButton kind="primary" disabled={saving || loading || dictation.busy} onClick={() => void save()}><Send size={16} /> {saving ? "Salvando…" : "Registrar visita"}</FieldButton>
+        </ActionBar>
       </div>
     </div>
   );
 }
+

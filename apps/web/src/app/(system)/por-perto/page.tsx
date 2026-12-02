@@ -1,6 +1,7 @@
 "use client";
 
 import { VisitsTabs } from "@/components/visits-tabs";
+import { FieldHeader } from "@/components/field-ui";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -172,23 +173,23 @@ export default function NearbyPage() {
   return (
     <main className="mx-auto w-full max-w-3xl px-4 pb-28 pt-4 sm:px-6">
       <VisitsTabs />
-      <header className="flex items-start justify-between gap-3">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-[.14em] text-[var(--bbos-coffee-green)]">Vendas</p>
-          <h1 className="mt-1 text-2xl font-bold">Por perto</h1>
-          <p className="mt-1 text-sm text-stone-600">Clientes e pré-cadastros ao seu redor, do mais perto ao mais longe.</p>
-        </div>
-        <button
-          type="button"
-          onClick={() => (position ? void load(position, radiusKm) : locate())}
-          disabled={locating || loading}
-          className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-xl border border-stone-200 bg-white px-3 text-sm font-semibold text-stone-700 disabled:opacity-60"
-          aria-label="Atualizar"
-        >
-          <RefreshCw size={17} className={loading ? "animate-spin" : ""} />
-          <span className="hidden sm:inline">Atualizar</span>
-        </button>
-      </header>
+      <FieldHeader
+        crumb="Campo › Por perto"
+        title="Por perto"
+        aside={
+          <button
+            type="button"
+            onClick={() => (position ? void load(position, radiusKm) : locate())}
+            disabled={locating || loading}
+            className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-[10px] border border-[#d9e1e8] bg-white px-3 text-sm font-bold text-[#0a6ed1] disabled:opacity-60"
+            aria-label="Atualizar"
+          >
+            <RefreshCw size={17} className={loading ? "animate-spin" : ""} />
+            <span className="hidden sm:inline">Atualizar</span>
+          </button>
+        }
+      />
+      <p className="mt-2 px-1 text-[13px] text-[#556b82]">Clientes e pré-cadastros ao seu redor, do mais perto ao mais longe.</p>
 
       {!position && (
         <section className="mt-6 rounded-3xl border border-stone-200 bg-white p-6 text-center shadow-sm">
@@ -203,7 +204,7 @@ export default function NearbyPage() {
             type="button"
             onClick={locate}
             disabled={locating}
-            className="mt-5 inline-flex min-h-12 items-center gap-2 rounded-xl bg-stone-950 px-5 text-base font-semibold text-white disabled:opacity-60"
+            className="mt-5 inline-flex min-h-12 items-center gap-2 rounded-[10px] bg-[#0e191d] px-5 text-base font-bold text-white disabled:opacity-60"
           >
             <Crosshair size={18} /> {locating ? "Localizando..." : "Usar minha localização"}
           </button>
@@ -223,7 +224,7 @@ export default function NearbyPage() {
                   type="button"
                   aria-pressed={radiusKm === radius}
                   onClick={() => setRadiusKm(radius)}
-                  className={`min-h-10 min-w-14 rounded-lg px-3 text-sm font-semibold ${radiusKm === radius ? "bg-stone-950 text-white" : "text-stone-600"}`}
+                  className={`min-h-10 min-w-14 rounded-lg px-3 text-sm font-semibold ${radiusKm === radius ? "bg-[#e8f1fb] text-[#0a6ed1]" : "text-[#556b82]"}`}
                 >
                   {radius} km
                 </button>
@@ -236,7 +237,7 @@ export default function NearbyPage() {
                   type="button"
                   aria-pressed={filter === value}
                   onClick={() => setFilter(value)}
-                  className={`min-h-10 rounded-lg px-3 text-sm font-semibold ${filter === value ? "bg-stone-950 text-white" : "text-stone-600"}`}
+                  className={`min-h-10 rounded-lg px-3 text-sm font-semibold ${filter === value ? "bg-[#e8f1fb] text-[#0a6ed1]" : "text-[#556b82]"}`}
                 >
                   {label}
                 </button>

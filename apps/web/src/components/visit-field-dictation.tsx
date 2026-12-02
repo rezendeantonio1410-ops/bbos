@@ -40,13 +40,28 @@ export function VisitDictationButton<Field extends string>({ dictation, field, l
       aria-pressed={listening}
       aria-label={`${listening ? "Parar gravação" : "Gravar relato"}: ${label}`}
       onClick={listening ? dictation.stop : () => dictation.startField(field)}
-      className={`inline-flex min-h-11 items-center gap-2 rounded-xl px-3 text-sm font-semibold disabled:opacity-50 ${listening ? "bg-rose-600 text-white" : "bg-violet-50 text-violet-800"}`}
+      className={`inline-flex min-h-11 items-center gap-2 rounded-xl px-3 text-sm font-semibold disabled:opacity-50 ${listening ? "animate-pulse bg-[#aa0808] text-white" : "bg-[#0a6ed1] text-white"}`}
     >
       {listening ? <MicOff size={17} aria-hidden /> : <Mic size={17} aria-hidden />}
-      {waiting ? "Finalizando…" : listening ? "Parar gravação" : "Gravar relato"}
+      {waiting ? "Transformando em texto…" : listening ? "Parar gravação" : "Falar · 3× mais rápido"}
     </button>
     {listening && <p role="status" className="mt-1 text-xs font-normal text-rose-700">Ouvindo para {label}. Pare e revise antes de salvar.</p>}
     {active && dictation.interim && <p aria-live="polite" className="mt-1 text-sm font-normal italic text-stone-500">{dictation.interim}…</p>}
     {active && dictation.error && <p role="alert" className="mt-1 text-sm font-normal text-rose-700">{dictation.error}</p>}
   </div>;
+}
+
+/** Liga o microfone de um campo (VoiceField) ao ditado do formulário. */
+export function micFor<Field extends string>(dictation: Dictation<Field>, field: Field, disabled = false) {
+  const active = dictation.activeField === field;
+  return {
+    supported: dictation.supported,
+    listening: active && dictation.listening,
+    waiting: active && dictation.pending && !dictation.listening,
+    disabled: disabled || dictation.busy,
+    interim: active ? dictation.interim : "",
+    error: active ? dictation.error : "",
+    onStart: () => dictation.startField(field),
+    onStop: dictation.stop,
+  };
 }
