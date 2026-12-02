@@ -1,6 +1,7 @@
 "use client";
 
-import { useSpeechDictation } from "@/lib/use-speech-dictation";
+import { useVisitFieldDictation, VisitDictationButton } from "@/components/visit-field-dictation";
+import { appendVisitSpeech } from "@/lib/visit-field-dictation";
 import { VisitsTabs } from "@/components/visits-tabs";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -10,8 +11,6 @@ import {
   ClipboardList,
   Clock3,
   History,
-  Mic,
-  MicOff,
   Search,
   Send,
   UserRound,
@@ -107,8 +106,9 @@ export default function AtendimentoPage() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
-  const dictation = useSpeechDictation((text) => {
-    if (text) setFacts((current) => `${current}${current && !current.endsWith(" ") ? " " : ""}${text}`);
+  const dictation = useVisitFieldDictation<"contactName" | "facts" | "nextAction">((field, text) => {
+    const setter = { contactName: setContactName, facts: setFacts, nextAction: setNextAction }[field];
+    setter((current) => appendVisitSpeech(current, text));
   });
 
   const load = useCallback(async () => {
@@ -157,7 +157,7 @@ export default function AtendimentoPage() {
   }, [load]);
 
   const save = async () => {
-    if (dictation.listening) return setError("Pare o ditado e revise o texto antes de salvar.");
+    if (dictation.isBusy()) return setError("Pare o ditado e revise o texto antes de salvar.");
     setError("");
     setNotice("");
     if (!customerId) return setError("Escolha o cliente atendido.");
@@ -371,7 +371,7 @@ export default function AtendimentoPage() {
             <Field label="Cliente *" wide>
               <select
                 value={customerId}
-                disabled={dictation.listening || saving}
+                disabled={dictation.busy || saving}
                 onChange={(event) => setCustomerId(event.target.value)}
               >
                 <option value="">Selecione o cliente</option>
@@ -418,7 +418,7 @@ export default function AtendimentoPage() {
                 onChange={(event) => setVisitAt(event.target.value)}
               />
             </Field>
-            <Field label="Pessoa atendida">
+            <Field label="Pessoa atendida" voice={<VisitDictationButton dictation={dictation} field="contactName" label="Pessoa atendida" disabled={saving || loading} />}>
               <input
                 value={contactName}
                 onChange={(event) => setContactName(event.target.value)}
@@ -452,17 +452,13 @@ export default function AtendimentoPage() {
             <div className="sm:col-span-2">
               <div className="mb-2 flex items-center justify-between gap-3">
                 <label htmlFor="attendance-facts" className="text-sm font-semibold text-stone-700">O que aconteceu *</label>
-                {dictation.supported && <button type="button" disabled={saving || loading} onClick={dictation.listening ? dictation.stop : dictation.start} aria-pressed={dictation.listening} className={`inline-flex min-h-11 items-center gap-2 rounded-xl px-4 text-sm font-semibold disabled:opacity-50 ${dictation.listening ? "bg-rose-600 text-white" : "bg-violet-50 text-violet-800"}`}>
-                  {dictation.listening ? <><MicOff size={17} /> Parar gravação</> : <><Mic size={17} /> Gravar relato</>}
-                </button>}
+
               </div>
               <textarea id="attendance-facts" rows={5} value={facts} onChange={(event) => setFacts(event.target.value)} placeholder={dictation.supported ? "Toque em Gravar relato e conte como foi a visita, ou escreva aqui." : "Necessidade, volume, produtos apresentados, objeções e acordos feitos..."} className="w-full rounded-xl border border-stone-200 px-3 py-3 text-base outline-none focus:border-violet-500 focus:ring-2 focus:ring-violet-100" />
               <p className="mt-2 text-xs text-stone-500">{dictation.supported ? "Permita o microfone quando solicitado. Pare o ditado, revise o texto e registre no histórico. O arquivo de áudio não é salvo." : "Se o botão de ditado não aparecer neste navegador, use o microfone do teclado do celular para preencher o relato."}</p>
-              {dictation.listening && <p role="status" className="mt-2 text-sm font-semibold text-rose-700">Ouvindo… Toque em Parar gravação antes de salvar.</p>}
-              {dictation.interim && <p aria-live="polite" className="mt-2 text-sm italic text-stone-500">{dictation.interim}…</p>}
-              {dictation.error && <p role="alert" className="mt-2 text-sm text-rose-700">{dictation.error}</p>}
+              <VisitDictationButton dictation={dictation} field="facts" label="O que aconteceu" disabled={saving || loading} />
             </div>
-            <Field label="Próxima ação" wide>
+            <Field label="Próxima ação" wide voice={<VisitDictationButton dictation={dictation} field="nextAction" label="Próxima ação" disabled={saving || loading} />}>
               <input
                 value={nextAction}
                 onChange={(event) => setNextAction(event.target.value)}
@@ -488,7 +484,7 @@ export default function AtendimentoPage() {
           )}
           <button
             type="button"
-            disabled={saving || loading || dictation.listening}
+            disabled={saving || loading || dictation.busy}
             onClick={() => void save()}
             className="sticky bottom-3 z-10 mt-5 inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-stone-950 px-4 py-3 text-sm font-semibold text-white shadow-lg disabled:opacity-50 xl:static xl:shadow-none"
           >
@@ -583,20 +579,23 @@ function Field({
   label,
   wide,
   children,
+  voice,
 }: {
   label: string;
   wide?: boolean;
   children: React.ReactNode;
+  voice?: React.ReactNode;
 }) {
   return (
-    <label
-      className={`block text-sm font-semibold text-stone-700 ${wide ? "sm:col-span-2" : ""}`}
-    >
+    <div className={wide ? "sm:col-span-2" : ""}>
+    <label className="block text-sm font-semibold text-stone-700">
       <span>{label}</span>
       <div className="mt-1 [&_input]:min-h-12 [&_input]:w-full [&_input]:rounded-xl [&_input]:border [&_input]:border-stone-200 [&_input]:px-3 [&_input]:py-3 [&_input]:text-base [&_input]:font-normal [&_input]:outline-none [&_select]:min-h-12 [&_select]:w-full [&_select]:rounded-xl [&_select]:border [&_select]:border-stone-200 [&_select]:px-3 [&_select]:py-3 [&_select]:text-base [&_select]:font-normal [&_select]:outline-none [&_textarea]:w-full [&_textarea]:rounded-xl [&_textarea]:border [&_textarea]:border-stone-200 [&_textarea]:px-3 [&_textarea]:py-3 [&_textarea]:text-base [&_textarea]:font-normal [&_textarea]:outline-none sm:[&_input]:text-sm sm:[&_select]:text-sm sm:[&_textarea]:text-sm">
         {children}
       </div>
     </label>
+    {voice}
+    </div>
   );
 }
 

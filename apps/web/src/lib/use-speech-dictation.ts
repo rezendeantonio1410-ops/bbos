@@ -53,6 +53,8 @@ export function useSpeechDictation(onText: (text: string) => void) {
   const [error, setError] = useState("");
   const recognition = useRef<Recognition | null>(null);
   const wanted = useRef(false);
+  const nativePending = useRef(false);
+  const [pending, setPending] = useState(false);
   const callback = useRef(onText);
   useEffect(() => { callback.current = onText; }, [onText]);
   useEffect(() => { setSupported(Boolean(nativeSpeech() || recognitionConstructor())); }, []);
@@ -65,10 +67,12 @@ export function useSpeechDictation(onText: (text: string) => void) {
   }, []);
 
   const start = useCallback(() => {
-    if (wanted.current) return;
+    if (wanted.current || nativePending.current) return;
     const native = nativeSpeech();
     if (native) {
       wanted.current = true;
+      nativePending.current = true;
+      setPending(true);
       setError("");
       setListening(true);
       void native.recognize().then((result) => {
@@ -76,6 +80,8 @@ export function useSpeechDictation(onText: (text: string) => void) {
       }).catch((cause: unknown) => {
         if (wanted.current) setError(cause instanceof Error ? cause.message : "Não foi possível gravar o relato no Android. Use o microfone do teclado.");
       }).finally(() => {
+        nativePending.current = false;
+        setPending(false);
         wanted.current = false;
         setListening(false);
       });
@@ -84,11 +90,13 @@ export function useSpeechDictation(onText: (text: string) => void) {
     const Constructor = recognitionConstructor();
     if (!Constructor) return;
     setError("");
+    recognition.current?.abort();
     const instance = new Constructor();
     instance.lang = "pt-BR";
     instance.continuous = true;
     instance.interimResults = true;
     instance.onresult = (event) => {
+      if (!wanted.current || recognition.current !== instance) return;
       let live = "";
       for (let i = event.resultIndex; i < event.results.length; i++) {
         const result = event.results[i]!;
@@ -99,12 +107,14 @@ export function useSpeechDictation(onText: (text: string) => void) {
       setInterim(live);
     };
     instance.onerror = (event) => {
+      if (recognition.current !== instance) return;
       if (event.error === "aborted") return;
       setError(ERROR_TEXT[event.error] ?? "Não foi possível usar o microfone agora.");
       if (event.error !== "no-speech") wanted.current = false;
     };
     // Browsers stop after a pause; keep listening until the user taps stop.
     instance.onend = () => {
+      if (recognition.current !== instance) return;
       if (wanted.current) {
         try { instance.start(); return; } catch { /* falls through */ }
       }
@@ -123,5 +133,6 @@ export function useSpeechDictation(onText: (text: string) => void) {
   }, []);
 
   useEffect(() => () => { wanted.current = false; recognition.current?.abort(); }, []);
-  return { supported, listening, interim, error, start, stop };
+  const isBusy = useCallback(() => wanted.current || nativePending.current, []);
+  return { supported, listening, pending, busy: listening || pending, interim, error, start, stop, isBusy };
 }
