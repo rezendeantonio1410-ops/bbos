@@ -55,6 +55,7 @@ export function VisitOutcome({ customer, phone, onDone }: { customer: { id: stri
         <>
           <p className="text-[11px] font-extrabold uppercase tracking-[.1em] text-emerald-700">Você está no cliente</p>
           <p className="mt-1 text-lg font-bold">Como foi no {customer.name}?</p>
+          <button type="button" disabled={busy} onClick={() => router.push(`/atendimento?cliente=${encodeURIComponent(customer.id)}`)} className="mt-2.5 min-h-11 w-full rounded-xl border border-violet-200 bg-violet-50 px-4 text-sm font-bold text-violet-800 disabled:opacity-50">Gravar relato</button>
           {step === "ask" && (
             <div className="mt-2.5 grid grid-cols-3 gap-1.5">
               <button type="button" disabled={busy} onClick={() => void save({ kind: "ORDER" })} className="min-h-[52px] rounded-xl bg-emerald-500 text-[14px] font-extrabold text-emerald-950 disabled:opacity-50">🛒 Fez pedido</button>
