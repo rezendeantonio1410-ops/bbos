@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { noticeIdempotencyKey, parseItauNotices, webhookTokenMatches } from "./itau-payment-notice";
 
 test("lê aviso de boleto pago (formato cobrança, com valores em centavos)", () => {
@@ -30,4 +32,13 @@ test("código secreto do aviso: exige configuração longa e igual", () => {
   assert.equal(webhookTokenMatches("y".repeat(32), secret), false);
   assert.equal(webhookTokenMatches("curto", "curto"), false);
   assert.equal(webhookTokenMatches(undefined, secret), false);
+});
+
+test("aviso do Itaú: rota pública protegida por código, nada baixado no modo teste", () => {
+  const source = readFileSync(join(__dirname, "itau-payment-notice.controller.ts"), "utf8");
+  assert.match(source, /@Public\(\)/);
+  assert.match(source, /webhookTokenMatches\(token, process\.env\.ITAU_WEBHOOK_TOKEN\)/);
+  const teste = source.indexOf('if (mode === "teste")');
+  assert.ok(teste > 0 && teste < source.indexOf("this.finance.receive"), "modo teste precisa sair antes de qualquer baixa");
+  assert.match(source, /noticeIdempotencyKey\(mode, notice\)/);
 });

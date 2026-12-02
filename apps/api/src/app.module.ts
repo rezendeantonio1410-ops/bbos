@@ -33,6 +33,7 @@ import { BiReadingController } from "./bi-reading.controller";
 import { SellerPortfolioService } from "./seller-portfolio.service";
 import { DirectShipmentService } from "./direct-shipment.service";
 import { ReceivableBoletoController } from "./receivable-boleto.controller";
+import { ItauPaymentNoticeController } from "./itau-payment-notice.controller";
 import { FinanceService } from "./finance.service";
 import { ReconciliationController } from "./reconciliation.controller";
 import { ReconciliationService } from "./reconciliation.service";
@@ -149,6 +150,7 @@ import { BillingEmailService } from "./billing-email.service";
     BusinessIntelligenceController,
     BiReadingController,
     ReceivableBoletoController,
+    ItauPaymentNoticeController,
     ReconciliationController,
     CommerceController,
     AuthController,
