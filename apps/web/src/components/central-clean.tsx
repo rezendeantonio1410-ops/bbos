@@ -26,7 +26,7 @@ import type { CenterTask } from "./command-center-v4";
 import type { TodayTask } from "./command-center-today";
 
 export type CleanSale = { id: string; code: string; at: string; amount: number; channel: string; item?: string | null; ship?: ShipState | null };
-export type CleanToday = { total: number; orders: number; feed: CleanSale[]; shipping?: { toShip: number; late: number } };
+export type CleanToday = { total: number; orders: number; feed: CleanSale[]; byChannel?: Array<{ channel: string; amount: number; orders: number }>; shipping?: { toShip: number; late: number } };
 type GroupsResponse = { since: string; days: DayGroups[]; month: { key: string; total: number; orders: number; previousTotal: number; groups: Array<{ name: string; revenue: number; orders: number }> } };
 
 const brl = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
@@ -297,6 +297,22 @@ export function TodaySales({ today, partner }: { today: CleanToday | null; partn
   return (
     <div className={`${card} flex flex-col p-4`}>
       <p className={label}><span className="mr-1.5 inline-block size-2 animate-pulse rounded-full bg-green-600 align-middle" aria-hidden />Vendas de hoje</p>
+      {today && today.orders > 0 && (
+        <div className="mt-2.5" aria-label="Contador de vendas de hoje por canal">
+          <p className="text-[13px] text-stone-500"><b className="text-[22px] leading-none text-stone-900">{today.orders}</b> {today.orders === 1 ? "venda" : "vendas"} · <b className="text-stone-800">{brl2.format(today.total)}</b></p>
+          {(today.byChannel?.length ?? 0) > 0 && (
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {today.byChannel!.map((c) => (
+                <span key={c.channel} className="inline-flex items-center gap-1.5 rounded-full border border-stone-200 bg-stone-50 px-2.5 py-1 text-[12.5px] text-stone-600">
+                  <b className="text-stone-900">{c.channel}</b>
+                  <span className="rounded-full bg-[#e5f2eb] px-1.5 text-[12px] font-extrabold text-[#1f6b4f]">{c.orders}</span>
+                  <span>{brl.format(c.amount)}</span>
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
       <div className="mt-2">
         {!today && <p className="py-6 text-center text-[13px] text-stone-400">carregando…</p>}
         {today && today.feed.length === 0 && <p className="py-6 text-center text-[13px] text-stone-500">Nenhuma venda ainda hoje.</p>}
@@ -315,6 +331,7 @@ export function TodaySales({ today, partner }: { today: CleanToday | null; partn
           );
         })}
       </div>
+      {today && today.orders > today.feed.length && <p className="pt-1.5 text-[12px] text-stone-500">mostrando as {today.feed.length} mais recentes de {today.orders}</p>}
       {partner && (
         <div className="mt-auto flex items-center gap-2 pt-2.5 text-[12.5px] text-stone-500">
           <img src={partner.src} alt="" className="size-[26px] rounded-full object-cover object-[50%_25%]" />
