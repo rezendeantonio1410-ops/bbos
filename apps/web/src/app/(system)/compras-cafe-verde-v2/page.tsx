@@ -83,7 +83,7 @@ type ApprovedSample = { id: string; code: string; supplierId?: string | null; or
 async function req<T>(url: string, init?: RequestInit): Promise<T> {
   const response = await fetch(url, { credentials: "include", ...init });
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.message ?? "Falha na operação.");
+  if (!response.ok) throw Object.assign(new Error(data.message ?? "Falha na operação."), { status: response.status });
   return data as T;
 }
 
@@ -254,6 +254,21 @@ export default function PurchaseFormV2Page() {
       setNewOriginRegionId("");
       setMessage(`Fazenda ${unit.name} cadastrada e selecionada.`);
     } catch (cause) {
+      if (cause instanceof Error && "status" in cause && cause.status === 409) {
+        try {
+          const units = await req<OriginUnit[]>(`${API}/suppliers/${targetSupplierId}/origin-units`);
+          setAddedOriginUnits((current) => ({ ...current, [targetSupplierId]: units.filter((unit) => (unit as OriginUnit & { active?: boolean }).active !== false) }));
+          const existing = units.find((unit) => unit.name === newOriginName.trim() && (unit as OriginUnit & { active?: boolean }).active !== false);
+          if (existing) {
+            setOriginUnitId(existing.id);
+            setShowNewOrigin(false);
+            setMessage(`Fazenda ${existing.name} já cadastrada e selecionada. Confira os dados de origem abaixo.`);
+            return;
+          }
+        } catch {
+          // Preserve the form and the actionable conflict message if refresh fails.
+        }
+      }
       setOriginError(cause instanceof Error ? cause.message : "Não foi possível cadastrar a fazenda.");
     } finally {
       setSavingOrigin(false);
@@ -300,7 +315,7 @@ export default function PurchaseFormV2Page() {
   const supplierStates = Array.from(new Set((references?.suppliers ?? []).map((item) => item.state?.trim().toUpperCase()).filter((state): state is string => Boolean(state)))).sort();
   const suppliersInState = (references?.suppliers ?? []).filter((item) => item.state?.trim().toUpperCase() === supplierState);
   const supplier = suppliersInState.find((item) => item.id === supplierId);
-  const originUnits = [...(supplier?.originUnits ?? []), ...(addedOriginUnits[supplierId] ?? [])];
+  const originUnits = Array.from(new Map([...(supplier?.originUnits ?? []), ...(addedOriginUnits[supplierId] ?? [])].map((unit) => [unit.id, unit])).values());
   const originUnit = originUnits.find((item) => item.id === originUnitId);
   const unitProductions = originUnit?.productions ?? [];
   const availableSpecies = references?.species.filter((item) => !unitProductions.length || unitProductions.some((production) => production.speciesId === item.id)) ?? [];
