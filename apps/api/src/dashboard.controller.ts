@@ -1,4 +1,4 @@
-import { Controller, Get, NotFoundException, Param, Query, Req, ServiceUnavailableException } from "@nestjs/common";
+import { BadRequestException, Controller, Get, NotFoundException, Param, Query, Req, ServiceUnavailableException } from "@nestjs/common";
 import type { ExecutiveDashboard, Period } from "@bbos/shared";
 import { DashboardService } from "./dashboard.service";
 import { salesPortfolioPartnerId } from "./sales-portfolio";
@@ -40,6 +40,25 @@ export class DashboardController {
       request.user!.role === "SALES",
       salesPortfolioPartnerId(request.user!),
     );
+  }
+
+  /** Posição média (lat/lng) dos clientes de cada cidade, para as bolinhas do mapa. */
+  @Get("sales-geography/points")
+  salesGeoPoints(@Req() request: { user?: { companyId: string } }) {
+    return this.dashboard.salesGeoPoints(request.user!.companyId);
+  }
+
+  /** Detalhe do clique no mapa: canais, linhas, produtos e clientes de um estado ou cidade. */
+  @Get("sales-geography/detail")
+  salesGeoDetail(
+    @Req() request: { user?: { companyId: string } },
+    @Query("period") period: Period = "month",
+    @Query("state") state = "",
+    @Query("city") city?: string,
+  ) {
+    const safePeriod: Period = ["day", "week", "month", "year"].includes(period) ? period : "month";
+    if (!/^[A-Za-z]{2}$/.test(String(state))) throw new BadRequestException("Informe a UF.");
+    return this.dashboard.salesGeoDetail(request.user!.companyId, safePeriod, String(state).toUpperCase(), city ? String(city).slice(0, 80) : null);
   }
 
   /** Real municipality outlines (IBGE) for the sales map of one state. */
