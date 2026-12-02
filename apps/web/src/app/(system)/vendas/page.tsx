@@ -4,13 +4,13 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import type { SalesSummaryData } from "@bbos/shared";
 import { ExportButton, KpiStrip, Panel, PERIOD_OPTIONS, Segmented, downloadCsv, periodNoun, type PanelPeriod } from "@/components/analytics-ui";
-import { SalesGeoMap, formatMetric, metricLabel, type SalesMetric } from "@/components/sales-geo-map";
+import { SalesRegionExplorer } from "@/components/sales-region-explorer";
+import type { SalesMetric } from "@/components/sales-geo-map";
 
 const money = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
 const kilos = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 1 });
 const pct = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 1, signDisplay: "always" });
 
-const METRIC_OPTIONS = (["revenue", "volumeKg", "orders", "customers"] as SalesMetric[]).map((value) => ({ value, label: metricLabel[value] }));
 
 /** Sales performance with the interactive map (real IBGE outlines). */
 export default function VendasPage() {
@@ -43,8 +43,6 @@ export default function VendasPage() {
   };
 
   const growth = summary?.growthPercent;
-  const ranking = summary ? [...summary.byCity].sort((a, b) => b[metric] - a[metric]).slice(0, 8) : [];
-  const rankingMax = Math.max(1, ...ranking.map((city) => city[metric]));
 
   return (
     <div className="mx-auto w-full max-w-[1500px] space-y-4 pb-6">
@@ -77,36 +75,14 @@ export default function VendasPage() {
         ]}
       />
 
-      <div className="grid gap-4 xl:grid-cols-[1fr_340px]">
-        <Panel title="Onde vendemos" action={<Segmented label="O que o mapa mostra" options={METRIC_OPTIONS} value={metric} onChange={setMetric} />}>
-          {summary ? (
-            <SalesGeoMap summary={summary} metric={metric} />
-          ) : (
-            <div className="h-[360px] animate-pulse rounded-xl bg-[var(--bbos-surface-subtle)]" aria-hidden />
-          )}
-        </Panel>
+      {summary ? (
+        <SalesRegionExplorer summary={summary} metric={metric} onMetric={setMetric} period={period} />
+      ) : (
+        <div className="h-[420px] animate-pulse rounded-xl bg-[var(--bbos-surface-subtle)]" aria-hidden />
+      )}
 
-        <div className="space-y-4">
-          <Panel title="Cidades que mais compram">
-            {ranking.length === 0 ? (
-              <p className="text-sm text-[var(--bbos-text-secondary)]">{summary ? `Nenhuma venda com cidade ${periodNoun[period]}.` : "Carregando…"}</p>
-            ) : (
-              <ol className="space-y-2.5">
-                {ranking.map((city, index) => (
-                  <li key={`${city.state}-${city.city}`} className="grid grid-cols-[18px_1fr_auto] items-center gap-2 text-sm">
-                    <span className="text-xs text-[var(--bbos-text-secondary)]">{index + 1}</span>
-                    <span className="min-w-0">
-                      <span className="block truncate">{city.city} <span className="text-[11px] text-[var(--bbos-text-secondary)]">{city.state}</span></span>
-                      <span className="mt-1 block h-1.5 rounded-full bg-[#eef1ed]">
-                        <span className="block h-full rounded-full bg-[var(--bbos-coffee-green)]" style={{ width: `${(city[metric] / rankingMax) * 100}%` }} />
-                      </span>
-                    </span>
-                    <b className="text-right text-xs tabular-nums">{formatMetric(metric, city[metric])}</b>
-                  </li>
-                ))}
-              </ol>
-            )}
-          </Panel>
+      <div className="grid gap-4 xl:grid-cols-2">
+        <div>
           <Panel title="Quem mais comprou" action={<Link href="/clientes" className="text-xs font-semibold text-[var(--bbos-coffee-green)]">Clientes →</Link>}>
             {summary?.topCustomers.length ? (
               <ul className="space-y-2 text-sm">

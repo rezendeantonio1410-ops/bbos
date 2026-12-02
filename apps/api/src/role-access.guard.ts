@@ -146,6 +146,9 @@ const HANDLER_ROLE_POLICY: Readonly<
     executive: LEADERSHIP,
     industrial: OPERATIONS,
     salesGeography: ["ADMIN", "EXECUTIVE", "SALES", "FINANCE", "ACCOUNTANT"],
+    salesGeoPoints: ["ADMIN", "EXECUTIVE", "SALES", "FINANCE", "ACCOUNTANT"],
+    // Detalhe por canal/linha/cliente: sem o recorte de carteira do vendedor, só gestão.
+    salesGeoDetail: ["ADMIN", "EXECUTIVE", "FINANCE", "ACCOUNTANT"],
     stateShapes: ["ADMIN", "EXECUTIVE", "SALES", "FINANCE", "ACCOUNTANT"],
   },
   FinanceController: {

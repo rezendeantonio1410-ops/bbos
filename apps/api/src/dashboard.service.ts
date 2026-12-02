@@ -9,6 +9,10 @@ import type {
 } from "@bbos/shared";
 import { buildSalesMap, previousPeriodWindow } from "./sales-map";
 import { buildSalesSummary } from "./sales-summary";
+import { buildGeoDetail, type GeoFact } from "./sales-geo-detail";
+import { salesGroup } from "./sales-group";
+import { NOT_INTERNAL } from "./bi-data";
+import { shortItem } from "./performance-overview";
 import {
   customerPortfolioWhere,
   salesOrderPortfolioWhere,
@@ -1019,6 +1023,69 @@ export class DashboardService implements OnModuleDestroy {
         : this.marketplaceGeoOrders(companyId, previousWindow.start, start),
     ]);
     return buildSalesSummary([...orders, ...marketplace.current], [...previous, ...marketplace.previous], { start, now, previousStart: previousWindow.start });
+  }
+
+  async salesGeoPoints(companyId: string) {
+    return this.db.$queryRawUnsafe<Array<{ state: string; city: string; lat: number; lng: number }>>(
+      `SELECT state,city,AVG(latitude)::float AS lat,AVG(longitude)::float AS lng FROM "Customer"
+        WHERE "companyId"=$1 AND latitude IS NOT NULL AND longitude IS NOT NULL AND city IS NOT NULL AND state IS NOT NULL
+        GROUP BY state,city`, companyId,
+    ).catch(() => []);
+  }
+
+  /**
+   * Detalhe de um estado ou cidade do mapa: canais, linhas, produtos, tipos de
+   * cliente, clientes novos e tendência de 6 meses (pedidos + Mercado Livre).
+   */
+  async salesGeoDetail(companyId: string, period: Period, state: string, city: string | null) {
+    const start = periodStart(period);
+    const now = new Date();
+    const previousWindow = previousPeriodWindow(period, start, now);
+    const local = new Date(now.getTime() - 3 * 3_600_000);
+    const sixMonths = new Date(Date.UTC(local.getUTCFullYear(), local.getUTCMonth() - 5, 1, 3));
+    const from = new Date(Math.min(previousWindow.start.getTime(), sixMonths.getTime()));
+    const LINE: Record<string, string> = { SUPERIOR: "Superior", GOURMET: "Gourmet", CLASSICOS: "Clássicos", EPICOS: "Épicos", RAROS: "Raros", GREEN_COFFEE: "Café verde" };
+    const [items, firsts, ml] = await Promise.all([
+      this.db.$queryRawUnsafe<Array<{ orderId: string; customerId: string; at: Date; revenue: number; kg: number; product: string | null; line: string | null; state: string | null; city: string | null; segment: string | null; partner: boolean; web: boolean }>>(
+        `SELECT o.id AS "orderId",o."customerId",o."orderedAt" AS at,i."totalAmount"::float AS revenue,(i.quantity*COALESCE(v."netWeightGrams",0)/1000.0)::float AS kg,
+                COALESCE(bp.name,i."productName") AS product,bl.code::text AS line,c.state,c.city,c.segment,
+                (EXISTS (SELECT 1 FROM "StorefrontPartnerCustomer" l JOIN "User" pu ON pu."storefrontPartnerId"=l."partnerId"
+                          WHERE l."customerId"=o."customerId" AND pu.role::text='PARTNER')
+                 OR EXISTS (SELECT 1 FROM "User" pu WHERE pu."storefrontPartnerId"=o."createdByStorefrontPartnerId" AND pu.role::text='PARTNER')) AS partner,
+                (COALESCE(o."orderNumber",'') LIKE 'WEB-%') AS web
+           FROM "SalesOrderItem" i JOIN "SalesOrder" o ON o.id=i."salesOrderId" JOIN "Customer" c ON c.id=o."customerId"
+           LEFT JOIN "ProductVariant" v ON v.id=i."productVariantId" LEFT JOIN "Product" p ON p.id=v."productId"
+           LEFT JOIN "Product" bp ON bp.id=COALESCE(p."baseCoffeeProductId",p.id) LEFT JOIN "ProductLine" bl ON bl.id=bp."productLineId"
+          WHERE o."companyId"=$1 AND o."orderType"='COMMERCIAL' AND o.status::text<>'CANCELLED'
+            AND o."orderedAt">=$2 AND o."orderedAt"<=$3 AND ${NOT_INTERNAL}`, companyId, from, now),
+      this.db.$queryRawUnsafe<Array<{ customerId: string; firstAt: Date }>>(
+        `SELECT "customerId",MIN("orderedAt") AS "firstAt" FROM "SalesOrder"
+          WHERE "companyId"=$1 AND "orderType"='COMMERCIAL' AND status::text<>'CANCELLED' GROUP BY "customerId"`, companyId),
+      this.db.$queryRawUnsafe<Array<{ id: string; at: Date; title: string | null; quantity: number; gross: number; first: boolean; city: string | null; state: string | null; buyer: string | null }>>(
+        `SELECT moi.id,COALESCE(moi."orderedAt",moi."firstSeenAt") AS at,oi->'item'->>'title' AS title,COALESCE((oi->>'quantity')::numeric,1)::float AS quantity,
+                COALESCE(moi."grossAmount",0)::float AS gross,(ordinality=1) AS first,d.city,d.state,
+                COALESCE(moi.payload->'buyer'->>'id',moi.id) AS buyer
+           FROM "MarketplaceOrderInbox" moi
+           LEFT JOIN "MarketplaceOrderDestination" d ON d."inboxId"=moi.id,
+                jsonb_array_elements(CASE WHEN jsonb_typeof(moi.payload->'order_items')='array' THEN moi.payload->'order_items' ELSE '[]'::jsonb END) WITH ORDINALITY AS t(oi,ordinality)
+          WHERE moi."companyId"=$1 AND moi."salesOrderId" IS NULL AND LOWER(COALESCE(moi."externalStatus",'')) NOT IN ('cancelled','canceled','cancelado')
+            AND COALESCE(moi."orderedAt",moi."firstSeenAt")>=$2 AND COALESCE(moi."orderedAt",moi."firstSeenAt")<=$3`, companyId, from, now).catch(() => []),
+    ]);
+    const first = new Map(firsts.map((r) => [r.customerId, new Date(r.firstAt)]));
+    const segmentLabel = (s: string | null) => (s ? s.replace(/_/g, " ").toLowerCase().replace(/(^|\s)\S/g, (c) => c.toUpperCase()) : "Sem segmento");
+    const facts: GeoFact[] = [
+      ...items.map((i) => ({
+        orderId: i.orderId, customerId: i.customerId, at: new Date(i.at), revenue: i.revenue, kg: i.kg, state: i.state, city: i.city,
+        line: i.line ? LINE[i.line] ?? i.line : "Sem linha", product: i.product ?? "Sem produto",
+        channel: salesGroup({ partnerB2B: i.partner, webStore: i.web, segment: i.segment }) as string,
+        segment: segmentLabel(i.segment), firstOrderAt: first.get(i.customerId) ?? null,
+      })),
+      ...ml.map((r) => ({
+        orderId: `ml:${r.id}`, customerId: `ml:${r.buyer}`, at: new Date(r.at), revenue: r.first ? r.gross : 0, kg: 0, state: r.state, city: r.city,
+        line: "Mercado Livre (sem linha)", product: shortItem(r.title, 1).replace(/^1× /, ""), channel: "Mercado Livre", segment: "Consumidor (Mercado Livre)", firstOrderAt: null,
+      })),
+    ];
+    return buildGeoDetail(facts, { state, city }, { start, previousStart: previousWindow.start, now });
   }
 
   private async marketplaceGeoOrders(companyId: string, previousStart: Date, start: Date) {
