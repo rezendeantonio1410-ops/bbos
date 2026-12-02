@@ -1771,7 +1771,8 @@ function NewOrder({
   }, []);
 
   useEffect(() => {
-    const media = window.matchMedia("(max-width: 1023px)");
+    // Passo a passo só no celular; tablet e computador usam a ficha em seções com resumo ao lado.
+    const media = window.matchMedia("(max-width: 767px)");
     const sync = () => setIsMobileFlow(media.matches);
     sync();
     media.addEventListener("change", sync);
@@ -2537,8 +2538,10 @@ function NewOrder({
 
         <div
           ref={formScrollRef}
-          className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain p-3 sm:p-5"
+          className={`min-h-0 flex-1 overflow-y-auto overscroll-contain p-3 sm:p-5 ${isMobileFlow ? "" : "md:grid md:grid-cols-[minmax(0,1fr)_250px] md:items-start md:gap-4 lg:grid-cols-[minmax(0,1fr)_290px] lg:gap-5"}`}
         >
+          {/* Padrão SAP Fiori: seções numeradas à esquerda, resumo fixo à direita. */}
+          <div className="min-w-0 space-y-3">
           <div
             className={
               isMobileFlow && mobileStep !== 1 ? "hidden" : "space-y-3"
@@ -2576,8 +2579,8 @@ function NewOrder({
             )}
 
             <section aria-labelledby="new-order-customer-label" className="rounded-2xl border border-stone-200 bg-white p-3">
-              <p id="new-order-customer-label" className="text-xs font-bold text-stone-900">
-                Cliente
+              <p id="new-order-customer-label" className="text-[11.5px] font-bold uppercase tracking-[.08em] text-stone-700">
+                1 · Cliente
               </p>
               {customer ? (
                 <div className="mt-2 space-y-2">
@@ -2771,7 +2774,7 @@ function NewOrder({
           >
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
               <div>
-                <p className="text-xs font-bold">Produtos do pedido</p>
+                <p className="text-[11.5px] font-bold uppercase tracking-[.08em] text-stone-700">2 · Itens do pedido</p>
                 <p className="mt-0.5 text-[10px] text-stone-400">
                   {!customerId
                     ? "Escolha o cliente para ver o histórico e as sugestões."
@@ -3064,7 +3067,7 @@ function NewOrder({
           >
             <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
               <div>
-                <p className="text-sm font-bold">Frete e entrega</p>
+                <p className="text-[11.5px] font-bold uppercase tracking-[.08em] text-stone-700">3 · Frete e entrega</p>
                 <p className="mt-0.5 text-xs text-stone-600">
                   Escolha como o pedido será recebido.
                 </p>
@@ -3813,6 +3816,40 @@ function NewOrder({
                   ? `Sem crédito suficiente para esta compra. Ao confirmar, o cliente receberá o Pix automaticamente; o pedido só avançará depois do pagamento.`
                   : `Após este pedido, restariam ${money.format(after)} de crédito disponível.`}
             </p>
+          )}
+          </div>
+          {!isMobileFlow && (
+            <aside aria-label="Resumo do pedido" className="mt-3 space-y-3 md:sticky md:top-0 md:mt-0">
+              <section className="rounded-2xl border border-stone-200 bg-[#fcfcfb] p-4">
+                <p className="text-[11px] font-bold uppercase tracking-[.08em] text-stone-500">Resumo</p>
+                <dl className="mt-2 space-y-1.5 text-[12.5px]">
+                  <div className="flex justify-between gap-2"><dt className="text-stone-500">{completeLines.length} item(ns) · {totalPackages} pacote(s){totalWeightGrams ? ` · ${(totalWeightGrams / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} kg` : ""}</dt><dd className="font-semibold">{isSample ? "Sem cobrança" : money.format(productsTotal)}</dd></div>
+                  <div className="flex justify-between gap-2"><dt className="text-stone-500">Frete</dt><dd className="font-semibold">{freightAmount ? money.format(freightAmount) : freightLabels[freightResponsibility] ?? "A combinar"}</dd></div>
+                  <div className="flex justify-between gap-2"><dt className="text-stone-500">Pagamento</dt><dd className="font-semibold">{isSample ? "Sem cobrança" : isTerm ? paymentTerms || "A prazo" : "À vista"}</dd></div>
+                  <div className="mt-1 flex justify-between gap-2 border-t border-stone-200 pt-2 text-[16px] font-extrabold"><dt>Total</dt><dd>{isSample ? "Amostra" : money.format(orderTotal)}</dd></div>
+                  {isTerm && health && <div className="flex justify-between gap-2"><dt className="text-stone-500">Crédito livre depois</dt><dd className={`font-semibold ${exceeds || isDelinquent ? "text-amber-700" : ""}`}>{money.format(after)}</dd></div>}
+                </dl>
+              </section>
+              <section className="rounded-2xl border border-stone-200 bg-white p-4">
+                <p className="text-[11px] font-bold uppercase tracking-[.08em] text-stone-500">Para criar</p>
+                <ul className="mt-2 space-y-1.5 text-[12.5px]">
+                  {[
+                    { ok: Boolean(customerId), text: customer ? `Cliente: ${customer.name}` : "Escolher o cliente" },
+                    { ok: completeLines.length > 0 && !hasInvalidSelectedLine, text: completeLines.length ? `${completeLines.length} produto(s) no pedido` : "Adicionar ao menos um produto" },
+                    { ok: completeLines.length > 0 && !quoteBusy && !saveBlockedReason?.toLowerCase().includes("preço"), text: quoteBusy ? "Consultando preços…" : "Preços conferidos" },
+                    { ok: !saveBlockedReason, text: saveBlockedReason && customerId && completeLines.length ? saveBlockedReason : "Entrega e pagamento definidos" },
+                  ].map((item) => (
+                    <li key={item.text} className="flex gap-2">
+                      <span aria-hidden className={`font-extrabold ${item.ok ? "text-[#1f6b4f]" : "text-amber-600"}`}>{item.ok ? "✓" : "○"}</span>
+                      <span className={item.ok ? "text-stone-700" : "text-stone-900"}>{item.text}</span>
+                    </li>
+                  ))}
+                </ul>
+                {isTerm && (isDelinquent || usesPixFallback) && (
+                  <p className="mt-2 rounded-lg bg-amber-50 px-2.5 py-1.5 text-[11.5px] text-amber-800">{isDelinquent ? "Cliente com título vencido: vai para autorização de José ou Suzi." : "Sem crédito suficiente: o cliente recebe o Pix e o pedido avança após o pagamento."}</p>
+                )}
+              </section>
+            </aside>
           )}
         </div>
 
@@ -4782,7 +4819,7 @@ function OrderDrawer({
         role="dialog"
         aria-modal="true"
         aria-label={`Pedido ${order.orderNumber ?? order.code}`}
-        className="relative h-[100dvh] max-h-[100dvh] min-h-0 w-full max-w-3xl overflow-x-hidden overflow-y-auto overscroll-contain bg-white px-3 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-[max(.75rem,env(safe-area-inset-top))] [scrollbar-gutter:stable] sm:p-6"
+        className="relative h-[100dvh] max-h-[100dvh] min-h-0 w-full max-w-4xl overflow-x-hidden overflow-y-auto overscroll-contain bg-white px-3 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-[max(.75rem,env(safe-area-inset-top))] [scrollbar-gutter:stable] sm:p-6"
       >
         <div className="sticky top-[env(safe-area-inset-top)] z-20 -mx-3 flex flex-col items-start justify-between gap-3 border-b bg-white/95 px-3 pb-3 pt-1 backdrop-blur sm:static sm:mx-0 sm:flex-row sm:gap-4 sm:border-0 sm:bg-transparent sm:p-0">
           <div className="min-w-0">
@@ -4872,12 +4909,14 @@ function OrderDrawer({
           />
         ) : (
           <>
-            <div className="mt-6">
-              <Status status={displayStatus(order)} />
-              <div className="mt-4 flex items-center gap-2 text-xs text-stone-500">
-                <Clock3 size={14} /> Pedido registrado no fluxo operacional.
-              </div>
-            </div>
+            <OrderObjectHeader
+              order={order}
+              status={displayStatus(order)}
+              fiscalStatus={fulfillment?.fiscalStatus ?? order.fiscalStatus ?? null}
+              paymentLabel={paymentLabel}
+              deliveryLabel={deliveryLabel}
+              freightLabel={freightLabel}
+            />
 
             {order.orderType === "SAMPLE" && order.status === "DRAFT" && (
               <section className="mt-5 rounded-2xl border border-amber-200 bg-amber-50 p-4">
@@ -5199,7 +5238,7 @@ function OrderDrawer({
                   )}
                 </section>
               )}
-            <div className="mt-5 space-y-2 sm:mt-6">
+            <div id="pedido-itens" className="mt-5 scroll-mt-28 space-y-2 sm:mt-6">
               {order.items.map((item) => (
                 <div
                   key={item.id}
@@ -5448,7 +5487,7 @@ function OrderDrawer({
               </section>
             )}
 
-            <section className="mt-5 rounded-2xl border p-4">
+            <section id="pedido-condicoes" className="mt-5 scroll-mt-28 rounded-2xl border p-4">
               <p className="text-xs font-bold">Condições comerciais</p>
               <div className="mt-3 grid gap-2 sm:grid-cols-2">
                 <MiniValue label="Pagamento" value={paymentLabel} />
@@ -5585,7 +5624,7 @@ function OrderDrawer({
               )}
 
             {order.shippingProvider === "MELHOR_ENVIO" && (
-              <section className="mt-5 rounded-2xl border border-emerald-100 bg-emerald-50/40 p-4">
+              <section id="pedido-envio" className="mt-5 scroll-mt-28 rounded-2xl border border-emerald-100 bg-emerald-50/40 p-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <p className="text-xs font-bold text-emerald-950">
@@ -6212,6 +6251,83 @@ function OrderDrawer({
       </aside>
     </div>,
     document.body,
+  );
+}
+
+/**
+ * Cabeçalho da ficha do pedido no padrão SAP Fiori (Object Page): os 5 fatos
+ * do pedido, o fluxo (Pedido → Separado → NF-e → Pagamento → Entregue) e a
+ * barra de âncoras que leva a cada parte da ficha.
+ */
+function OrderObjectHeader({
+  order,
+  status,
+  fiscalStatus,
+  paymentLabel,
+  deliveryLabel,
+  freightLabel,
+}: {
+  order: Order;
+  status: string;
+  fiscalStatus: string | null;
+  paymentLabel: string;
+  deliveryLabel: string;
+  freightLabel: string;
+}) {
+  const s = order.status;
+  const after = (list: string[]) => list.includes(s);
+  const kg = order.items.reduce((sum, item) => sum + Number((item as { quantity?: number | string }).quantity ?? 0) * Number((item as { productVariant?: { netWeightGrams?: number } }).productVariant?.netWeightGrams ?? 0), 0) / 1000;
+  const units = order.items.reduce((sum, item) => sum + Number((item as { quantity?: number | string }).quantity ?? 0), 0);
+  const paid = Boolean(order.payment?.paidAt) || order.payment?.status === "PAID";
+  const awaitingPix = s === "AWAITING_PAYMENT" || (order.payment && !paid && ["PENDING", "WAITING"].includes(order.payment.status));
+  const invoiced = fiscalStatus === "AUTHORIZED" || after(["INVOICED", "SHIPPED", "DELIVERED"]);
+  const steps = [
+    { label: "Pedido", done: s !== "DRAFT" && s !== "CANCELLED" },
+    { label: "Separado", done: after(["PICKING", "READY_TO_SHIP", "INVOICE_REQUESTED", "INVOICED", "SHIPPED", "DELIVERED"]) },
+    { label: "NF-e", done: invoiced },
+    { label: "Pagamento", done: order.orderType === "SAMPLE" || paid },
+    { label: "Entregue", done: s === "DELIVERED" },
+  ];
+  const current = steps.findIndex((step) => !step.done);
+  const fiscalText = fiscalStatus === "AUTHORIZED" ? `Autorizada${order.fiscalNumber ? ` nº ${order.fiscalNumber}` : ""}` : fiscalStatus === "ERROR" || s === "INVOICE_ERROR" ? "Erro na NF-e" : s === "READY_TO_SHIP" ? "Pronta para emitir" : s === "INVOICE_REQUESTED" ? "Solicitada" : "Ainda não";
+  const go = (id: string) => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
+  const anchors: Array<[string, string]> = [["proxima-acao", "Próxima ação"], ["pedido-itens", "Itens"], ["pedido-condicoes", "Condições"], ...(order.shippingProvider === "MELHOR_ENVIO" ? [["pedido-envio", "Envio"] as [string, string]] : [])];
+  return (
+    <div className="mt-4 overflow-hidden rounded-2xl border border-stone-200">
+      <div className="flex flex-wrap items-center gap-2 border-b border-stone-200 bg-white px-4 py-2.5">
+        <Status status={status} />
+        <span className="text-[11.5px] text-stone-500">criado em {new Date(order.orderedAt).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" })}</span>
+      </div>
+      <dl className="grid grid-cols-2 border-b border-stone-200 bg-white sm:grid-cols-5">
+        {[
+          { label: "Total", value: money.format(Number(order.totalAmount)), note: `${units} un.${kg ? ` · ${kg.toLocaleString("pt-BR", { maximumFractionDigits: 1 })} kg` : ""}` },
+          { label: "Pagamento", value: paymentLabel, note: order.orderType === "SAMPLE" ? "amostra" : paid ? "pago" : awaitingPix ? "aguardando pagamento" : "a receber", tone: paid ? "ok" : awaitingPix ? "warn" : undefined },
+          { label: "Entrega", value: deliveryLabel, note: freightLabel },
+          { label: "Nota fiscal", value: fiscalText, tone: fiscalStatus === "AUTHORIZED" ? "ok" : fiscalText === "Erro na NF-e" ? "bad" : undefined },
+          { label: "Canal", value: order.salesChannel?.name ?? "Venda direta", note: order.createdByStorefrontPartner ? `parceiro ${order.createdByStorefrontPartner.tradeName ?? order.createdByStorefrontPartner.name}` : undefined },
+        ].map((fact, i) => (
+          <div key={fact.label} className={`min-w-0 px-4 py-2.5 ${i % 2 === 1 ? "border-l" : ""} border-stone-200 sm:border-l sm:first:border-l-0`}>
+            <dt className="text-[10.5px] font-bold uppercase tracking-[.06em] text-stone-500">{fact.label}</dt>
+            <dd className="mt-0.5 text-[14px] font-bold leading-snug">{fact.value}</dd>
+            {fact.note && <dd className={`text-[11.5px] leading-snug ${fact.tone === "ok" ? "font-semibold text-[#1f6b4f]" : fact.tone === "warn" ? "font-semibold text-amber-700" : fact.tone === "bad" ? "font-semibold text-red-700" : "text-stone-500"}`}>{fact.note}</dd>}
+          </div>
+        ))}
+      </dl>
+      <ol aria-label="Fluxo do pedido" className="flex items-center gap-1 overflow-x-auto bg-[#fafaf9] px-4 py-2.5">
+        {steps.map((step, i) => (
+          <li key={step.label} className={`flex min-w-0 flex-1 items-center gap-1.5 text-[12px] ${i === current ? "font-extrabold text-stone-900" : step.done ? "text-stone-700" : "text-stone-400"}`} aria-current={i === current ? "step" : undefined}>
+            <span className={`grid size-5 shrink-0 place-items-center rounded-full text-[10px] font-extrabold ${step.done ? "bg-[#1f6b4f] text-white" : i === current ? "border-2 border-[#1f6b4f] bg-white text-[#1f6b4f]" : "bg-stone-200 text-stone-500"}`}>{step.done ? "✓" : i + 1}</span>
+            <span className="whitespace-nowrap">{step.label}</span>
+            {i < steps.length - 1 && <span aria-hidden className={`mx-1 h-0.5 min-w-3 flex-1 rounded ${step.done ? "bg-[#1f6b4f]" : "bg-stone-200"}`} />}
+          </li>
+        ))}
+      </ol>
+      <nav aria-label="Partes da ficha" className="flex gap-1 overflow-x-auto border-t border-stone-200 bg-white px-2">
+        {anchors.map(([id, label]) => (
+          <button key={id} type="button" onClick={() => go(id)} className="whitespace-nowrap border-b-2 border-transparent px-3 py-2 text-[12.5px] font-semibold text-stone-600 hover:border-[#1f6b4f] hover:text-stone-900">{label}</button>
+        ))}
+      </nav>
+    </div>
   );
 }
 

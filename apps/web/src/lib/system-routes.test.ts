@@ -196,7 +196,7 @@ test("pedidos entregues não permanecem como ocorrência urgente de transporte",
   );
 });
 
-test("o novo pedido usa uma jornada compacta em celular e tablet", () => {
+test("o novo pedido usa jornada compacta no celular e seções com resumo no tablet e computador", () => {
   const orders = readFileSync(
     join(__dirname, "../app/(system)/pedidos/page.tsx"),
     "utf8",
@@ -204,7 +204,12 @@ test("o novo pedido usa uma jornada compacta em celular e tablet", () => {
 
   assert.match(orders, /Etapas do novo pedido/);
   assert.match(orders, /Cliente.*Produtos.*Entrega.*Revisão/s);
-  assert.match(orders, /max-width: 1023px/);
+  assert.match(orders, /max-width: 767px/);
+  assert.match(orders, /1 · Cliente/);
+  assert.match(orders, /2 · Itens do pedido/);
+  assert.match(orders, /3 · Frete e entrega/);
+  assert.match(orders, /aria-label="Resumo do pedido"/);
+  assert.match(orders, /Para criar/);
   assert.match(orders, /Pedido pronto para conferência/);
   assert.match(orders, /Continuar para produtos/);
   assert.match(orders, /Continuar para entrega/);
