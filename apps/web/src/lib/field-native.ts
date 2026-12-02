@@ -8,7 +8,7 @@
 
 type Location = { latitude: number; longitude: number; accuracy?: number | null; speed?: number | null; time?: number | null };
 type Call = (options?: unknown, callback?: (location?: Location, error?: { code?: string; message?: string }) => void) => Promise<unknown>;
-type Plugin = { addWatcher: Call; removeWatcher: Call; openSettings?: Call; post: Call };
+type Plugin = { addWatcher: Call; removeWatcher: Call; openSettings?: Call; post: Call; schedule?: Call; cancel?: Call; requestPermissions?: Call; checkPermissions?: Call; getPending?: Call };
 type CapacitorGlobal = { isNativePlatform?: () => boolean; registerPlugin?: (name: string) => Plugin; Plugins?: Record<string, Plugin> };
 export type FieldPoint = { at: string; lat: number; lng: number; accuracy: number | null; speed: number | null };
 
@@ -49,6 +49,8 @@ export function toFieldPoint(location: Location, now = Date.now()): FieldPoint |
 }
 
 let watcherId: string | null = null;
+/** Localização negada no Android: a tela mostra a faixa "Localização bloqueada". */
+let blockedListener: ((blocked: boolean) => void) | null = null;
 let buffer: FieldPoint[] = [];
 let lastSent = 0;
 let sending = false;
@@ -91,9 +93,10 @@ export const fieldNative = {
         },
         (location, error) => {
           if (error?.code === "NOT_AUTHORIZED") {
-            if (window.confirm("O Bispo Campo precisa da localização para contar os km. Abrir as configurações?")) void geo.openSettings?.();
+            blockedListener?.(true);
             return;
           }
+          blockedListener?.(false);
           const point = location ? toFieldPoint(location) : null;
           if (!point) return;
           buffer.push(point);
@@ -112,4 +115,53 @@ export const fieldNative = {
   },
 
   flush: () => send(true),
+
+  onBlocked(listener: ((blocked: boolean) => void) | null) {
+    blockedListener = listener;
+  },
+
+  /** Abre a tela de permissões do app no Android (localização bloqueada). */
+  async openSettings() {
+    await plugin("BackgroundGeolocation")?.openSettings?.().catch(() => undefined);
+  },
 };
+
+/**
+ * Avisos do Android (app Bispo Campo): almoço depois de 4 h em rota e
+ * lembretes das próximas ações combinadas. Fora do app, nada acontece.
+ * IDs fixos: 1 = almoço; 100+ = lembretes do dia.
+ */
+export type FieldNotice = { id: number; title: string; body: string; at: Date };
+
+export const fieldNotices = {
+  available: () => Boolean(plugin("LocalNotifications")),
+
+  async ensurePermission() {
+    const ln = plugin("LocalNotifications");
+    if (!ln) return false;
+    const state = (await ln.checkPermissions?.().catch(() => null)) as { display?: string } | null;
+    if (state?.display === "granted") return true;
+    const asked = (await ln.requestPermissions?.().catch(() => null)) as { display?: string } | null;
+    return asked?.display === "granted";
+  },
+
+  /** Troca os avisos agendados pelos de agora (cancela os antigos com os mesmos IDs). */
+  async replace(notices: FieldNotice[], ids: number[]) {
+    const ln = plugin("LocalNotifications");
+    if (!ln) return;
+    await ln.cancel?.({ notifications: ids.map((id) => ({ id })) }).catch(() => undefined);
+    const future = notices.filter((n) => n.at.getTime() > Date.now() + 30_000);
+    if (!future.length || !(await this.ensurePermission())) return;
+    await ln.schedule?.({
+      notifications: future.map((n) => ({ id: n.id, title: n.title, body: n.body, schedule: { at: n.at, allowWhileIdle: true } })),
+    }).catch(() => undefined);
+  },
+};
+
+/** Próxima ocorrência de 8h30 (Brasília) no dia do lembrete; hoje, daqui a 1 minuto se já passou. */
+export function reminderTime(dateIso: string, now = new Date()) {
+  const day = dateIso.slice(0, 10);
+  const at = new Date(`${day}T11:30:00Z`); // 8h30 em Brasília
+  if (at.getTime() <= now.getTime()) return null;
+  return at;
+}

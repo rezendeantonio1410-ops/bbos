@@ -144,7 +144,7 @@ export function daySummary(input: DayInput) {
     const fromPrevious = previous ? Math.round(distanceKm(previous, s) * 10) / 10 : null;
     previous = s;
     const sold = s.place ? input.orders.filter((o) => o.customerId === s.place!.id).reduce((t, o) => t + o.amount, 0) : 0;
-    return { start: s.start.toISOString(), end: s.end.toISOString(), minutes: s.minutes, place: s.place ? { id: s.place.id, name: s.place.name, kind: s.place.kind } : null, kmFromPrevious: fromPrevious, sold: Math.round(sold) };
+    return { start: s.start.toISOString(), end: s.end.toISOString(), lat: Math.round(s.lat * 1e5) / 1e5, lng: Math.round(s.lng * 1e5) / 1e5, minutes: s.minutes, place: s.place ? { id: s.place.id, name: s.place.name, kind: s.place.kind } : null, kmFromPrevious: fromPrevious, sold: Math.round(sold) };
   });
   return {
     km,
@@ -180,6 +180,6 @@ export function dayInsights(summary: ReturnType<typeof daySummary>) {
 /** Nome curto do status do dia, para a tela. */
 export function parseDayAction(value: unknown) {
   const action = String(value ?? "").toUpperCase();
-  if (!["START", "PAUSE", "RESUME", "END"].includes(action)) throw new Error("Ação inválida para o dia.");
-  return action as "START" | "PAUSE" | "RESUME" | "END";
+  if (!["START", "PAUSE", "LUNCH", "RESUME", "END"].includes(action)) throw new Error("Ação inválida para o dia.");
+  return action as "START" | "PAUSE" | "LUNCH" | "RESUME" | "END";
 }

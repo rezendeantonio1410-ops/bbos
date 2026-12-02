@@ -13,7 +13,15 @@ export type WhatsTarget = {
   orderNumber?: string | null;
   amount?: number | null;
   date?: string | null;
+  topic?: string | null;
 };
+
+/** Quem quer saber que uma mensagem foi aberta (lista "Mensagens de hoje" marca "enviada"). */
+const sentListeners = new Set<(customerId: string, kind: WhatsKind) => void>();
+export function onWhatsSent(fn: (customerId: string, kind: WhatsKind) => void) {
+  sentListeners.add(fn);
+  return () => { sentListeners.delete(fn); };
+}
 
 const WhatsContext = createContext<(target: WhatsTarget) => void>(() => undefined);
 export const useWhatsApp = () => useContext(WhatsContext);
@@ -57,7 +65,7 @@ export function WhatsAppProvider({ seller, children }: { seller: string; childre
     setKind(next.kinds[0] ?? "FREE");
   }, []);
   const kinds = useMemo<WhatsKind[]>(() => (target ? [...new Set<WhatsKind>([...target.kinds, "FREE"])] : []), [target]);
-  const ctx = target ? { seller, orderNumber: target.orderNumber, amount: target.amount, date: target.date } : { seller };
+  const ctx = target ? { seller, orderNumber: target.orderNumber, amount: target.amount, date: target.date, topic: target.topic } : { seller };
 
   const send = () => {
     if (!target) return;
@@ -68,6 +76,7 @@ export function WhatsAppProvider({ seller, children }: { seller: string; childre
       body: JSON.stringify({ customerId: target.customerId, kind, orderNumber: target.orderNumber ?? null }),
     }).catch(() => undefined);
     setTarget(null);
+    sentListeners.forEach((fn) => fn(target.customerId, kind));
     openWhats(url);
   };
 

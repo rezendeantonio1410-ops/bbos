@@ -6,6 +6,7 @@ import { Navigation, Play, Plus, RefreshCw } from "lucide-react";
 import { getApiBaseUrl } from "@/lib/api-url";
 import { WhatsButton, type WhatsTarget } from "@/components/whatsapp-sheet";
 import type { WhatsKind } from "@/lib/whatsapp";
+import { BisuStrip } from "@/components/field-ui";
 
 export type SellerHomeData = {
   weeks: Array<{ start: string; revenue: number; kg: number; orders: number }>;
@@ -34,11 +35,12 @@ export const brl = (v: number) => `R$ ${Math.round(v).toLocaleString("pt-BR")}`;
 const kgf = (v: number) => `${v.toLocaleString("pt-BR", { maximumFractionDigits: 1 })} kg`;
 const pct = (v: number) => `${v > 0 ? "▲" : v < 0 ? "▼" : ""} ${Math.abs(v)}%`;
 const shortDate = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
+/** Cartões de leitura: brancos, com a cor só na borda de cima (padrão SAP). */
 export const TONE: Record<string, string> = {
-  green: "bg-[linear-gradient(135deg,#047857,#10b981)]",
-  blue: "bg-[linear-gradient(135deg,#1e3a8a,#3b82f6)]",
-  orange: "bg-[linear-gradient(135deg,#7c2d12,#ea580c)]",
-  dark: "bg-[linear-gradient(135deg,#111827,#374151)]",
+  green: "border border-[#d9e1e8] border-t-[3px] border-t-[#256f3a] bg-white text-[#1d2d3e]",
+  blue: "border border-[#d9e1e8] border-t-[3px] border-t-[#0a6ed1] bg-white text-[#1d2d3e]",
+  orange: "border border-[#d9e1e8] border-t-[3px] border-t-[#e76500] bg-white text-[#1d2d3e]",
+  dark: "border border-[#d9e1e8] border-t-[3px] border-t-[#556b82] bg-white text-[#1d2d3e]",
 };
 const NEED: Record<SellerHomeData["needs"][number]["kind"], { label: (n: SellerHomeData["needs"][number]) => string; pill: string; whats: WhatsKind; cta: string }> = {
   DELIVERY_LATE: { label: (n) => `pronto · atrasado ${n.daysLate} ${n.daysLate === 1 ? "dia" : "dias"}`, pill: "bg-red-50 text-red-700", whats: "DELIVERY_LATE", cta: "Avisar que está a caminho" },
@@ -139,7 +141,7 @@ export function SellerToday({ greeting, firstName }: { greeting: string; firstNa
       </header>
 
       {/* Vendido (Square) */}
-      <section className="rounded-[22px] border border-stone-200 bg-white p-4">
+      <section className="rounded-xl border border-[#d9e1e8] bg-white p-4">
         <Kick>Vendido</Kick>
         <p className="mt-1 text-[44px] font-extrabold leading-none tracking-[-.04em]">{chart.value}</p>
         <span className="mt-2 inline-block rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-extrabold text-emerald-700">{chart.sub}</span>
@@ -157,30 +159,27 @@ export function SellerToday({ greeting, firstName }: { greeting: string; firstNa
       </section>
 
       {/* Ritmo + ação (Tesla) */}
-      <section className="mt-2.5 rounded-[22px] bg-black p-4 text-white">
-        <Kick dark>{goal?.target ? "Meta do mês" : "Ritmo do mês"}</Kick>
+      <section className="mt-2.5 rounded-xl border border-[#d9e1e8] bg-white p-4">
+        <Kick>{goal?.target ? "Meta do mês" : "Ritmo do mês"}</Kick>
         <div className="mt-2 flex items-center gap-4">
           <svg viewBox="0 0 120 120" className="size-[108px] shrink-0" role="img" aria-label={`${ring}%`}>
-            <circle cx="60" cy="60" r="50" fill="none" stroke="#1b2522" strokeWidth="10" />
-            <circle cx="60" cy="60" r="50" fill="none" stroke="#10b981" strokeWidth="10" strokeLinecap="round" strokeDasharray="314" strokeDashoffset={314 - (314 * ring) / 100} transform="rotate(-90 60 60)" />
-            <text x="60" y="58" textAnchor="middle" fill="#fff" fontSize="22" fontWeight="300">{ring}%</text>
-            <text x="60" y="75" textAnchor="middle" fill="#7c8481" fontSize="10">{goal?.target ? "da meta" : "do mês"}</text>
+            <circle cx="60" cy="60" r="50" fill="none" stroke="#eef1f4" strokeWidth="10" />
+            <circle cx="60" cy="60" r="50" fill="none" stroke="#0a6ed1" strokeWidth="10" strokeLinecap="round" strokeDasharray="314" strokeDashoffset={314 - (314 * ring) / 100} transform="rotate(-90 60 60)" />
+            <text x="60" y="58" textAnchor="middle" fill="#1d2d3e" fontSize="22" fontWeight="600">{ring}%</text>
+            <text x="60" y="75" textAnchor="middle" fill="#556b82" fontSize="10">{goal?.target ? "da meta" : "do mês"}</text>
           </svg>
-          <div className="text-[13px] text-stone-400">Vendido<b className="block text-[26px] font-light tracking-tight text-white">{brl(m.revenue)}</b>
-            {goal?.target ? <>Meta {brl(goal.target)}</> : m.projection ? <>No ritmo atual, fecha perto de <b className="block text-lg font-light text-white">~{brl(m.projection)}</b></> : "Meta ainda não definida."}</div>
+          <div className="text-[13px] text-[#556b82]">Vendido<b className="block text-[26px] font-bold tracking-tight text-[#1d2d3e]">{brl(m.revenue)}</b>
+            {goal?.target ? <>Meta {brl(goal.target)}</> : m.projection ? <>No ritmo atual, fecha perto de <b className="block text-lg font-bold text-[#1d2d3e]">~{brl(m.projection)}</b></> : "Meta ainda não definida."}</div>
         </div>
-        <Link href="/campo" className="mt-3 flex items-center gap-3 rounded-2xl bg-[#0d1a17] p-2.5">
-          <span className={`grid size-[52px] place-items-center rounded-full ${dayStatus === "ACTIVE" ? "bg-emerald-500 text-black" : "bg-white text-black"}`}><Play size={20} fill="currentColor" /></span>
+        <Link href="/campo" className="mt-3 flex items-center gap-3 rounded-[10px] border border-[#d9e1e8] bg-[#f5f6f7] p-2.5">
+          <span className={`grid size-[52px] place-items-center rounded-full ${dayStatus === "ACTIVE" ? "bg-[#256f3a] text-white" : "bg-[#0e191d] text-white"}`}><Play size={20} fill="currentColor" /></span>
           <span><b className="block">{dayStatus === "ACTIVE" ? "Dia em andamento" : dayStatus === "PAUSED" ? "Dia pausado" : "Iniciar dia"}</b>
-            <span className="text-xs text-stone-400">{route.length ? `${route.length} ${route.length === 1 ? "parada" : "paradas"}${atStake ? ` · ~${brl(atStake)} em jogo` : ""}` : "abrir o Meu dia"}</span></span>
+            <span className="text-xs text-[#556b82]">{route.length ? `${route.length} ${route.length === 1 ? "parada" : "paradas"}${atStake ? ` · ~${brl(atStake)} em jogo` : ""}` : "abrir o Meu dia"}</span></span>
         </Link>
       </section>
 
       {/* Leitura + agenda (Salesforce) */}
-      <section className="mt-2.5 rounded-[22px] bg-[linear-gradient(135deg,#032d60,#0b5cab)] p-4 text-white">
-        <p className="text-[11px] font-extrabold uppercase tracking-[.1em] text-sky-200">✦ BBOS · seu resumo</p>
-        <p className="mt-1.5 text-[17px] font-bold leading-snug">{brief}</p>
-      </section>
+      <div className="mt-2.5"><BisuStrip title="BISU · seu resumo">{brief}</BisuStrip></div>
       {(home.needs.length > 0 || route.length > 0) && (
         <ol className="relative mt-2 space-y-2 pl-6 before:absolute before:bottom-3 before:left-2 before:top-3 before:w-0.5 before:bg-slate-200">
           {home.needs.map((n, i) => {
@@ -212,8 +211,8 @@ export function SellerToday({ greeting, firstName }: { greeting: string; firstNa
         <Section title="O que os números dizem" aside="deslize →" />
         <div className="flex snap-x snap-mandatory gap-2 overflow-x-auto pb-1">
           {home.insights.map((ins) => (
-            <div key={ins.big + ins.text} className={`flex min-h-[118px] w-[78%] shrink-0 snap-start flex-col justify-between rounded-[18px] p-3.5 text-white ${TONE[ins.tone]}`}>
-              <b className="text-[26px] leading-none tracking-tight">{ins.big}</b><p className="mt-2 text-[13px] opacity-95">{ins.text}</p>
+            <div key={ins.big + ins.text} className={`flex min-h-[118px] w-[78%] shrink-0 snap-start flex-col justify-between rounded-xl p-3.5 ${TONE[ins.tone]}`}>
+              <b className="text-[26px] leading-none tracking-tight">{ins.big}</b><p className="mt-2 text-[13px] text-[#556b82]">{ins.text}</p>
             </div>
           ))}
         </div>
@@ -222,7 +221,7 @@ export function SellerToday({ greeting, firstName }: { greeting: string; firstNa
       {/* Cafés */}
       {home.products.length > 0 && (<>
         <Section title="Seus cafés no mês" aside="receita · kg" />
-        <div className="rounded-[22px] border border-stone-200 bg-white px-4 py-2">
+        <div className="rounded-xl border border-[#d9e1e8] bg-white px-4 py-2">
           {home.products.map((p) => (
             <div key={p.name} className="grid grid-cols-[1fr_52px] items-center gap-2 py-1.5">
               <div><div className="flex justify-between text-[12.5px] font-bold"><span className="truncate pr-2">{p.name}</span><span className="font-semibold text-stone-500">{kgf(p.kg)}</span></div>
@@ -235,11 +234,11 @@ export function SellerToday({ greeting, firstName }: { greeting: string; firstNa
 
       {/* Hábitos */}
       <div className="mt-2.5 grid grid-cols-2 gap-2.5">
-        <div className="rounded-[22px] border border-stone-200 bg-white p-4"><Kick>Kg por semana</Kick>
+        <div className="rounded-xl border border-[#d9e1e8] bg-white p-4"><Kick>Kg por semana</Kick>
           <div className="mt-2 flex h-[72px] items-end gap-1.5">{home.weeks.map((w, i) => (
             <div key={w.start} className="flex-1 text-center text-[10px] text-stone-500"><i className={`mb-1 block rounded-t-md ${i === home.weeks.length - 1 ? "bg-emerald-500" : "bg-emerald-100"}`} style={{ height: `${Math.max(4, (w.kg / maxKg) * 52)}px` }} />{w.start}</div>
           ))}</div></div>
-        <div className="rounded-[22px] border border-stone-200 bg-white p-4"><Kick>Pedidos por dia</Kick>
+        <div className="rounded-xl border border-[#d9e1e8] bg-white p-4"><Kick>Pedidos por dia</Kick>
           <div className="mt-3 flex gap-1">{home.weekdays.slice(0, 6).map((d) => (
             <div key={d.day} className="flex-1 text-center text-[10px] text-stone-500"><i className="mb-1 block h-9 rounded-lg" style={{ background: `rgba(16,185,129,${0.1 + (d.orders / maxDay) * 0.9})` }} />{d.day.slice(0, 3)}</div>
           ))}</div><p className="mt-1.5 text-[11px] text-stone-500">últimos 90 dias</p></div>
@@ -250,12 +249,12 @@ export function SellerToday({ greeting, firstName }: { greeting: string; firstNa
         <Section title="Próximo melhor passo" aside="deslize →" />
         <div className="flex snap-x snap-mandatory gap-2.5 overflow-x-auto pb-1">
           {portfolio!.path.opportunities.slice(0, 6).map((o) => (
-            <div key={o.customerId + o.kind} className="w-[86%] shrink-0 snap-start rounded-[22px] border border-stone-200 bg-white p-4">
+            <div key={o.customerId + o.kind} className="w-[86%] shrink-0 snap-start rounded-xl border border-[#d9e1e8] bg-white p-4">
               <b className="text-lg">{o.name}</b><p className="text-[13px] text-stone-500">{o.reason}</p>
               {o.value > 0 && <p className="mt-2 rounded-xl bg-emerald-50 p-2.5 text-[13px] text-emerald-900">Potencial de <b>~{brl(o.value)}</b></p>}
               <div className="mt-2.5 flex gap-1.5">
                 <WhatsButton target={{ customerId: o.customerId, customerName: o.name, phone: o.phone, kinds: ["RESTOCK", "VISIT", "FREE"] }} label="WhatsApp" />
-                <Link href={`/pedidos?novo=1&cliente=${encodeURIComponent(o.customerId)}`} className="inline-flex min-h-11 flex-1 items-center justify-center gap-1 rounded-xl bg-stone-900 text-[13px] font-extrabold text-white"><Plus size={15} /> Pedido</Link>
+                <Link href={`/pedidos?novo=1&cliente=${encodeURIComponent(o.customerId)}`} className="inline-flex min-h-11 flex-1 items-center justify-center gap-1 rounded-xl bg-[#0e191d] text-[13px] font-extrabold text-white"><Plus size={15} /> Pedido</Link>
               </div>
             </div>
           ))}

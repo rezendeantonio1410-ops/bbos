@@ -3,7 +3,7 @@
  * o WhatsApp do aparelho direto na conversa do cliente.
  */
 
-export type WhatsKind = "DUE_SOON" | "DUE_OVERDUE" | "DELIVERY_SOON" | "DELIVERY_LATE" | "RESTOCK" | "VISIT" | "THANKS" | "FREE";
+export type WhatsKind = "DUE_SOON" | "DUE_OVERDUE" | "DELIVERY_SOON" | "DELIVERY_LATE" | "RESTOCK" | "VISIT" | "THANKS" | "FOLLOW_UP" | "FREE";
 
 export type WhatsContext = {
   seller: string;
@@ -11,6 +11,8 @@ export type WhatsContext = {
   orderNumber?: string | null;
   amount?: number | null;
   date?: string | null; // AAAA-MM-DD
+  /** Próxima ação combinada na última visita (retorno). */
+  topic?: string | null;
 };
 
 const WEEKDAY = ["domingo", "segunda", "terça", "quarta", "quinta", "sexta", "sábado"];
@@ -48,6 +50,8 @@ export function whatsMessage(kind: WhatsKind, ctx: WhatsContext, today = new Dat
       return `${hi} Quer que eu já separe a reposição do seu café desta semana?`;
     case "VISIT":
       return `${hi} Estou passando pela sua região. Posso fazer uma visita rápida hoje?`;
+    case "FOLLOW_UP":
+      return `${hi} Como combinamos na última visita, estou retornando${ctx.topic ? ` sobre: ${ctx.topic.replace(/[.!]$/, "").replace(/^./, (c) => c.toLowerCase())}` : ""}. Posso seguir? Fico à disposição!`;
     case "THANKS":
       return `${hi} Obrigado pela visita e pelo pedido! Qualquer coisa, é só me chamar por aqui.`;
     default:
@@ -63,6 +67,7 @@ export const WHATS_LABEL: Record<WhatsKind, string> = {
   RESTOCK: "Oferecer reposição",
   VISIT: "Combinar uma visita",
   THANKS: "Agradecer o pedido",
+  FOLLOW_UP: "Retorno combinado",
   FREE: "Escrever outra mensagem",
 };
 

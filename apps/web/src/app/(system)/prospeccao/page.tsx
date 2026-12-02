@@ -3,6 +3,7 @@
 import { normalizeCnpj } from "@bbos/shared";
 
 import { VisitsTabs } from "@/components/visits-tabs";
+import { FieldHeader } from "@/components/field-ui";
 import { ProspectToCustomer } from "@/components/prospect-to-customer";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
@@ -216,23 +217,25 @@ export default function ProspectingPage() {
   return (
     <main className="mx-auto w-full max-w-7xl px-4 pb-28 pt-4 sm:px-6">
       <VisitsTabs />
-      <header className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-[.14em] text-[var(--bbos-coffee-green)]">Vendas</p>
-          <h1 className="mt-1 text-2xl font-bold">Prospecção</h1>
-          <p className="mt-1 text-sm text-stone-600">
-            {counts.NAO_CONTATADO ?? 0} para visitar · {(counts.VISITADO ?? 0) + (counts.DEGUSTACAO ?? 0) + (counts.PROPOSTA ?? 0)} em andamento · {counts.CLIENTE ?? 0} viraram clientes
-          </p>
-        </div>
-        <div className="flex gap-2">
-          <button type="button" onClick={() => setShowImport((open) => !open)} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-stone-200 bg-white px-3 text-sm font-semibold text-stone-700">
-            <FileSpreadsheet size={17} /> Importar planilha
-          </button>
-          <button type="button" onClick={() => void createProspect()} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-stone-950 px-4 text-sm font-semibold text-white">
-            <Plus size={17} /> Novo
-          </button>
-        </div>
-      </header>
+      <FieldHeader
+        crumb="Campo › Prospecção"
+        title="Prospecção"
+        aside={
+          <div className="flex gap-2">
+            <button type="button" onClick={() => setShowImport((open) => !open)} className="inline-flex min-h-11 items-center gap-2 rounded-[10px] border border-[#d9e1e8] bg-white px-3 text-sm font-bold text-[#0a6ed1]">
+              <FileSpreadsheet size={17} /> Importar planilha
+            </button>
+            <button type="button" onClick={() => void createProspect()} className="inline-flex min-h-11 items-center gap-2 rounded-[10px] bg-[#0e191d] px-4 text-sm font-bold text-white">
+              <Plus size={17} /> Novo
+            </button>
+          </div>
+        }
+        kpis={[
+          { label: "Para visitar", value: counts.NAO_CONTATADO ?? 0 },
+          { label: "Em andamento", value: (counts.VISITADO ?? 0) + (counts.DEGUSTACAO ?? 0) + (counts.PROPOSTA ?? 0) },
+          { label: "Viraram clientes", value: counts.CLIENTE ?? 0, tone: "ok" },
+        ]}
+      />
 
       {error && <p role="alert" className="mt-4 rounded-2xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{error}</p>}
       {notice && <p role="status" className="mt-4 rounded-2xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</p>}
@@ -256,7 +259,7 @@ export default function ProspectingPage() {
                 type="button"
                 aria-pressed={stage === s}
                 onClick={() => setStage(s)}
-                className={`min-h-10 shrink-0 rounded-full border px-3 text-sm font-semibold ${stage === s ? "border-stone-950 bg-stone-950 text-white" : "border-stone-200 bg-white text-stone-700"}`}
+                className={`min-h-10 shrink-0 rounded-full border px-3 text-sm font-semibold ${stage === s ? "border-[#9cc3ea] bg-[#e8f1fb] text-[#0a6ed1]" : "border-[#d9e1e8] bg-white text-[#1d2d3e]"}`}
               >
                 {s === "TODOS" ? "Todos" : STAGE_LABEL[s]} <span className="opacity-60">{s === "TODOS" ? prospects.length : counts[s]}</span>
               </button>
@@ -562,7 +565,7 @@ function VisitSheet({ id, onBack, onSaved }: { id: string; onBack: () => void; o
             <legend className="text-sm font-semibold text-stone-700">Máquina de espresso</legend>
             <div className="mt-1 inline-flex rounded-xl border border-stone-200 p-1">
               {Object.entries(MACHINE_LABEL).map(([key, label]) => (
-                <button key={key} type="button" aria-pressed={draft.espressoMachine === key} onClick={() => set("espressoMachine", key)} className={`min-h-10 rounded-lg px-3 text-sm font-semibold ${draft.espressoMachine === key ? "bg-stone-950 text-white" : "text-stone-600"}`}>
+                <button key={key} type="button" aria-pressed={draft.espressoMachine === key} onClick={() => set("espressoMachine", key)} className={`min-h-10 rounded-lg px-3 text-sm font-semibold ${draft.espressoMachine === key ? "bg-[#e8f1fb] text-[#0a6ed1]" : "text-[#556b82]"}`}>
                   {label}
                 </button>
               ))}
