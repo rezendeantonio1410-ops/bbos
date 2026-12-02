@@ -20,6 +20,19 @@ function recognitionConstructor(): (new () => Recognition) | null {
   return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null;
 }
 
+type NativeSpeech = { recognize: () => Promise<{ text?: string; cancelled?: boolean }> };
+function nativeSpeech(): NativeSpeech | null {
+  if (typeof window === "undefined") return null;
+  const cap = (window as unknown as { Capacitor?: {
+    isNativePlatform?: () => boolean;
+    isPluginAvailable?: (name: string) => boolean;
+    registerPlugin?: (name: string) => NativeSpeech;
+    Plugins?: Record<string, NativeSpeech>;
+  } }).Capacitor;
+  if (!cap?.isNativePlatform?.() || !cap.isPluginAvailable?.("VisitSpeech")) return null;
+  return cap.Plugins?.VisitSpeech ?? cap.registerPlugin?.("VisitSpeech") ?? null;
+}
+
 const ERROR_TEXT: Record<string, string> = {
   "not-allowed": "Permita o uso do microfone para ditar o relato.",
   "service-not-allowed": "Permita o uso do microfone para ditar o relato.",
@@ -42,7 +55,7 @@ export function useSpeechDictation(onText: (text: string) => void) {
   const wanted = useRef(false);
   const callback = useRef(onText);
   useEffect(() => { callback.current = onText; }, [onText]);
-  useEffect(() => { setSupported(Boolean(recognitionConstructor())); }, []);
+  useEffect(() => { setSupported(Boolean(nativeSpeech() || recognitionConstructor())); }, []);
 
   const stop = useCallback(() => {
     wanted.current = false;
@@ -52,6 +65,22 @@ export function useSpeechDictation(onText: (text: string) => void) {
   }, []);
 
   const start = useCallback(() => {
+    if (wanted.current) return;
+    const native = nativeSpeech();
+    if (native) {
+      wanted.current = true;
+      setError("");
+      setListening(true);
+      void native.recognize().then((result) => {
+        if (wanted.current && !result.cancelled && result.text?.trim()) callback.current(result.text.trim());
+      }).catch((cause: unknown) => {
+        if (wanted.current) setError(cause instanceof Error ? cause.message : "Não foi possível gravar o relato no Android. Use o microfone do teclado.");
+      }).finally(() => {
+        wanted.current = false;
+        setListening(false);
+      });
+      return;
+    }
     const Constructor = recognitionConstructor();
     if (!Constructor) return;
     setError("");
@@ -88,6 +117,7 @@ export function useSpeechDictation(onText: (text: string) => void) {
       instance.start();
       setListening(true);
     } catch {
+      wanted.current = false;
       setError("Não foi possível usar o microfone agora.");
     }
   }, []);
