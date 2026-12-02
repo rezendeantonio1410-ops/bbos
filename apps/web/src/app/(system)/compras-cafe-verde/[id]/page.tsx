@@ -3,24 +3,11 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, Check, ExternalLink, FileCheck2, FileUp, Send } from "lucide-react";
-import { Badge, Button, Card } from "@bbos/ui";
+import { Button, Card } from "@bbos/ui";
 import { getApiBaseUrl } from "@/lib/api-url";
 import { fetchSessionIdentity, type SessionIdentity } from "@/lib/auth-session";
 
 const API_ROOT = getApiBaseUrl();
-const approval: Record<string, string> = {
-  DRAFT: "Rascunho",
-  PENDING_APPROVAL: "Pendente de aprovação",
-  APPROVED: "Aprovada",
-  REJECTED: "Reprovada",
-};
-const delivery: Record<string, string> = {
-  NOT_STARTED: "Não iniciada",
-  AWAITING_DELIVERY: "Aguardando entrega",
-  PARTIALLY_RECEIVED: "Recebida parcialmente",
-  RECEIVED: "Recebida",
-  CANCELLED: "Cancelada",
-};
 const financial: Record<string, string> = {
   NOT_COMMITTED: "Não comprometido",
   SCHEDULED: "Programado",
@@ -81,9 +68,9 @@ type Purchase = {
   returnedAt?: string | null;
   returnReason?: string | null;
   correctionRequest?: string | null;
-  receipts?: { receiptNumber: string; netWeightKg: number; confirmedAt: string; coffeeLot?: { code: string } }[];
+  receipts?: { receiptNumber: string; netWeightKg: number; confirmedAt: string; coffeeLot?: { code: string; status?: string } | null }[];
   paymentTermType?: string;
-  installments?: { installmentNumber: number; amount: number; dueDate: string }[];
+  installments?: { installmentNumber: number; amount: number; dueDate: string; status?: string; paidAt?: string | null }[];
   termsVersion?: string;
   termsDocumentUrl?: string | null;
   acceptanceConditionText?: string | null;
@@ -139,7 +126,6 @@ export default function PurchaseDetailPage({ params }: { params: Promise<{ id: s
   const returnedForAdjustment = purchase.approvalStatus === "DRAFT" && Boolean(purchase.returnReason || purchase.returnedAt);
   const matchedInvoice = purchase.fiscalDocuments?.find((document) => document.status === "AUTHORIZED" && document.matchStatus === "MATCHED");
   const businessConfirmed = purchase.externalAcceptanceStatus === "ACCEPTED" || Boolean(matchedInvoice);
-  const operationalLabel = purchase.approvalStatus === "APPROVED" && !businessConfirmed ? "Aguardando aceite" : delivery[purchase.operationalStatus] ?? purchase.operationalStatus;
   const confirmationLabel = matchedInvoice ? "Confirmado pela NF-e" : external[purchase.externalAcceptanceStatus] ?? purchase.externalAcceptanceStatus;
   const approvalMissing = () => {
     const missing: string[] = [];
@@ -308,12 +294,67 @@ export default function PurchaseDetailPage({ params }: { params: Promise<{ id: s
     input.select();
     input.setSelectionRange(0, input.value.length);
   };
-  return <div className="mx-auto max-w-[1180px]">
-    <Link href="/compras-cafe-verde" className="inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-forest-700"><ArrowLeft size={16} />Voltar para compras</Link>
-    {notice && <p className="mt-4 rounded-xl bg-emerald-50 p-4 text-sm text-emerald-800"><Check className="mr-2 inline" size={15} />{notice}</p>}
-    {error && <p className="mt-4 rounded-xl bg-red-50 p-4 text-sm text-red-700">{error}</p>}
-    <header className="mt-5 flex flex-wrap items-end justify-between gap-4"><div><p className="text-xs font-bold uppercase tracking-[.14em] text-forest-700">Ficha completa da compra</p><h1 className="mt-2 text-3xl font-bold">{purchase.purchaseNumber}</h1><p className="mt-2 text-sm text-stone-500">{purchase.supplier.name} · {purchase.supplier.taxId ?? "Documento não informado"}</p></div>{(purchase.externalAcceptanceStatus !== "ACCEPTED" || matchedInvoice) && <div className="flex flex-wrap gap-2"><Badge>{approval[purchase.approvalStatus] ?? purchase.approvalStatus}</Badge><Badge>{operationalLabel}</Badge><Badge>{financial[purchase.financialStatus] ?? purchase.financialStatus}</Badge><Badge>{confirmationLabel}</Badge></div>}</header>
-    <Card className="mt-6 p-4"><div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-xs font-bold uppercase tracking-wide text-forest-700">Ações da ficha</p><p className="mt-1 text-sm text-stone-500">A aprovação, o aceite e o recebimento são etapas independentes.</p></div><div className="flex flex-wrap gap-2">
+  const stages = [
+    { label: "Compra", done: true },
+    { label: "Aprovada", done: purchase.approvalStatus === "APPROVED" },
+    { label: "Aceite", done: businessConfirmed },
+    { label: "Entrega", done: purchase.receivedKg > 0 && purchase.balanceKg <= 0 },
+    { label: "Laboratório", done: Boolean(purchase.receipts?.length) && (purchase.receipts ?? []).every((r) => r.coffeeLot?.status && !["RECEIVED", "QUALITY_REVIEW"].includes(r.coffeeLot.status)) },
+    { label: "Liberado", done: (purchase.receipts ?? []).some((r) => r.coffeeLot?.status === "APPROVED" || r.coffeeLot?.status === "CONSUMED") },
+  ];
+  const currentStage = purchase.approvalStatus === "REJECTED" ? -1 : stages.findIndex((st) => !st.done);
+  const pricePerKg = purchase.pricePerKg ?? (purchase.contractedWeightKg ? purchase.totalValue / purchase.contractedWeightKg : 0);
+  const nextInstallment = (purchase.installments ?? []).filter((i) => i.status !== "PAID" && i.status !== "CANCELLED").sort((x, y) => x.dueDate.localeCompare(y.dueDate))[0];
+  const nextStep = purchase.approvalStatus === "REJECTED" ? `compra reprovada${purchase.rejectionReason ? `: ${purchase.rejectionReason}` : "."}`
+    : purchase.approvalStatus === "DRAFT" ? (returnedForAdjustment ? "a Diretoria devolveu para ajuste. Edite e reenvie para aprovação." : "complete a compra e envie para aprovação.")
+    : purchase.approvalStatus === "PENDING_APPROVAL" ? "aprovar ou devolver para ajuste (José ou Suzi)."
+    : !businessConfirmed ? "enviar a confirmação para o fornecedor aceitar o negócio, ou vincular a NF-e."
+    : purchase.balanceKg > 0 ? `registrar a entrega${purchase.receivedKg > 0 ? ` dos ${purchase.balanceKg.toLocaleString("pt-BR")} kg restantes` : ""}${purchase.expectedAt ? ` (previsão ${new Date(purchase.expectedAt).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" })})` : ""}.`
+    : currentStage === 4 ? "concluir a análise do laboratório para liberar o lote."
+    : nextInstallment ? `pagar a parcela de ${money(nextInstallment.amount)} em ${day(nextInstallment.dueDate)}.`
+    : null;
+  const anchors: Array<[string, string]> = [["compra-resumo", "Resumo"], ["compra-qualidade", "Qualidade"], ["compra-recebimentos", "Recebimentos"], ["compra-parcelas", "Parcelas"], ["compra-historico", "Histórico"]];
+  return <div className="mx-auto max-w-[1180px] text-[#1d2d3e]">
+    {notice && <p className="mb-3 rounded-lg border border-[#b9dcc3] bg-[#e7f4ea] px-3 py-2 text-[12.5px] text-[#256f3a]"><Check className="mr-2 inline" size={14} />{notice}</p>}
+    {error && <p className="mb-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[12.5px] text-red-700">{error}</p>}
+    <section className="overflow-hidden rounded-xl border border-[#d9e1e8] bg-white">
+      <div className="flex flex-wrap items-start justify-between gap-3 px-4 pb-2.5 pt-3.5 sm:px-5">
+        <div className="min-w-0">
+          <p className="text-[11.5px] text-[#556b82]"><Link href="/compras-cafe-verde" className="inline-flex items-center gap-1 hover:text-[#0a6ed1]"><ArrowLeft size={12} />Compras</Link> › {purchase.purchaseNumber}</p>
+          <h1 className="mt-0.5 flex flex-wrap items-center gap-2 text-[21px] font-bold">{purchase.purchaseNumber}<span className="rounded-full bg-[#f1f3f5] px-2 py-0.5 text-[10.5px] font-bold uppercase tracking-[.05em] text-[#556b82]">Safra {purchase.harvest}</span></h1>
+          <p className="text-[12px] text-[#556b82]">{purchase.supplier.name} · {purchase.supplier.taxId ?? "documento não informado"}{purchase.createdByName ? ` · comprador ${purchase.createdByName}` : ""}</p>
+        </div>
+      </div>
+      <dl className="grid grid-cols-2 border-t border-[#d9e1e8] sm:grid-cols-3 lg:grid-cols-5">
+        {[
+          { label: "Total", value: money(purchase.totalValue), note: `${purchase.contractedWeightKg.toLocaleString("pt-BR")} kg · ${money(pricePerKg)}/kg` },
+          { label: "Café", value: [purchase.variety ? formatCatalog(purchase.variety.toLowerCase()) : speciesLabel[purchase.species] ?? formatCatalog(purchase.species), purchase.process ? (processLabel[purchase.process] ?? formatCatalog(purchase.process)).toLowerCase() : null].filter(Boolean).join(" · "), note: [purchase.minimumScore ? `mín. ${purchase.minimumScore} pts` : null, purchase.contractedScreen ? `peneira ${purchase.contractedScreen}` : null].filter(Boolean).join(" · ") || purchase.originRegion },
+          { label: "Recebido", value: `${purchase.receivedKg.toLocaleString("pt-BR")} de ${purchase.contractedWeightKg.toLocaleString("pt-BR")} kg`, note: purchase.balanceKg > 0 ? `falta ${purchase.balanceKg.toLocaleString("pt-BR")} kg` : "completo", tone: purchase.balanceKg > 0 && businessConfirmed ? "warn" : purchase.balanceKg <= 0 ? "ok" : undefined },
+          { label: "Pagamento", value: `${money(purchase.financial.paid)} pago`, note: purchase.financial.balance > 0 ? `saldo ${money(purchase.financial.balance)}${nextInstallment ? ` · próxima ${day(nextInstallment.dueDate)}` : ""}` : "quitado", tone: purchase.financial.balance <= 0 ? "ok" : undefined },
+          { label: "Nota fiscal", value: matchedInvoice ? `nº ${matchedInvoice.number ?? "—"}` : "não vinculada", note: matchedInvoice ? "conciliada" : purchase.approvalStatus === "APPROVED" ? "vincule o XML" : undefined, tone: matchedInvoice ? "ok" : undefined },
+        ].map((fact) => (
+          <div key={fact.label} className="border-b border-r border-[#d9e1e8] px-4 py-2.5 lg:border-b-0 lg:last:border-r-0 sm:px-5">
+            <dt className="text-[10.5px] font-bold uppercase tracking-[.06em] text-[#556b82]">{fact.label}</dt>
+            <dd className="mt-0.5 text-[15px] font-bold leading-snug">{fact.value || "—"}</dd>
+            {fact.note && <dd className={`text-[11.5px] ${fact.tone === "warn" ? "font-bold text-[#e76500]" : fact.tone === "ok" ? "font-semibold text-[#256f3a]" : "text-[#556b82]"}`}>{fact.note}</dd>}
+          </div>
+        ))}
+      </dl>
+      <ol aria-label="Fluxo da compra" className="flex items-center gap-1 overflow-x-auto border-t border-[#d9e1e8] bg-[#fafbfc] px-4 py-2 sm:px-5">
+        {stages.map((st, i) => (
+          <li key={st.label} className={`flex min-w-0 flex-1 items-center gap-1.5 text-[12px] ${i === currentStage ? "font-extrabold text-[#e76500]" : st.done ? "text-[#1d2d3e]" : "text-[#8396a8]"}`} aria-current={i === currentStage ? "step" : undefined}>
+            <span className={`grid size-5 shrink-0 place-items-center rounded-full text-[10px] font-extrabold ${st.done ? "bg-[#256f3a] text-white" : i === currentStage ? "border-2 border-[#e76500] bg-white text-[#e76500]" : "bg-[#e3e7eb] text-[#556b82]"}`}>{st.done ? "✓" : i + 1}</span>
+            <span className="whitespace-nowrap">{st.label}</span>
+            {i < stages.length - 1 && <span aria-hidden className={`mx-1 h-0.5 min-w-3 flex-1 rounded ${st.done ? "bg-[#256f3a]" : "bg-[#d9e1e8]"}`} />}
+          </li>
+        ))}
+      </ol>
+      <nav aria-label="Partes da ficha" className="flex gap-1 overflow-x-auto border-t border-[#d9e1e8] px-2 sm:px-3">
+        {anchors.map(([id, label], i) => <button key={id} type="button" onClick={() => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" })} className={`whitespace-nowrap border-b-[3px] px-2.5 py-2 text-[12.5px] font-semibold ${i === 0 ? "border-[#0a6ed1] text-[#0a6ed1]" : "border-transparent text-[#556b82] hover:text-[#1d2d3e]"}`}>{label}</button>)}
+      </nav>
+    </section>
+    {nextStep && <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-[#f5c48a] bg-[#fff8ef] px-3 py-2 text-[12.5px]"><span aria-hidden className="text-[#e76500]">⚠</span><span className="min-w-0 flex-1"><b className="text-[#e76500]">Próxima ação: </b>{nextStep}</span></div>}
+    <div className="mt-3 flex flex-wrap items-center justify-end gap-2 rounded-lg border border-[#d9e1e8] bg-white px-3 py-2 text-[12.5px] [&_a]:min-h-9 [&_a]:rounded-lg [&_a]:py-1.5 [&_a]:text-[12.5px] [&_button]:min-h-9 [&_button]:rounded-lg [&_button]:py-1.5 [&_button]:text-[12.5px] [&_label]:min-h-9 [&_label]:rounded-lg [&_label]:py-1.5 [&_label]:text-[12.5px] [&_select]:min-h-9 [&_span]:min-h-9 [&_span]:rounded-lg [&_span]:py-1.5 [&_span]:text-[12.5px]">
       {purchase.approvalStatus === "APPROVED" && !matchedInvoice && <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border-2 border-forest-700 bg-emerald-50 px-4 py-2.5 text-sm font-bold text-forest-900"><FileUp size={15}/>{xmlBusy ? "Importando XML…" : "Vincular NF/XML"}<input type="file" accept=".xml,text/xml,application/xml" className="hidden" disabled={xmlBusy} onChange={(event) => { const file=event.target.files?.[0]; if(file) void uploadInvoiceXml(file); event.currentTarget.value=""; }}/></label>}
       {matchedInvoice && <span className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-emerald-50 px-4 py-2.5 text-sm font-semibold text-emerald-800"><FileCheck2 size={15} />NF-e {matchedInvoice.number ?? "vinculada"}</span>}
 
@@ -332,8 +373,8 @@ export default function PurchaseDetailPage({ params }: { params: Promise<{ id: s
        {purchase.approvalStatus === "APPROVED" && !businessConfirmed && <>{(purchase.supplier.contacts?.length ?? 0) > 1 && <select aria-label="Enviar confirmação para" className="min-h-11 rounded-xl border px-3 py-2.5 text-sm" value={selectedContactId} onChange={(event) => setSelectedContactId(event.target.value)}><option value="">Enviar confirmação para</option>{purchase.supplier.contacts?.map((contact) => <option key={contact.id} value={contact.id}>{contact.name}{contact.role ? ` · ${contact.role}` : ""}{contact.whatsapp ? ` · ${contact.whatsapp}` : contact.email ? ` · ${contact.email}` : ""}</option>)}</select>}<Button disabled={busy} onClick={() => void sendAcceptance()}><Send size={15} />{purchase.supplier.whatsapp ? "Enviar por WhatsApp" : "Gerar link de confirmação"}</Button><button className="min-h-11 rounded-xl border px-4 py-2.5 text-sm font-semibold" onClick={() => setContractOpen((value) => !value)}>{contractOpen ? "Fechar contrato" : "Visualizar contrato"}</button></>}
       {purchase.approvalStatus === "APPROVED" && businessConfirmed && <><span className="inline-flex min-h-11 items-center rounded-xl bg-emerald-50 px-4 py-2.5 text-sm font-semibold text-emerald-800">✓ {matchedInvoice ? "Negócio confirmado pela NF-e" : "Negócio confirmado"}</span><button className="min-h-11 rounded-xl border px-4 py-2.5 text-sm font-semibold" onClick={() => setContractOpen((value) => !value)}>{contractOpen ? "Fechar contrato" : "Visualizar contrato"}</button></>}
       {purchase.approvalStatus === "APPROVED" && purchase.externalAcceptanceStatus === "ACCEPTED" && <a className="inline-flex min-h-11 items-center rounded-xl border px-4 py-2.5 text-sm font-semibold text-forest-800" href={`${API_ROOT}/green-coffee-purchases/${purchase.id}/contract.pdf`}>Baixar PDF</a>}
-    </div></div></Card>
-    {matchedInvoice && <Card className="mt-3 border-emerald-200 bg-emerald-50 p-5"><div className="flex flex-wrap items-center justify-between gap-4"><div><p className="font-bold text-emerald-950">NF-e {matchedInvoice.number ?? "vinculada"} autorizada e conciliada</p><p className="mt-1 text-sm text-emerald-800">{money(matchedInvoice.totalAmount)}{matchedInvoice.issueDate ? ` · emitida em ${new Date(matchedInvoice.issueDate).toLocaleDateString("pt-BR")}` : ""}. O negócio está confirmado; a próxima etapa é o recebimento físico.</p></div><div className="flex flex-wrap gap-2"><Link href="/notas-entrada" className="inline-flex min-h-11 items-center rounded-xl border border-emerald-700 bg-white px-4 py-2.5 text-sm font-semibold text-emerald-900">Abrir nota fiscal</Link>{purchase.balanceKg > 0 && <Link href={`/recebimento?purchaseId=${purchase.id}`} className="inline-flex min-h-11 items-center rounded-xl bg-forest-900 px-4 py-2.5 text-sm font-semibold text-white">Registrar recebimento</Link>}</div></div></Card>}
+    </div>
+    {matchedInvoice && <Card className="mt-3 rounded-lg border-[#b9dcc3] bg-[#f1f8f3] px-3 py-2 [&_a]:min-h-9 [&_a]:rounded-lg [&_a]:py-1.5 [&_a]:text-[12.5px]"><div className="flex flex-wrap items-center justify-between gap-3"><div className="text-[12.5px]"><p className="font-bold text-emerald-950">NF-e {matchedInvoice.number ?? "vinculada"} autorizada e conciliada</p><p className="text-[12px] text-emerald-800">{money(matchedInvoice.totalAmount)}{matchedInvoice.issueDate ? ` · emitida em ${new Date(matchedInvoice.issueDate).toLocaleDateString("pt-BR")}` : ""}. O negócio está confirmado; a próxima etapa é o recebimento físico.</p></div><div className="flex flex-wrap gap-2"><Link href="/notas-entrada" className="inline-flex min-h-11 items-center rounded-xl border border-emerald-700 bg-white px-4 py-2.5 text-sm font-semibold text-emerald-900">Abrir nota fiscal</Link>{purchase.balanceKg > 0 && <Link href={`/recebimento?purchaseId=${purchase.id}`} className="inline-flex min-h-11 items-center rounded-xl bg-forest-900 px-4 py-2.5 text-sm font-semibold text-white">Registrar recebimento</Link>}</div></div></Card>}
     {purchase.approvalStatus === "APPROVED" && !businessConfirmed && !purchase.supplier.whatsapp && <p className="mt-3 rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-900">Fornecedor sem WhatsApp cadastrado. Gere o link de confirmação e compartilhe por outro canal.</p>}
     {acceptanceUrl && !businessConfirmed && <Card className="mt-3 p-4"><div className="flex flex-wrap items-center justify-between gap-3"><input ref={acceptanceInputRef} aria-label="Link de confirmação" readOnly value={acceptanceUrl} className="min-h-11 min-w-0 flex-1 select-text rounded-xl border border-stone-200 bg-stone-50 px-3 text-sm text-stone-600" onClick={selectAcceptanceLink} onFocus={selectAcceptanceLink} /><button type="button" className="min-h-11 rounded-xl border px-4 text-sm font-semibold" onClick={() => void copyAcceptanceLink()}>{copyStatus === "copied" ? "Link copiado ✓" : "Copiar link de confirmação"}</button></div>{copyStatus === "copied" && <p role="status" className="mt-3 rounded-xl bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-800">Link copiado com sucesso.</p>}{copyStatus === "failed" && <p role="status" className="mt-3 rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-900">Não foi possível copiar automaticamente. Pressione ⌘C para copiar.</p>}</Card>}
     {(validationMissing.length > 0 || (purchase.approvalStatus === "DRAFT" && approvalMissing().length > 0)) && <Card className="mt-4 border-amber-200 bg-amber-50 p-5"><h2 className="text-sm font-bold text-amber-900">{returnedForAdjustment ? "Devolvida para ajuste" : purchase.approvalStatus === "DRAFT" ? "Rascunho incompleto" : "Esta compra ainda não pode ser aprovada."}</h2><p className="mt-1 text-sm text-amber-800">{returnedForAdjustment ? "A Diretoria solicitou alterações nesta compra. Revise as correções abaixo, edite a ficha e envie novamente para aprovação." : "Complete as informações contratuais abaixo antes de continuar."}</p>{returnedForAdjustment && <div className="mt-4 rounded-xl border border-amber-200 bg-white/70 p-4 text-sm text-amber-950"><p><strong>Motivo da devolução:</strong> {purchase.returnReason}</p><p className="mt-2"><strong>Correção solicitada:</strong> {purchase.correctionRequest}</p><p className="mt-2"><strong>Devolvido por:</strong> {purchase.returnedByName ?? purchase.returnedByUserId ?? "—"}</p><p className="mt-2"><strong>Data/hora:</strong> {date(purchase.returnedAt ?? undefined)}</p></div>}{approvalMissing().length > 0 && <ul className="mt-3 list-disc space-y-1 pl-5 text-sm text-amber-900">{(validationMissing.length > 0 ? validationMissing : approvalMissing()).map((field) => <li key={field}>{field}</li>)}</ul>}<div className="mt-4 flex flex-wrap gap-2"><button className="min-h-11 rounded-xl border border-amber-300 bg-white px-4 text-sm font-semibold" onClick={() => setValidationMissing([])}>Voltar para ficha</button><Link className="inline-flex min-h-11 items-center rounded-xl bg-forest-800 px-4 text-sm font-semibold text-white" href={`/compras-cafe-verde/${purchase.id}/editar`}>Editar compra</Link></div></Card>}
@@ -377,18 +418,82 @@ export default function PurchaseDetailPage({ params }: { params: Promise<{ id: s
        </Card>
      )}
      {contractOpen && <ContractCard purchase={purchase} money={money} date={date} />}
-    <div className="mt-7 grid gap-4 md:grid-cols-2">
-      <Block title="Identificação"><Detail label="Fornecedor" value={purchase.supplier.name} /><Detail label="Fazenda / propriedade" value={purchase.farmName ?? purchase.supplier.farmName} /><Detail label="Município / estado" value={`${purchase.municipality ?? purchase.supplier.city ?? "—"} / ${purchase.state ?? purchase.supplier.state ?? "—"}`} /><Detail label="Região" value={purchase.originRegion} /><Detail label="Espécie" value={speciesLabel[purchase.species] ?? formatCatalog(purchase.species)} /><Detail label="Variedade" value={formatCatalog(purchase.variety)} /><Detail label="Safra" value={purchase.harvest} /><Detail label="Processo" value={processLabel[purchase.process ?? ""] ?? formatCatalog(purchase.process)} /><Detail label="Lote fornecedor" value={purchase.supplierLotCode} /></Block>
-      <Block title="Qualidade contratada"><Detail label="Categoria" value={purchase.qualityCategory} /><Detail label="Peneira" value={purchase.contractedScreen} /><Detail label="Máx. defeitos" value={purchase.maxDefects} /><Detail label="Umidade máxima" value={purchase.maxMoisturePercent ? `${purchase.maxMoisturePercent}%` : "—"} /><Detail label="Pontuação mínima" value={purchase.minimumScore} /></Block>
-      <Block title="Quantidade"><Detail label="Volumes" value={purchase.volumeQuantity} /><Detail label="Contratado" value={`${purchase.contractedWeightKg.toLocaleString("pt-BR")} kg`} /><Detail label="Recebido" value={`${purchase.receivedKg.toLocaleString("pt-BR")} kg`} /><Detail label="Saldo físico" value={`${purchase.balanceKg.toLocaleString("pt-BR")} kg`} /></Block>
-      <Block title="Financeiro"><Detail label="Valor total" value={money(purchase.totalValue)} /><Detail label="Comprometido" value={money(purchase.financial.committed)} /><Detail label="Pago" value={money(purchase.financial.paid)} /><Detail label="Saldo" value={money(purchase.financial.balance)} /></Block>
-      <Block title="Governança"><Detail label="Criado por" value={purchase.createdByName} /><Detail label="Criado em" value={date(purchase.createdAt)} /><Detail label="Aprovado por" value={purchase.approvedByName} /><Detail label="Aprovado em" value={date(purchase.approvedAt)} /><Detail label="Reprovado por" value={purchase.rejectedByName} /><Detail label="Motivo" value={purchase.rejectionReason} /></Block>
-      {returnedForAdjustment && <Block title="Devolvida para ajuste"><Detail label="Devolvido por" value={purchase.returnedByName ?? purchase.returnedByUserId} /><Detail label="Data/hora" value={date(purchase.returnedAt ?? undefined)} /><Detail label="Motivo" value={purchase.returnReason} /><Detail label="Correção solicitada" value={purchase.correctionRequest} /></Block>}
-      <Block title="Recebimentos vinculados">{purchase.receipts?.length ? purchase.receipts.map((receipt) => <div key={receipt.receiptNumber} className="flex flex-wrap justify-between gap-2 border-b border-stone-100 py-2 text-sm"><b>{receipt.receiptNumber}</b><span>{Number(receipt.netWeightKg).toLocaleString("pt-BR")} kg</span><span>{receipt.coffeeLot?.code ?? "—"}</span><span>{date(receipt.confirmedAt)}</span></div>) : <p className="text-sm text-stone-500">Nenhum recebimento vinculado.</p>}</Block>
-    </div>
-    {businessConfirmed && <PurchaseJourney purchase={purchase} />}
-    <Card className="mt-4 p-5"><h2 className="text-xs font-bold uppercase tracking-[.13em] text-forest-700">Rastreabilidade</h2><div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-5"><TimelineItem label="Compra criada" state="Concluída" complete /><TimelineItem label="Aprovação interna" state={purchase.approvalStatus === "APPROVED" ? "Aprovada" : approval[purchase.approvalStatus] ?? purchase.approvalStatus} complete={purchase.approvalStatus === "APPROVED"} /><TimelineItem label="Confirmação do negócio" state={matchedInvoice ? "NF-e conciliada" : purchase.externalAcceptanceStatus === "ACCEPTED" ? "Fornecedor confirmou" : "Pendente"} complete={businessConfirmed} /><TimelineItem label="Recebimento" state={purchase.receivedKg > 0 ? (purchase.balanceKg > 0 ? "Parcial" : "Completo") : "Pendente"} current={businessConfirmed && purchase.balanceKg > 0} complete={purchase.balanceKg === 0 && purchase.receivedKg > 0} /><TimelineItem label="Laboratório / estoque" state={purchase.receivedKg > 0 ? "Em acompanhamento" : "Pendente"} /></div></Card>
+    <section id="compra-resumo" className="mt-4 scroll-mt-24">
+      <h2 className="mb-2 text-[14px] font-bold">Resumo</h2>
+      <div className="grid overflow-hidden rounded-lg border border-[#d9e1e8] bg-white md:grid-cols-3">
+        <SapGroup color="#0a6ed1" title="Negociação">
+          <SapRow label="Preço" value={`${money(pricePerKg)}/kg · ${money(pricePerKg * 60)}/saca`} />
+          <SapRow label="Volumes" value={`${purchase.volumeQuantity} · ${purchase.contractedWeightKg.toLocaleString("pt-BR")} kg`} />
+          <SapRow label="Entrega" value={day(purchase.expectedAt)} />
+          <SapRow label="Aceite" value={confirmationLabel} />
+        </SapGroup>
+        <SapGroup color="#256f3a" title="Origem">
+          <SapRow label="Fazenda" value={purchase.farmName ?? purchase.supplier.farmName} />
+          <SapRow label="Município" value={`${purchase.municipality ?? purchase.supplier.city ?? "—"} / ${purchase.state ?? purchase.supplier.state ?? "—"}`} />
+          <SapRow label="Região" value={purchase.originRegion} />
+          <SapRow label="Café" value={`${speciesLabel[purchase.species] ?? formatCatalog(purchase.species)} · ${formatCatalog(purchase.variety?.toLowerCase())}`} />
+          <SapRow label="Processo" value={processLabel[purchase.process ?? ""] ?? formatCatalog(purchase.process)} />
+          {purchase.supplierLotCode && <SapRow label="Lote forn." value={purchase.supplierLotCode} />}
+        </SapGroup>
+        <SapGroup color="#e76500" title="Pagamento" last>
+          <SapRow label="Condição" value={TERM_LABEL[purchase.paymentTermType ?? ""] ?? formatCatalog(purchase.paymentTermType)} />
+          <SapRow label="Total" value={money(purchase.totalValue)} />
+          <SapRow label="Pago" value={money(purchase.financial.paid)} />
+          <SapRow label="Saldo" value={money(purchase.financial.balance)} />
+          <SapRow label="Situação" value={financial[purchase.financialStatus] ?? purchase.financialStatus} />
+        </SapGroup>
+      </div>
+    </section>
+    <section id="compra-qualidade" className="mt-4 scroll-mt-24">
+      <h2 className="mb-2 text-[14px] font-bold">Qualidade contratada</h2>
+      <div className="grid overflow-hidden rounded-lg border border-[#d9e1e8] bg-white sm:grid-cols-5">
+        {[["Categoria", purchase.qualityCategory], ["Peneira", purchase.contractedScreen], ["Máx. defeitos", purchase.maxDefects], ["Umidade máx.", purchase.maxMoisturePercent ? `${purchase.maxMoisturePercent}%` : null], ["Pontuação mín.", purchase.minimumScore]].map(([label, value]) => (
+          <div key={String(label)} className="border-b border-r border-[#d9e1e8] px-3.5 py-2 last:border-r-0 sm:border-b-0"><p className="text-[10.5px] font-bold uppercase tracking-[.06em] text-[#556b82]">{label}</p><p className="text-[13px] font-semibold">{value == null || value === "" ? "—" : String(value)}</p></div>
+        ))}
+      </div>
+    </section>
+    <section id="compra-recebimentos" className="mt-4 scroll-mt-24">
+      <h2 className="mb-2 flex items-center gap-2 text-[14px] font-bold">Recebimentos <span className="rounded-full bg-[#e8f1fb] px-2 py-px text-[11px] font-bold text-[#0a6ed1]">{purchase.receipts?.length ?? 0}</span></h2>
+      <SapTable head={["Entrada", "Peso líquido", "Lote", "Situação do lote", "Data"]} right={[1]} empty="Nenhum recebimento ainda." rows={(purchase.receipts ?? []).map((r) => [<b key="n">{r.receiptNumber}</b>, `${Number(r.netWeightKg).toLocaleString("pt-BR")} kg`, r.coffeeLot?.code ?? "—", LOT_LABEL[r.coffeeLot?.status ?? ""] ?? "—", day(r.confirmedAt)])}
+        foot={purchase.receipts?.length ? ["Total recebido", `${purchase.receivedKg.toLocaleString("pt-BR")} kg`, purchase.balanceKg > 0 ? `falta ${purchase.balanceKg.toLocaleString("pt-BR")} kg` : "completo", "", ""] : undefined} />
+      {businessConfirmed && purchase.balanceKg > 0 && <div className="mt-2 text-right"><Link href={`/recebimento?purchaseId=${purchase.id}`} className="text-[12px] font-bold text-[#0a6ed1] hover:underline">Registrar recebimento ›</Link></div>}
+    </section>
+    <section id="compra-parcelas" className="mt-4 scroll-mt-24">
+      <h2 className="mb-2 flex items-center gap-2 text-[14px] font-bold">Parcelas <span className="rounded-full bg-[#e8f1fb] px-2 py-px text-[11px] font-bold text-[#0a6ed1]">{purchase.installments?.length ?? 0}</span></h2>
+      <SapTable head={["Parcela", "Vencimento", "Valor", "Situação"]} right={[2]} empty="Sem parcelas definidas." rows={(purchase.installments ?? []).map((i) => [`${i.installmentNumber}ª`, day(i.dueDate), money(i.amount), INSTALLMENT_LABEL[i.status ?? ""] ?? "prevista"])}
+        foot={purchase.installments?.length ? ["Total", "", money((purchase.installments ?? []).reduce((sum, i) => sum + Number(i.amount), 0)), `pago ${money(purchase.financial.paid)}`] : undefined} />
+    </section>
+    <section id="compra-historico" className="mt-4 scroll-mt-24">
+      <h2 className="mb-2 text-[14px] font-bold">Histórico</h2>
+      <div className="grid overflow-hidden rounded-lg border border-[#d9e1e8] bg-white md:grid-cols-2">
+        <SapGroup color="#556b82" title="Criação e aprovação">
+          <SapRow label="Criado por" value={purchase.createdByName} />
+          <SapRow label="Criado em" value={day(purchase.createdAt)} />
+          <SapRow label="Aprovado por" value={purchase.approvedByName} />
+          <SapRow label="Aprovado em" value={day(purchase.approvedAt)} />
+        </SapGroup>
+        <SapGroup color="#aa0808" title="Reprovação e ajustes" last>
+          <SapRow label="Reprovado por" value={purchase.rejectedByName} />
+          <SapRow label="Motivo" value={purchase.rejectionReason} />
+          <SapRow label="Devolvido por" value={purchase.returnedByName ?? purchase.returnedByUserId} />
+          <SapRow label="Correção" value={purchase.correctionRequest} />
+        </SapGroup>
+      </div>
+    </section>
   </div>;
+}
+const LOT_LABEL: Record<string, string> = { RECEIVED: "aguardando análise", QUALITY_REVIEW: "em análise", APPROVED: "aprovado", BLOCKED: "bloqueado", CONSUMED: "consumido" };
+const INSTALLMENT_LABEL: Record<string, string> = { PLANNED: "prevista", COMMITTED: "a pagar", PAID: "paga", CANCELLED: "cancelada" };
+const day = (value?: string | null) => (value ? new Date(value).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" }) : "—");
+const TERM_LABEL: Record<string, string> = { CASH: "À vista", INSTALLMENTS: "Parcelado", DAYS_AFTER_PURCHASE: "Prazo após a compra", FIXED_DATE: "Data fixa", ADVANCE_AND_BALANCE: "Sinal + saldo", AFTER_RECEIPT: "Após o recebimento", CUSTOM: "Personalizado" };
+function SapGroup({ color, title, last = false, children }: { color: string; title: string; last?: boolean; children: React.ReactNode }) {
+  return <div className={`border-b border-[#d9e1e8] px-3.5 py-2.5 md:border-b-0 ${last ? "" : "md:border-r"}`}><h3 className="mb-1.5 flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-[.07em]"><i aria-hidden className="inline-block size-2 rounded-sm" style={{ background: color }} />{title}</h3>{children}</div>;
+}
+function SapRow({ label, value }: { label: string; value?: React.ReactNode }) {
+  return <div className="grid grid-cols-[96px_minmax(0,1fr)] gap-2 py-[3px] text-[12.5px]"><span className="text-[#556b82]">{label}</span><b className="break-words font-semibold">{value === undefined || value === null || value === "" ? "—" : value}</b></div>;
+}
+function SapTable({ head, rows, right = [], empty, foot }: { head: string[]; rows: React.ReactNode[][]; right?: number[]; empty: string; foot?: React.ReactNode[] }) {
+  return <div className="overflow-x-auto rounded-lg border border-[#d9e1e8] bg-white"><table className="w-full min-w-[480px] text-[12.5px]"><thead><tr className="bg-[#f5f6f7] text-left text-[10.5px] uppercase tracking-[.05em] text-[#556b82]">{head.map((h, i) => <th key={h} className={`px-3 py-2 font-bold ${right.includes(i) ? "text-right" : ""}`}>{h}</th>)}</tr></thead><tbody>{rows.length === 0 ? <tr><td colSpan={head.length} className="px-3 py-4 text-center text-[#556b82]">{empty}</td></tr> : rows.map((row, k) => <tr key={k} className="border-t border-[#eef1f4]">{row.map((cell, i) => <td key={i} className={`px-3 py-2 ${right.includes(i) ? "text-right" : ""}`}>{cell}</td>)}</tr>)}</tbody>{foot && <tfoot><tr className="border-t border-[#d9e1e8] bg-[#f5f6f7] font-bold">{foot.map((cell, i) => <td key={i} className={`px-3 py-2 ${right.includes(i) ? "text-right" : ""}`}>{cell}</td>)}</tr></tfoot>}</table></div>;
 }
 function ContractCard({ purchase, money, date }: { purchase: Purchase; money: (value: number) => string; date: (value?: string) => string }) {
   const terms = purchase.acceptanceConditionText ?? "O café entregue estará sujeito à conferência de quantidade, documentação e análise de qualidade pela Compradora. A aceitação definitiva ocorrerá após a verificação de conformidade com as especificações desta Ficha de Compra. Eventuais divergências poderão resultar em reclassificação, ajuste comercial, substituição ou recusa, conforme aplicável e de acordo com os Termos Gerais de Compra.";
@@ -396,8 +501,4 @@ function ContractCard({ purchase, money, date }: { purchase: Purchase; money: (v
   return <Card className="mt-4 border-forest-100 bg-[#fffdf8] p-6"><div className="flex flex-wrap items-start justify-between gap-3 border-b border-stone-200 pb-4"><div><p className="text-xs font-bold uppercase tracking-[.16em] text-forest-700">Bispo Coffees</p><h2 className="mt-1 text-xl font-bold">Ficha de compra / contrato de café verde</h2><p className="mt-1 text-sm text-stone-500">Contrato nº {purchase.purchaseNumber} · {date(purchase.createdAt)}</p></div>{purchase.termsDocumentUrl && <a className="inline-flex items-center gap-1 text-sm font-semibold text-forest-700 underline" href={purchase.termsDocumentUrl} target="_blank" rel="noreferrer">Termos gerais <ExternalLink size={14} /></a>}</div><div className="mt-5 grid gap-5 md:grid-cols-2"><ContractSection title="Comprador"><Detail label="Empresa" value="Bispo Coffees" /><Detail label="Referência" value={purchase.purchaseNumber} /></ContractSection><ContractSection title="Vendedor"><Detail label="Nome / razão social" value={purchase.supplier.name} /><Detail label="Documento" value={purchase.supplier.taxId} /><Detail label="Fazenda" value={purchase.farmName ?? purchase.supplier.farmName} /><Detail label="Município / UF" value={`${purchase.municipality ?? purchase.supplier.city ?? "—"} / ${purchase.state ?? purchase.supplier.state ?? "—"}`} /></ContractSection><ContractSection title="1. Objeto"><Detail label="Café" value={`${speciesLabel[purchase.species] ?? formatCatalog(purchase.species)} · ${purchase.harvest}`} /><Detail label="Variedade" value={formatCatalog(purchase.variety)} /><Detail label="Processo" value={processLabel[purchase.process ?? ""] ?? formatCatalog(purchase.process)} /><Detail label="Origem" value={purchase.originRegion} /></ContractSection><ContractSection title="2. Especificação contratada"><Detail label="Qualidade" value={purchase.qualityCategory} /><Detail label="Peneira" value={purchase.contractedScreen} /><Detail label="Máx. defeitos" value={purchase.maxDefects} /><Detail label="Umidade máxima" value={purchase.maxMoisturePercent ? `${purchase.maxMoisturePercent}%` : "—"} /><Detail label="Pontuação mínima" value={purchase.minimumScore} /></ContractSection><ContractSection title="3. Quantidade e preço"><Detail label="Volumes" value={purchase.volumeQuantity} /><Detail label="Peso contratado" value={`${purchase.contractedWeightKg.toLocaleString("pt-BR")} kg`} /><Detail label="Preço / valor total" value={money(purchase.totalValue)} /><Detail label="Tolerância" value="Conforme ficha e conferência" /></ContractSection><ContractSection title="4. Entrega"><Detail label="Previsão" value="Conforme programação da compra" /><Detail label="Local" value="Armazém Bispo Coffees" /></ContractSection><ContractSection title="5. Pagamento"><Detail label="Condição" value={formatCatalog(purchase.paymentTermType)} />{purchase.installments?.map((installment) => <Detail key={installment.installmentNumber} label={`Parcela ${installment.installmentNumber}`} value={`${money(installment.amount)} · ${date(installment.dueDate)}`} />)}</ContractSection></div><section className="mt-5 border-t border-stone-200 pt-5"><h3 className="text-sm font-bold">6. Inspeção e aceitação da mercadoria</h3><p className="mt-2 max-w-4xl text-sm leading-6 text-stone-600">{terms}</p></section><section className="mt-5 border-t border-stone-200 pt-5"><h3 className="text-sm font-bold">7. Rastreabilidade e documentação</h3><p className="mt-2 text-sm text-stone-600">A documentação fiscal, a identificação da origem e os registros de recebimento integram esta operação e permanecem vinculados à compra.</p><h3 className="mt-4 text-sm font-bold">8. Termos gerais</h3><p className="mt-2 text-sm text-stone-600">Termos Gerais de Compra Bispo Coffees — versão {purchase.termsVersion ?? "vigente"}.</p>{accepted && <p className="mt-4 rounded-xl bg-emerald-50 p-3 text-sm text-emerald-800">Contrato confirmado eletronicamente por {purchase.externalAcceptance?.acceptedByName ?? "fornecedor"} em {date(purchase.externalAcceptance?.acceptedAt)}. Esta visualização e o PDF utilizam a versão congelada no aceite.</p>}</section></Card>;
 }
 function ContractSection({ title, children }: { title: string; children: React.ReactNode }) { return <section className="rounded-xl border border-stone-100 bg-white/70 p-4"><h3 className="mb-3 text-sm font-bold text-stone-800">{title}</h3><div className="grid gap-3 sm:grid-cols-2">{children}</div></section>; }
-function TimelineItem({ label, state, complete = false, current = false }: { label: string; state: string; complete?: boolean; current?: boolean }) { return <div className={`rounded-xl border p-3 ${current ? "border-amber-200 bg-amber-50/40" : "border-stone-100 bg-white"}`}><div className="flex items-center gap-2"><span className={`grid h-6 w-6 place-items-center rounded-full ${complete ? "bg-emerald-50 text-emerald-700" : current ? "bg-amber-100 text-amber-800" : "bg-stone-100 text-stone-400"}`}>{complete ? <Check size={14} /> : <span className="h-2 w-2 rounded-full bg-current" />}</span><p className="text-sm font-semibold">{label}</p></div><p className={`mt-2 pl-8 text-xs ${current ? "font-semibold text-amber-900" : "text-stone-500"}`}>{state}</p></div>; }
-function PurchaseJourney({ purchase }: { purchase: Purchase }) { const expected = purchase.expectedAt ? new Date(purchase.expectedAt).toLocaleDateString("pt-BR") : null; return <Card className="mt-4 border-forest-100 bg-[#fffdf8] p-5"><h2 className="text-xs font-bold uppercase tracking-[.13em] text-forest-700">Jornada da compra</h2><div className="mt-4 grid gap-3 md:grid-cols-4"><JourneyStep label="Compra aprovada" done /><JourneyStep label="Negócio confirmado" done /><JourneyStep label="Aguardando entrega" current detail={expected ? `Entrega prevista: ${expected}` : "Entrega ainda não programada"} /><JourneyStep label="Recebimento" /></div><div className="mt-4 grid gap-3 text-sm sm:grid-cols-2"><p><span className="font-semibold">Etapa atual:</span> Aguardando entrega</p><p><span className="font-semibold">Próxima ação:</span> Aguardar chegada do café</p></div></Card>; }
-function JourneyStep({ label, done = false, current = false, detail }: { label: string; done?: boolean; current?: boolean; detail?: string }) { return <div className="relative rounded-xl border border-stone-100 bg-white p-3"><div className="flex items-center gap-2"><span className={`grid h-7 w-7 place-items-center rounded-full ${done ? "bg-emerald-50 text-emerald-700" : current ? "bg-amber-100 text-amber-800" : "bg-stone-100 text-stone-400"}`}>{done ? <Check size={15} /> : <span className="h-2 w-2 rounded-full bg-current" />}</span><span className="text-sm font-semibold">{label}</span></div>{detail && <p className="mt-2 pl-9 text-xs text-stone-600">{detail}</p>}</div>; }
-function Block({ title, children }: { title: string; children: React.ReactNode }) { return <Card className="p-5"><h2 className="text-xs font-bold uppercase tracking-[.13em] text-forest-700">{title}</h2><div className="mt-4 grid gap-3 sm:grid-cols-2">{children}</div></Card>; }
 function Detail({ label, value }: { label: string; value?: React.ReactNode }) { return <div><p className="text-[11px] uppercase tracking-wide text-stone-500">{label}</p><p className="mt-1 text-sm font-semibold">{value || "—"}</p></div>; }
