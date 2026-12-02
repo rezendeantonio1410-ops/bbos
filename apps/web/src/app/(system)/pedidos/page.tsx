@@ -4156,6 +4156,11 @@ function OrderDrawer({
   const [termCorrectionError, setTermCorrectionError] = useState("");
   const [termCorrectionReason, setTermCorrectionReason] = useState("");
   const [termCorrectionOpen, setTermCorrectionOpen] = useState(false);
+  const [qtyFixOpen, setQtyFixOpen] = useState(false);
+  const [qtyFix, setQtyFix] = useState<Record<string, string>>({});
+  const [qtyFixReason, setQtyFixReason] = useState("");
+  const [qtyFixBusy, setQtyFixBusy] = useState(false);
+  const [qtyFixError, setQtyFixError] = useState("");
 
   useEffect(() => {
     const previousOverflow = document.body.style.overflow;
@@ -4210,6 +4215,29 @@ function OrderDrawer({
     void loadRequests();
   }, [order.id]);
 
+  const correctQuantities = async () => {
+    if (qtyFixBusy) return;
+    setQtyFixBusy(true);
+    setQtyFixError("");
+    try {
+      const items = order.items.map((item) => ({ itemId: item.id, quantity: Number(qtyFix[item.id] ?? item.quantity) }));
+      const response = await fetch(`${salesOrdersApi()}/${order.id}/correct-quantities`, {
+        method: "PATCH", credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ items, reason: qtyFixReason.trim() }),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.message ?? "Não foi possível corrigir as quantidades.");
+      setQtyFixOpen(false);
+      setQtyFixReason("");
+      await loadBillingSummary();
+      await onChanged();
+    } catch (cause) {
+      setQtyFixError(cause instanceof Error ? cause.message : "Falha ao corrigir as quantidades.");
+    } finally {
+      setQtyFixBusy(false);
+    }
+  };
   const loadBillingSummary = async () => {
     const response = await fetch(`${salesOrdersApi()}/${order.id}/billing/summary`, {
       credentials: "include", cache: "no-store",
@@ -5415,7 +5443,37 @@ function OrderDrawer({
                 </section>
               )}
             <section id="pedido-itens" className="mt-4 scroll-mt-28">
-              <h3 className="mb-2 flex items-center gap-2 text-[14px] font-bold text-[#1d2d3e]">Itens <span className="rounded-full bg-[#e8f1fb] px-2 py-px text-[11px] font-bold text-[#0a6ed1]">{order.items.length} {order.items.length === 1 ? "produto" : "produtos"}</span></h3>
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <h3 className="flex items-center gap-2 text-[14px] font-bold text-[#1d2d3e]">Itens <span className="rounded-full bg-[#e8f1fb] px-2 py-px text-[11px] font-bold text-[#0a6ed1]">{order.items.length} {order.items.length === 1 ? "produto" : "produtos"}</span></h3>
+                {canOperate && order.orderType !== "SAMPLE" && ["CONFIRMED", "RESERVED", "PICKING", "IN_PRODUCTION", "READY_TO_SHIP", "INVOICED"].includes(order.status) && !qtyFixOpen && (
+                  <button type="button" onClick={() => { setQtyFix(Object.fromEntries(order.items.map((item) => [item.id, String(item.quantity)]))); setQtyFixError(""); setQtyFixOpen(true); }} className="text-[12px] font-bold text-[#0a6ed1] hover:underline">Corrigir quantidades (conforme NF-e)</button>
+                )}
+              </div>
+              {qtyFixOpen && (
+                <div className="mb-2 rounded-lg border border-[#f5c48a] bg-[#fff8ef] p-3 text-[12.5px]">
+                  <p className="font-bold text-[#1d2d3e]">Corrigir quantidades para bater com a nota fiscal</p>
+                  <p className="mt-0.5 text-[11.5px] text-[#556b82]">Use quando o pedido foi lançado errado e a NF-e está certa. Só reduz quantidades; ajusta o total, a cobrança em aberto e devolve o excedente ao estoque livre. A NF-e e o Bling não mudam. Só José ou Suzi.</p>
+                  <div className="mt-2 grid gap-1.5">
+                    {order.items.map((item) => {
+                      const qty = Number(qtyFix[item.id] ?? item.quantity);
+                      return (
+                        <label key={item.id} className="grid grid-cols-[minmax(0,1fr)_88px_110px] items-center gap-2">
+                          <span className="min-w-0 truncate"><b>{item.productName}</b> <span className="text-[#556b82]">· lançado {item.quantity}</span></span>
+                          <input type="number" min={1} max={item.quantity} step={1} value={qtyFix[item.id] ?? String(item.quantity)} onChange={(event) => setQtyFix((current) => ({ ...current, [item.id]: event.target.value }))} className="rounded-md border border-[#d9e1e8] bg-white px-2 py-1 text-right" aria-label={`Quantidade correta de ${item.productName}`} />
+                          <span className="text-right font-semibold">{money.format(Number(item.unitPrice ?? 0) * (Number.isFinite(qty) ? qty : 0))}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                  <p className="mt-2 text-right text-[12.5px]">Novo total: <b>{money.format(order.items.reduce((sum, item) => sum + Number(item.unitPrice ?? 0) * Number(qtyFix[item.id] ?? item.quantity), 0) + Number(order.totalAmount) - order.items.reduce((sum, item) => sum + Number(item.totalAmount), 0))}</b> <span className="text-[#556b82]">(antes {money.format(Number(order.totalAmount))})</span></p>
+                  <textarea value={qtyFixReason} onChange={(event) => setQtyFixReason(event.target.value)} maxLength={500} placeholder="Motivo, por exemplo: lançamento errado; a NF-e 000130 saiu com 1 unidade de cada." className="mt-2 min-h-16 w-full rounded-md border border-[#d9e1e8] bg-white p-2" />
+                  {qtyFixError && <p role="alert" className="mt-1 text-[12px] font-semibold text-[#aa0808]">{qtyFixError}</p>}
+                  <div className="mt-2 flex justify-end gap-2">
+                    <button type="button" onClick={() => setQtyFixOpen(false)} className="min-h-9 rounded-lg border border-[#d9e1e8] bg-white px-3 text-[12px] font-bold">Cancelar</button>
+                    <button type="button" disabled={qtyFixBusy || qtyFixReason.trim().length < 10} onClick={() => { if (window.confirm("Confirma a correção das quantidades? O total e a cobrança serão ajustados e o excedente volta ao estoque livre.")) void correctQuantities(); }} className="min-h-9 rounded-lg bg-[#0e191d] px-3.5 text-[12px] font-bold text-white disabled:opacity-40">{qtyFixBusy ? "Corrigindo…" : "Confirmar correção"}</button>
+                  </div>
+                </div>
+              )}
               <div className="overflow-x-auto rounded-lg border border-[#d9e1e8]">
                 <table className="w-full min-w-[520px] text-[12.5px]">
                   <thead>

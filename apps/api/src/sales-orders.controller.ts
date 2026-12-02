@@ -42,6 +42,7 @@ import {
 import { loadSalesOrderBillingData } from "./sales-order-billing-data";
 import { buildSalesOrderBillingPdf } from "./sales-order-billing-pdf";
 import { fourteenDayDueDate, parseTermCorrection } from "./sales-order-term-correction";
+import { QUANTITY_CORRECTABLE_STATUSES, parseQuantityCorrection, planQuantityCorrection } from "./sales-order-quantity-correction";
 import { parseDueDateChange, RESCHEDULABLE_RECEIVABLE } from "./receivable-due-date-change";
 import { parseDeliveryDateChange, RESCHEDULABLE_DELIVERY } from "./delivery-date-change";
 import { SalesOrderTermApprovalService } from "./sales-order-term-approval.service";
@@ -883,6 +884,105 @@ export class SalesOrdersController {
       );
       return { ok: true, orderId: id, paymentType: "TERM", paymentTerms: "14 dias",
         dueDate, amount: Number(receivable.amount), status: "OPEN" };
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+  }
+
+  /**
+   * Corrigir quantidades para bater com a NF-e autorizada (lançamento errado
+   * no BBOS). Só José ou Suzi; só reduz. Ajusta itens, totais, título em
+   * aberto e reservas de estoque (o excedente volta a ficar livre). Não mexe
+   * na NF-e nem no Bling. Fica no histórico com motivo, antes e depois.
+   */
+  @Patch(":id/correct-quantities")
+  async correctQuantities(
+    @Param("id") id: string,
+    @Req() request: any,
+    @Body() body: unknown,
+  ) {
+    const actor = await this.actorForOrder(request, id);
+    if (!isDesignatedTermCreditApprover(actor)) {
+      throw new ForbiddenException("Somente José ou Suzi podem corrigir quantidades após o faturamento.");
+    }
+    let input: ReturnType<typeof parseQuantityCorrection>;
+    try { input = parseQuantityCorrection(body); }
+    catch (error) {
+      throw new BadRequestException(error instanceof Error ? error.message : "Correção inválida.");
+    }
+    return this.salesOrders.database.$transaction(async tx => {
+      const locked = await tx.$queryRawUnsafe<Array<{ id: string }>>(
+        `SELECT id FROM "SalesOrder" WHERE id=$1 AND "companyId"=$2 FOR UPDATE`,
+        id, actor.companyId,
+      );
+      if (!locked.length) throw new BadRequestException("Pedido não encontrado.");
+      const order = await tx.salesOrder.findFirst({ where: { id, companyId: actor.companyId }, include: { items: true } });
+      if (!order) throw new BadRequestException("Pedido não encontrado.");
+      if (!(QUANTITY_CORRECTABLE_STATUSES as readonly string[]).includes(order.status)) {
+        throw new BadRequestException("Pedido expedido, entregue, cancelado ou em rascunho: use devolução ou edite o rascunho.");
+      }
+      if (String(order.currency ?? "BRL") !== "BRL") throw new BadRequestException("Correção disponível só para pedidos em reais.");
+      if (Number((order as { brokerCommissionAmount?: unknown }).brokerCommissionAmount ?? 0) > 0) {
+        throw new BadRequestException("Pedido com comissão de corretor: ajuste a comissão antes de corrigir as quantidades.");
+      }
+      let plan: ReturnType<typeof planQuantityCorrection>;
+      try {
+        plan = planQuantityCorrection(order.items.map((item) => ({
+          id: item.id, quantity: item.quantity, unitPrice: Number(item.unitPrice), discount: Number(item.discount),
+          totalAmount: Number(item.totalAmount), pickedQuantity: item.pickedQuantity,
+        })), input);
+      } catch (error) {
+        throw new BadRequestException(error instanceof Error ? error.message : "Correção inválida.");
+      }
+      const receivable = await tx.accountsReceivable.findUnique({ where: { salesOrderId: id } });
+      if (receivable) {
+        if (receivable.companyId !== actor.companyId || receivable.status !== "OPEN" ||
+            Number(receivable.openAmount) !== Number(receivable.amount)) {
+          throw new BadRequestException("O título já teve recebimento: estorne o pagamento antes de corrigir.");
+        }
+        const [recordedPayments, paidAttempts] = await Promise.all([
+          tx.payment.count({ where: { accountsReceivableId: receivable.id } }),
+          tx.$queryRawUnsafe<Array<{ count: bigint }>>(
+            `SELECT COUNT(*)::bigint AS count FROM "SalesOrderPaymentAttempt"
+               WHERE "salesOrderId"=$1 AND status IN ('PAID','APPROVED','PROCESSING')`, id),
+        ]);
+        if (recordedPayments || Number(paidAttempts[0]?.count ?? 0)) {
+          throw new BadRequestException("Há recebimento ou cobrança em processamento: correção bloqueada.");
+        }
+      }
+      const reservations = await tx.inventoryReservation.findMany({ where: { salesOrderId: id, companyId: actor.companyId } });
+      for (const change of plan.items.filter((c) => c.delta > 0)) {
+        await tx.salesOrderItem.update({
+          where: { id: change.id },
+          data: { quantity: change.after, discount: change.discount, totalAmount: change.totalAmount, pickedQuantity: change.pickedQuantity },
+        });
+        const reservation = reservations.find((r) => r.salesOrderItemId === change.id);
+        if (!reservation || reservation.status !== "ACTIVE") continue;
+        await tx.$queryRawUnsafe(`SELECT id FROM "FinishedProduct" WHERE id=$1 FOR UPDATE`, reservation.finishedProductId);
+        const release = Math.min(change.delta, reservation.quantity);
+        await tx.inventoryReservation.update({ where: { id: reservation.id }, data: { quantity: reservation.quantity - release } });
+        await tx.$executeRawUnsafe(
+          `UPDATE "FinishedProduct" SET "reservedQuantity"=GREATEST(0,"reservedQuantity"-$2),"updatedAt"=NOW() WHERE id=$1`,
+          reservation.finishedProductId, release,
+        );
+      }
+      const totalAmount = Math.round((Number(order.totalAmount) - plan.amountDelta) * 100) / 100;
+      const subtotal = order.subtotal == null ? null : Math.round((Number(order.subtotal) - plan.grossDelta) * 100) / 100;
+      if (totalAmount < 0) throw new BadRequestException("O total do pedido ficaria negativo.");
+      await tx.salesOrder.update({ where: { id }, data: { totalAmount, ...(subtotal === null ? {} : { subtotal }) } });
+      if (receivable) {
+        const amount = Math.round((Number(receivable.amount) - plan.amountDelta) * 100) / 100;
+        await tx.accountsReceivable.update({ where: { id: receivable.id }, data: { amount, openAmount: amount } });
+      }
+      await tx.$executeRawUnsafe(
+        `INSERT INTO "SalesOrderEditAudit"
+        (id,"companyId","salesOrderId","actorId","actorName","actorRole",reason,
+         "beforeSnapshot","afterSnapshot","createdAt")
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9::jsonb,NOW())`,
+        randomUUID(), actor.companyId, id, actor.id, actor.name, actor.role,
+        `Correção de quantidades conforme NF-e: ${input.reason}`,
+        JSON.stringify({ totalAmount: Number(order.totalAmount), items: plan.items.map((c) => ({ id: c.id, quantity: c.before })) }),
+        JSON.stringify({ totalAmount, items: plan.items.map((c) => ({ id: c.id, quantity: c.after, totalAmount: c.totalAmount })) }),
+      );
+      return { ok: true, orderId: id, totalAmount, released: plan.items.reduce((t, c) => t + c.delta, 0) };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
   }
 
