@@ -4463,6 +4463,11 @@ function OrderDrawer({
       : isTermPayment
         ? billingSummary?.paymentTerms || order.paymentTermsSnapshot || "A prazo"
         : "À vista";
+  // Um quadro de Pagamento só (padrão SAP): Pix pendente e cobrança a prazo juntos.
+  const pixPending = Boolean(manualPix && manualPix.eligible && !manualPix.paid);
+  const showNextAction = ["CONFIRMED", "RESERVED", "IN_PRODUCTION", "PICKING", "READY_TO_SHIP", "INVOICED", "SHIPPED"].includes(order.status);
+  const paymentSettled = Boolean(manualPix?.paid || order.payment?.paidAt || order.payment?.status === "PAID" || (billingSummary?.openAmount != null && billingSummary.openAmount <= 0 && isTermPayment));
+  const termOpen = Boolean(isTermPayment && paymentDue && billingSummary?.openAmount != null && billingSummary.openAmount > 0);
   const deliveryLabel = order.expectedDeliveryDate
     ? formatDeliveryDate(order.expectedDeliveryDate)
     : order.estimatedDeliveryDays
@@ -4916,380 +4921,8 @@ function OrderDrawer({
               paymentLabel={paymentLabel}
               deliveryLabel={deliveryLabel}
               freightLabel={freightLabel}
+              hasDiscounts={requests.length > 0}
             />
-
-            {order.orderType === "SAMPLE" && order.status === "DRAFT" && (
-              <section className="mt-5 rounded-2xl border border-amber-200 bg-amber-50 p-4">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <p className="text-xs font-bold text-amber-950">
-                      Amostra pronta para confirmação interna
-                    </p>
-                    <p className="mt-1 text-[10px] leading-4 text-amber-800">
-                      Confirme para reservar o estoque. Não haverá cobrança,
-                      aprovação do cliente ou comissão comercial.
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void operationalAction("confirm")}
-                    className="rounded-xl bg-amber-950 px-4 py-2.5 text-[11px] font-bold text-white disabled:opacity-50"
-                  >
-                    {busy ? "Confirmando…" : "Confirmar amostra"}
-                  </button>
-                </div>
-              </section>
-            )}
-
-            {order.status === "DRAFT" &&
-              order.createdByStorefrontPartner?.portalAccessLevel ===
-                "DISTRIBUTOR" && (
-                <section className="mt-5 rounded-2xl border border-violet-200 bg-violet-50/70 p-4">
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                      <p className="text-xs font-bold text-violet-950">
-                        Pedido de distribuidor sob encomenda
-                      </p>
-                      <p className="mt-1 max-w-2xl text-[11px] leading-5 text-violet-800">
-                        {order.createdByStorefrontPartner.tradeName ||
-                          order.createdByStorefrontPartner.name}{" "}
-                        pediu entrega em <strong>{deliveryLabel}</strong>. José
-                        ou Suzi devem revisar a data e aprovar o pedido para
-                        liberar a produção. O estoque atual não bloqueia esta
-                        aprovação.
-                      </p>
-                    </div>
-                    {canEdit && canOperate && (
-                      <div className="flex flex-wrap gap-2">
-                        <button
-                          type="button"
-                          onClick={onEdit}
-                          className="rounded-xl border border-violet-300 bg-white px-4 py-2.5 text-[11px] font-bold text-violet-900"
-                        >
-                          Revisar data
-                        </button>
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => void operationalAction("confirm")}
-                          className="rounded-xl bg-violet-950 px-4 py-2.5 text-[11px] font-bold text-white disabled:opacity-50"
-                        >
-                          {busy ? "Aceitando…" : "Aceitar pedido e confirmar previsão"}
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                </section>
-              )}
-
-            {displayStatus(order) === "AWAITING_PAYMENT" && !isTermPayment && (
-              <section className="mt-5 rounded-2xl border border-amber-200 bg-amber-50 p-4">
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div>
-                    <p className="text-xs font-bold text-amber-950">
-                      Pagamento pendente
-                    </p>
-                    <p className="mt-1 max-w-2xl text-[11px] leading-5 text-amber-800">
-                      Produção, reserva e NF-e podem avançar sem baixa financeira.
-                      José ou Suzi podem autorizar a expedição, mesmo à vista,
-                      após a NF-e autorizada e as verificações de estoque e entrega.
-                      O recebimento continuará pendente até a conciliação.
-                    </p>
-                  </div>
-                  {order.status === "DRAFT" && canEdit && (
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => void operationalAction("confirm")}
-                      className="rounded-xl bg-amber-950 px-4 py-2.5 text-[11px] font-bold text-white disabled:opacity-50"
-                    >
-                      {busy ? "Liberando…" : "Liberar produção e NF-e"}
-                    </button>
-                  )}
-                </div>
-                {order.payment?.expiresAt && (
-                  <p className="mt-2 text-[10px] text-amber-700">
-                    Expira em{" "}
-                    {new Date(order.payment.expiresAt).toLocaleString("pt-BR")}
-                  </p>
-                )}
-              </section>
-            )}
-
-            {manualPix && manualPix.paid && (
-              <section className="mt-5 rounded-2xl border border-emerald-200 bg-emerald-50 p-4">
-                <div className="flex items-start gap-3">
-                  <span className="rounded-full bg-emerald-100 p-2 text-emerald-800">
-                    <ShieldCheck size={17} />
-                  </span>
-                  <div>
-                    <p className="text-xs font-bold text-emerald-950">
-                      Pagamento confirmado
-                    </p>
-                    <p className="mt-1 text-[11px] leading-5 text-emerald-800">
-                      {money.format(
-                        manualPix.approval?.amount ?? manualPix.amount,
-                      )}
-                      {manualPix.approval?.method
-                        ? ` via ${manualPix.approval.method}`
-                        : ""}
-                      {manualPix.approval?.financialAccountName
-                        ? ` · ${manualPix.approval.financialAccountName}`
-                        : ""}
-                    </p>
-                    {manualPix.approval?.manual && (
-                      <p className="text-[10px] leading-4 text-emerald-700">
-                        Aprovado manualmente por{" "}
-                        {manualPix.approval.recordedByName}
-                        {manualPix.approval.paidAt
-                          ? ` em ${new Date(manualPix.approval.paidAt).toLocaleString("pt-BR")}`
-                          : ""}
-                        {manualPix.approval.reference
-                          ? ` · Ref. ${manualPix.approval.reference}`
-                          : ""}
-                      </p>
-                    )}
-                  </div>
-                </div>
-              </section>
-            )}
-
-            {manualPix && manualPix.eligible && !manualPix.paid && (
-              <section className="mt-5 rounded-2xl border border-violet-200 bg-violet-50/70 p-4">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <p className="flex items-center gap-2 text-xs font-bold text-violet-950">
-                      <BadgeDollarSign size={16} /> Aguardando Pix de{" "}
-                      {money.format(manualPix.amount)}
-                    </p>
-                    <p className="mt-1 text-[10px] leading-4 text-violet-800">
-                      Não trava o pedido: pode embalar, faturar e enviar
-                      normalmente. Quando o Pix cair na conta, toque em
-                      Confirmar PIX recebido (só administradores).
-                    </p>
-                  </div>
-                  {!manualPixOpen && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setManualPixError("");
-                        setManualPixOpen(true);
-                      }}
-                      className="rounded-xl bg-violet-950 px-4 py-2.5 text-[11px] font-bold text-white"
-                    >
-                      Confirmar PIX recebido
-                    </button>
-                  )}
-                </div>
-
-                {manualPixOpen && (
-                  <div className="mt-4 rounded-2xl border border-violet-200 bg-white p-4">
-                    <p className="text-xs font-bold text-stone-900">
-                      Aprovar recebimento de {money.format(manualPix.amount)}
-                    </p>
-                    <p className="mt-1 text-[10px] leading-4 text-stone-500">
-                      Esta ação dá baixa no financeiro, registra o aprovador e,
-                      quando necessário, libera o pedido para reserva de
-                      estoque.
-                    </p>
-                    <div className="mt-4 grid gap-3 sm:grid-cols-2">
-                      <label className="text-[10px] font-bold uppercase tracking-wide text-stone-500">
-                        Conta que recebeu
-                        <select
-                          value={manualPixAccountId}
-                          onChange={(event) =>
-                            setManualPixAccountId(event.target.value)
-                          }
-                          className="mt-1.5 w-full rounded-xl border bg-white px-3 py-2.5 text-xs font-semibold normal-case text-stone-800"
-                        >
-                          <option value="">Selecione</option>
-                          {manualPix.accounts.map((account) => (
-                            <option key={account.id} value={account.id}>
-                              {account.name}
-                              {account.financialInstitution?.name
-                                ? ` · ${account.financialInstitution.name}`
-                                : ""}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                      <label className="text-[10px] font-bold uppercase tracking-wide text-stone-500">
-                        Data do recebimento
-                        <input
-                          type="datetime-local"
-                          value={manualPixPaidAt}
-                          max={localDateTimeValue()}
-                          onChange={(event) =>
-                            setManualPixPaidAt(event.target.value)
-                          }
-                          className="mt-1.5 w-full rounded-xl border px-3 py-2.5 text-xs font-semibold normal-case text-stone-800"
-                        />
-                      </label>
-                    </div>
-                    <label className="mt-3 block text-[10px] font-bold uppercase tracking-wide text-stone-500">
-                      Identificador ou referência do comprovante
-                      <input
-                        value={manualPixReference}
-                        maxLength={180}
-                        onChange={(event) =>
-                          setManualPixReference(event.target.value)
-                        }
-                        placeholder="Ex.: E2E do Pix ou comprovante bancário"
-                        className="mt-1.5 w-full rounded-xl border px-3 py-2.5 text-xs font-medium normal-case text-stone-800"
-                      />
-                    </label>
-                    {manualPixError && (
-                      <p
-                        role="alert"
-                        className="mt-3 rounded-xl bg-red-50 p-3 text-[11px] text-red-700"
-                      >
-                        {manualPixError}
-                      </p>
-                    )}
-                    <div className="mt-4 flex flex-wrap justify-end gap-2">
-                      <button
-                        type="button"
-                        disabled={manualPixBusy}
-                        onClick={() => {
-                          setManualPixOpen(false);
-                          setManualPixError("");
-                        }}
-                        className="rounded-xl border px-4 py-2.5 text-[11px] font-bold text-stone-600"
-                      >
-                        Voltar
-                      </button>
-                      <button
-                        type="button"
-                        disabled={
-                          manualPixBusy ||
-                          !manualPixAccountId ||
-                          !manualPixReference.trim()
-                        }
-                        onClick={() => void confirmManualPix()}
-                        className="rounded-xl bg-violet-950 px-4 py-2.5 text-[11px] font-bold text-white disabled:opacity-40"
-                      >
-                        {manualPixBusy
-                          ? "Confirmando…"
-                          : `Aprovar ${money.format(manualPix.amount)}`}
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </section>
-            )}
-
-            {order.paymentType === "CASH" && order.orderType !== "SAMPLE" &&
-              ["Pix", "À vista", "A vista"].includes(order.paymentTermsSnapshot ?? "") &&
-              ["DELIVERED", "SHIPPED", "INVOICED", "READY_TO_SHIP"].includes(order.status) &&
-              canOperate && (
-                <section className="mt-5 rounded-2xl border border-amber-200 bg-amber-50 p-4">
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                      <p className="text-xs font-bold text-amber-950">Corrigir condição de pagamento</p>
-                      <p className="mt-1 text-xs text-amber-900">
-                        Venda lançada como Pix à vista? José ou Suzi podem corrigir para 14 dias,
-                        com vencimento e registro de auditoria, sem alterar NF-e ou entrega.
-                      </p>
-                    </div>
-                    <button type="button" onClick={() => setTermCorrectionOpen(v => !v)}
-                      className="min-h-10 rounded-xl border border-amber-400 bg-white px-4 text-xs font-bold text-amber-950">
-                      {termCorrectionOpen ? "Cancelar" : "Corrigir para 14 dias"}
-                    </button>
-                  </div>
-                  {termCorrectionOpen && (
-                    <div className="mt-3 space-y-3">
-                      <textarea value={termCorrectionReason}
-                        onChange={event => setTermCorrectionReason(event.target.value)}
-                        placeholder="Justificativa da correção, por exemplo: prazo de 14 dias negociado com o cliente."
-                        maxLength={500}
-                        className="min-h-20 w-full rounded-xl border border-amber-300 bg-white p-3 text-xs"
-                      />
-                      {termCorrectionError && <p className="text-xs text-red-700" role="alert">{termCorrectionError}</p>}
-                      <button type="button" disabled={termCorrectionBusy || termCorrectionReason.trim().length < 10}
-                        onClick={() => void correctPaymentTerm()}
-                        className="min-h-10 rounded-xl bg-amber-950 px-4 text-xs font-bold text-white disabled:opacity-50">
-                        {termCorrectionBusy ? "Atualizando…" : "Confirmar prazo de 14 dias"}
-                      </button>
-                    </div>
-                  )}
-                </section>
-              )}
-            {isTermPayment && paymentDue && billingSummary?.openAmount != null &&
-              billingSummary.openAmount > 0 && (
-                <section className="mt-5 rounded-2xl border border-emerald-200 bg-emerald-50 p-4">
-                  <p className="text-sm font-bold text-emerald-950">Cobrança a prazo · vence em {paymentDue}</p>
-                  <p className="mt-1 text-xs text-emerald-900">
-                    Saldo em aberto: {money.format(billingSummary.openAmount)}. Documento com QR Code Pix,
-                    copia e cola e vencimento. A geração não confirma pagamento.
-                  </p>
-                  <div className="mt-3">
-                    <OrderBillingPdfButton orderId={order.id} orderNumber={order.orderNumber ?? order.code} />
-                  </div>
-                  {canOperate && (
-                    <OrderDueDateChange
-                      orderId={order.id}
-                      currentDueDate={billingSummary.dueDate ?? null}
-                      onDone={async () => {
-                        await loadBillingSummary();
-                        await onChanged();
-                      }}
-                    />
-                  )}
-                </section>
-              )}
-            <div id="pedido-itens" className="mt-5 scroll-mt-28 space-y-2 sm:mt-6">
-              {order.items.map((item) => (
-                <div
-                  key={item.id}
-                  className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-2 rounded-xl bg-stone-50 px-3 py-3 text-xs sm:grid-cols-[minmax(0,1fr)_70px_110px_110px] sm:gap-2"
-                >
-                  <strong className="min-w-0 break-words">
-                    {item.productName}
-                    <span className="ml-1 font-normal text-stone-400">
-                      {item.sku}
-                    </span>
-                  </strong>
-                  <span>
-                    {itemQuantityLabel(
-                      item.quantity,
-                      order.orderType === "SAMPLE",
-                    )}
-                  </span>
-                  <span className="text-stone-500 sm:text-stone-900">
-                    {money.format(Number(item.unitPrice ?? 0))}
-                  </span>
-                  <strong className="text-right">
-                    {money.format(Number(item.totalAmount))}
-                  </strong>
-                </div>
-              ))}
-            </div>
-
-            {order.createdByStorefrontPartner && (
-              <DirectShipmentCard orderId={order.id} canOperate={canOperate} />
-            )}
-
-            {isSignaOrder && ["CONFIRMED","RESERVED","IN_PRODUCTION","PICKING","READY_TO_SHIP"].includes(order.status) && (
-              <section className="mt-5 rounded-2xl border border-stone-200 bg-white p-4">
-                <p className="text-xs font-bold">Andamento visível para a Signa</p>
-                <p className="mt-1 text-sm font-semibold">{SIGNA_STATUS_LABELS[signaDisplayStatus(order)] ?? statusLabel[order.status]}</p>
-                <p className="mt-1 text-xs text-stone-600">Previsão de retirada ou entrega: {deliveryLabel}. Cada confirmação registra responsável, data e hora no histórico da Signa.</p>
-                {canOperate && ["ADMIN","EXECUTIVE","INDUSTRIAL"].includes(actorRole) && (
-                  <div className="mt-3 flex flex-wrap gap-2">
-                    {(!order.signaOperationalStage || order.signaOperationalStage === "ACCEPTED") && ["CONFIRMED","RESERVED","IN_PRODUCTION","PICKING"].includes(order.status) && (
-                      <button type="button" disabled={busy} onClick={() => void operationalAction("signa-operation", { action: "START_PRODUCTION" })} className="rounded-xl bg-stone-950 px-4 py-2.5 text-xs font-bold text-white disabled:opacity-50">Iniciar produção</button>
-                    )}
-                    {order.signaOperationalStage === "PRODUCING" && (
-                      <button type="button" disabled={busy} onClick={() => { if (window.confirm("Confirma que todos os itens e quantidades deste pedido foram fisicamente embalados? O BBOS verificará e movimentará os lotes e reservas.")) void operationalAction("signa-operation", { action: "CONFIRM_PACKED" }); }} className="rounded-xl bg-stone-950 px-4 py-2.5 text-xs font-bold text-white disabled:opacity-50">Confirmar embalado</button>
-                    )}
-                    {order.signaOperationalStage === "PACKED" && (
-                      <button type="button" disabled={busy} onClick={() => void operationalAction("signa-operation", { action: "RELEASE_INVOICE" })} className="rounded-xl bg-stone-950 px-4 py-2.5 text-xs font-bold text-white disabled:opacity-50">Liberar para emissão da NF-e</button>
-                    )}
-                  </div>
-                )}
-              </section>
-            )}
 
             {[
               "CONFIRMED",
@@ -5300,13 +4933,11 @@ function OrderDrawer({
               "INVOICED",
               "SHIPPED",
             ].includes(order.status) && (
-              <section id="proxima-acao" className="mt-5 scroll-mt-24 rounded-2xl border border-amber-100 bg-amber-50/40 p-4">
+              <section id="proxima-acao" className="mt-3 scroll-mt-24 rounded-lg border border-[#f5c48a] bg-[#fff8ef] px-3 py-2">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
-                    <p className="text-xs font-bold text-stone-900">
-                      Próxima ação operacional
-                    </p>
-                    <p className="mt-1 text-[10px] text-stone-600">
+                    <p className="text-[12.5px] text-stone-800">
+                      <b className="text-[#e76500]">Próxima ação: </b>
                       {fulfillment?.invoiceQueueStatus === "FAILED" &&
                       fulfillment?.invoiceQueueError
                         ? `Falha no faturamento: ${fulfillment.invoiceQueueError}`
@@ -5487,45 +5118,365 @@ function OrderDrawer({
               </section>
             )}
 
-            <section id="pedido-condicoes" className="mt-5 scroll-mt-28 rounded-2xl border p-4">
-              <p className="text-xs font-bold">Condições comerciais</p>
-              <div className="mt-3 grid gap-2 sm:grid-cols-2">
-                <MiniValue label="Pagamento" value={paymentLabel} />
-                {paymentDue && <MiniValue label="VENCIMENTO" value={paymentDue} />}
-                {billingSummary?.openAmount != null && (
-                  <MiniValue label="Saldo a receber" value={money.format(billingSummary.openAmount)} />
+            {order.orderType === "SAMPLE" && order.status === "DRAFT" && (
+              <section className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <p className="text-xs font-bold text-amber-950">
+                      Amostra pronta para confirmação interna
+                    </p>
+                    <p className="mt-1 text-[10px] leading-4 text-amber-800">
+                      Confirme para reservar o estoque. Não haverá cobrança,
+                      aprovação do cliente ou comissão comercial.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void operationalAction("confirm")}
+                    className="rounded-xl bg-amber-950 px-4 py-2.5 text-[11px] font-bold text-white disabled:opacity-50"
+                  >
+                    {busy ? "Confirmando…" : "Confirmar amostra"}
+                  </button>
+                </div>
+              </section>
+            )}
+
+            {order.status === "DRAFT" &&
+              order.createdByStorefrontPartner?.portalAccessLevel ===
+                "DISTRIBUTOR" && (
+                <section className="mt-3 rounded-xl border border-violet-200 bg-violet-50/70 p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <p className="text-xs font-bold text-violet-950">
+                        Pedido de distribuidor sob encomenda
+                      </p>
+                      <p className="mt-1 max-w-2xl text-[11px] leading-5 text-violet-800">
+                        {order.createdByStorefrontPartner.tradeName ||
+                          order.createdByStorefrontPartner.name}{" "}
+                        pediu entrega em <strong>{deliveryLabel}</strong>. José
+                        ou Suzi devem revisar a data e aprovar o pedido para
+                        liberar a produção. O estoque atual não bloqueia esta
+                        aprovação.
+                      </p>
+                    </div>
+                    {canEdit && canOperate && (
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          onClick={onEdit}
+                          className="rounded-xl border border-violet-300 bg-white px-4 py-2.5 text-[11px] font-bold text-violet-900"
+                        >
+                          Revisar data
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void operationalAction("confirm")}
+                          className="rounded-xl bg-violet-950 px-4 py-2.5 text-[11px] font-bold text-white disabled:opacity-50"
+                        >
+                          {busy ? "Aceitando…" : "Aceitar pedido e confirmar previsão"}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </section>
+              )}
+
+            {displayStatus(order) === "AWAITING_PAYMENT" && !isTermPayment && (
+              <section className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-4">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <p className="text-xs font-bold text-amber-950">
+                      Pagamento pendente
+                    </p>
+                    <p className="mt-1 max-w-2xl text-[11px] leading-5 text-amber-800">
+                      Produção, reserva e NF-e podem avançar sem baixa financeira.
+                      José ou Suzi podem autorizar a expedição, mesmo à vista,
+                      após a NF-e autorizada e as verificações de estoque e entrega.
+                      O recebimento continuará pendente até a conciliação.
+                    </p>
+                  </div>
+                  {order.status === "DRAFT" && canEdit && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void operationalAction("confirm")}
+                      className="rounded-xl bg-amber-950 px-4 py-2.5 text-[11px] font-bold text-white disabled:opacity-50"
+                    >
+                      {busy ? "Liberando…" : "Liberar produção e NF-e"}
+                    </button>
+                  )}
+                </div>
+                {order.payment?.expiresAt && (
+                  <p className="mt-2 text-[10px] text-amber-700">
+                    Expira em{" "}
+                    {new Date(order.payment.expiresAt).toLocaleString("pt-BR")}
+                  </p>
                 )}
-                <MiniValue label="Frete" value={freightLabel} />
-                <MiniValue label="Entrega" value={deliveryLabel} />
-                {canOperate && ["DRAFT", "CONFIRMED", "RESERVED", "PICKING", "IN_PRODUCTION", "READY_TO_SHIP", "INVOICED"].includes(order.status) && (
-                  <OrderDeliveryDateChange orderId={order.id} currentDate={order.expectedDeliveryDate ?? null} onDone={onChanged} />
-                )}
-                {order.carrierName && (
-                  <MiniValue label="Transportadora" value={order.carrierName} />
-                )}
-                {order.customerReference && (
-                  <MiniValue
-                    label="Referência"
-                    value={order.customerReference}
-                  />
-                )}
-                {order.incoterm && (
-                  <MiniValue
-                    label="Incoterm"
-                    value={`${order.incoterm}${order.incotermLocation ? ` · ${order.incotermLocation}` : ""}`}
-                  />
-                )}
-                {order.broker && (
-                  <MiniValue
-                    label="Corretor"
-                    value={`${order.broker.tradeName || order.broker.name} · ${order.brokerCommissionMode === "PER_PACKAGE" ? `${money.format(Number(order.brokerCommissionPerPackage ?? 0))}/pacote` : `${Number(order.brokerCommissionPercent ?? 0).toLocaleString("pt-BR", { maximumFractionDigits: 2 })}%`} · ${money.format(Number(order.brokerCommissionAmount ?? 0))}`}
-                  />
-                )}
+              </section>
+            )}
+
+
+            {(pixPending || termOpen) && !showNextAction && (
+              <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-[#f5c48a] bg-[#fff8ef] px-3 py-2 text-[12.5px] text-stone-800">
+                <span aria-hidden className="text-[#e76500]">⚠</span>
+                <span className="min-w-0 flex-1"><b className="text-[#e76500]">Próxima ação: </b>{pixPending ? `aguardando Pix de ${money.format(manualPix!.amount)}${paymentDue ? ` (vence ${paymentDue})` : ""}. O Pix pendente não trava o pedido.` : `receber ${billingSummary?.openAmount != null ? money.format(billingSummary.openAmount) : "o saldo"}${paymentDue ? ` até ${paymentDue}` : ""}. O PDF de cobrança traz QR Code Pix e copia e cola.`}</span>
+              </div>
+            )}
+
+            <section id="pedido-resumo" className="mt-4 scroll-mt-28">
+              <h3 className="mb-2 text-[14px] font-bold text-[#1d2d3e]">Resumo</h3>
+              <div className="grid overflow-hidden rounded-lg border border-[#d9e1e8] md:grid-cols-3">
+                <div id="pedido-pagamento" className="scroll-mt-28 border-b border-[#d9e1e8] px-3.5 py-2.5 md:border-b-0 md:border-r">
+                  <SapGroupTitle color="#e76500" title="Pagamento">
+                    <span className={`rounded-full px-2 py-px text-[10.5px] font-bold uppercase ${pixPending || termOpen ? "bg-[#fff4e5] text-[#e76500]" : paymentSettled ? "bg-[#e7f4ea] text-[#256f3a]" : "bg-stone-100 text-stone-600"}`}>
+                      {pixPending ? "aguardando Pix" : termOpen ? "em aberto" : paymentSettled ? "recebido" : order.orderType === "SAMPLE" ? "amostra" : "sem cobrança"}
+                    </span>
+                  </SapGroupTitle>
+                  <SapField label="Condição" value={paymentLabel} />
+                  {paymentDue && (pixPending || termOpen) && <SapField label="Vencimento" value={paymentDue} />}
+                  {(pixPending || termOpen) && billingSummary?.openAmount != null && <SapField label="Saldo" value={money.format(billingSummary.openAmount)} />}
+                  {pixPending && billingSummary?.openAmount == null && <SapField label="Valor" value={money.format(manualPix!.amount)} />}
+                  {!(pixPending || termOpen) && <SapField label="Valor" value={money.format(Number(manualPix?.paid ? (manualPix.approval?.amount ?? manualPix.amount) : order.totalAmount))} />}
+                  {manualPix?.paid && (
+                    <SapField label="Recebido" value={[manualPix.approval?.method ? `via ${manualPix.approval.method}` : "Pix", manualPix.approval?.financialAccountName, manualPix.approval?.paidAt ? new Date(manualPix.approval.paidAt).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" }) : null, manualPix.approval?.manual ? `por ${manualPix.approval.recordedByName}` : null].filter(Boolean).join(" · ")} />
+                  )}
+                  {termOpen && canOperate && (
+                    <div className="mt-1 pl-[104px]">
+                      <OrderDueDateChange
+                        variant="link"
+                        orderId={order.id}
+                        currentDueDate={billingSummary?.dueDate ?? null}
+                        onDone={async () => {
+                          await loadBillingSummary();
+                          await onChanged();
+                        }}
+                      />
+                    </div>
+                  )}
+                </div>
+                <div id="pedido-condicoes" className="scroll-mt-28 border-b border-[#d9e1e8] px-3.5 py-2.5 md:border-b-0 md:border-r">
+                  <SapGroupTitle color="#0a6ed1" title="Entrega" />
+                  <SapField label="Frete" value={freightLabel} />
+                  <SapField label="Data" value={deliveryLabel} />
+                  {order.carrierName && <SapField label="Transportadora" value={order.carrierName} />}
+                  {order.customerReference && <SapField label="Referência" value={order.customerReference} />}
+                  {order.incoterm && <SapField label="Incoterm" value={`${order.incoterm}${order.incotermLocation ? ` · ${order.incotermLocation}` : ""}`} />}
+                  {order.broker && (
+                    <SapField
+                      label="Corretor"
+                      value={`${order.broker.tradeName || order.broker.name} · ${order.brokerCommissionMode === "PER_PACKAGE" ? `${money.format(Number(order.brokerCommissionPerPackage ?? 0))}/pacote` : `${Number(order.brokerCommissionPercent ?? 0).toLocaleString("pt-BR", { maximumFractionDigits: 2 })}%`} · ${money.format(Number(order.brokerCommissionAmount ?? 0))}`}
+                    />
+                  )}
+                  {canOperate && ["DRAFT", "CONFIRMED", "RESERVED", "PICKING", "IN_PRODUCTION", "READY_TO_SHIP", "INVOICED"].includes(order.status) && (
+                    <div className="mt-1 pl-[104px]">
+                      <OrderDeliveryDateChange variant="link" orderId={order.id} currentDate={order.expectedDeliveryDate ?? null} onDone={onChanged} />
+                    </div>
+                  )}
+                </div>
+                <div className="px-3.5 py-2.5">
+                  <SapGroupTitle color="#256f3a" title="Cliente e nota" />
+                  <SapField label="Cliente" value={order.customer.name} />
+                  <SapField label="Canal" value={order.salesChannel?.name ?? "Venda direta"} />
+                  <SapField label="NF-e" value={(fulfillment?.fiscalStatus ?? order.fiscalStatus) === "AUTHORIZED" ? `nº ${fulfillment?.fiscalNumber ?? order.fiscalNumber ?? "—"} · autorizada` : "ainda não emitida"} />
+                  <SapField label="Criado em" value={new Date(order.orderedAt).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" })} />
+                </div>
+              </div>
+{pixPending && manualPix && manualPixOpen && (
+                <div className="mt-2 rounded-lg border border-[#d9e1e8] bg-[#f5f6f7] p-3">
+                  <p className="text-xs font-bold text-stone-900">
+                    Aprovar recebimento de {money.format(manualPix.amount)}
+                  </p>
+                  <p className="mt-1 text-[10px] leading-4 text-stone-500">
+                    Esta ação dá baixa no financeiro, registra o aprovador e,
+                    quando necessário, libera o pedido para reserva de
+                    estoque.
+                  </p>
+                  <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                    <label className="text-[10px] font-bold uppercase tracking-wide text-stone-500">
+                      Conta que recebeu
+                      <select
+                        value={manualPixAccountId}
+                        onChange={(event) =>
+                          setManualPixAccountId(event.target.value)
+                        }
+                        className="mt-1.5 w-full rounded-xl border bg-white px-3 py-2.5 text-xs font-semibold normal-case text-stone-800"
+                      >
+                        <option value="">Selecione</option>
+                        {manualPix.accounts.map((account) => (
+                          <option key={account.id} value={account.id}>
+                            {account.name}
+                            {account.financialInstitution?.name
+                              ? ` · ${account.financialInstitution.name}`
+                              : ""}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="text-[10px] font-bold uppercase tracking-wide text-stone-500">
+                      Data do recebimento
+                      <input
+                        type="datetime-local"
+                        value={manualPixPaidAt}
+                        max={localDateTimeValue()}
+                        onChange={(event) =>
+                          setManualPixPaidAt(event.target.value)
+                        }
+                        className="mt-1.5 w-full rounded-xl border px-3 py-2.5 text-xs font-semibold normal-case text-stone-800"
+                      />
+                    </label>
+                  </div>
+                  <label className="mt-3 block text-[10px] font-bold uppercase tracking-wide text-stone-500">
+                    Identificador ou referência do comprovante
+                    <input
+                      value={manualPixReference}
+                      maxLength={180}
+                      onChange={(event) =>
+                        setManualPixReference(event.target.value)
+                      }
+                      placeholder="Ex.: E2E do Pix ou comprovante bancário"
+                      className="mt-1.5 w-full rounded-xl border px-3 py-2.5 text-xs font-medium normal-case text-stone-800"
+                    />
+                  </label>
+                  {manualPixError && (
+                    <p
+                      role="alert"
+                      className="mt-3 rounded-xl bg-red-50 p-3 text-[11px] text-red-700"
+                    >
+                      {manualPixError}
+                    </p>
+                  )}
+                  <div className="mt-4 flex flex-wrap justify-end gap-2">
+                    <button
+                      type="button"
+                      disabled={manualPixBusy}
+                      onClick={() => {
+                        setManualPixOpen(false);
+                        setManualPixError("");
+                      }}
+                      className="rounded-xl border px-4 py-2.5 text-[11px] font-bold text-stone-600"
+                    >
+                      Voltar
+                    </button>
+                    <button
+                      type="button"
+                      disabled={
+                        manualPixBusy ||
+                        !manualPixAccountId ||
+                        !manualPixReference.trim()
+                      }
+                      onClick={() => void confirmManualPix()}
+                      className="rounded-xl bg-violet-950 px-4 py-2.5 text-[11px] font-bold text-white disabled:opacity-40"
+                    >
+                      {manualPixBusy
+                        ? "Confirmando…"
+                        : `Aprovar ${money.format(manualPix.amount)}`}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </section>
+
+            {order.paymentType === "CASH" && order.orderType !== "SAMPLE" &&
+              ["Pix", "À vista", "A vista"].includes(order.paymentTermsSnapshot ?? "") &&
+              ["DELIVERED", "SHIPPED", "INVOICED", "READY_TO_SHIP"].includes(order.status) &&
+              canOperate && (
+                <section className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <p className="text-xs font-bold text-amber-950">Corrigir condição de pagamento</p>
+                      <p className="mt-1 text-xs text-amber-900">
+                        Venda lançada como Pix à vista? José ou Suzi podem corrigir para 14 dias,
+                        com vencimento e registro de auditoria, sem alterar NF-e ou entrega.
+                      </p>
+                    </div>
+                    <button type="button" onClick={() => setTermCorrectionOpen(v => !v)}
+                      className="min-h-10 rounded-xl border border-amber-400 bg-white px-4 text-xs font-bold text-amber-950">
+                      {termCorrectionOpen ? "Cancelar" : "Corrigir para 14 dias"}
+                    </button>
+                  </div>
+                  {termCorrectionOpen && (
+                    <div className="mt-3 space-y-3">
+                      <textarea value={termCorrectionReason}
+                        onChange={event => setTermCorrectionReason(event.target.value)}
+                        placeholder="Justificativa da correção, por exemplo: prazo de 14 dias negociado com o cliente."
+                        maxLength={500}
+                        className="min-h-20 w-full rounded-xl border border-amber-300 bg-white p-3 text-xs"
+                      />
+                      {termCorrectionError && <p className="text-xs text-red-700" role="alert">{termCorrectionError}</p>}
+                      <button type="button" disabled={termCorrectionBusy || termCorrectionReason.trim().length < 10}
+                        onClick={() => void correctPaymentTerm()}
+                        className="min-h-10 rounded-xl bg-amber-950 px-4 text-xs font-bold text-white disabled:opacity-50">
+                        {termCorrectionBusy ? "Atualizando…" : "Confirmar prazo de 14 dias"}
+                      </button>
+                    </div>
+                  )}
+                </section>
+              )}
+            <section id="pedido-itens" className="mt-4 scroll-mt-28">
+              <h3 className="mb-2 flex items-center gap-2 text-[14px] font-bold text-[#1d2d3e]">Itens <span className="rounded-full bg-[#e8f1fb] px-2 py-px text-[11px] font-bold text-[#0a6ed1]">{order.items.length} {order.items.length === 1 ? "produto" : "produtos"}</span></h3>
+              <div className="overflow-x-auto rounded-lg border border-[#d9e1e8]">
+                <table className="w-full min-w-[520px] text-[12.5px]">
+                  <thead>
+                    <tr className="bg-[#f5f6f7] text-left text-[10.5px] uppercase tracking-[.05em] text-[#556b82]">
+                      <th className="px-3 py-2 font-bold">Produto</th>
+                      <th className="px-3 py-2 font-bold">Código</th>
+                      <th className="px-3 py-2 text-right font-bold">Qtd.</th>
+                      <th className="px-3 py-2 text-right font-bold">Preço</th>
+                      <th className="px-3 py-2 text-right font-bold">Total</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {order.items.map((item) => (
+                      <tr key={item.id} className="border-t border-[#eef1f4]">
+                        <td className="px-3 py-2 font-semibold">{item.productName}</td>
+                        <td className="px-3 py-2 text-[#556b82]">{item.sku}</td>
+                        <td className="px-3 py-2 text-right">{itemQuantityLabel(item.quantity, order.orderType === "SAMPLE")}</td>
+                        <td className="px-3 py-2 text-right">{money.format(Number(item.unitPrice ?? 0))}</td>
+                        <td className="px-3 py-2 text-right font-bold">{money.format(Number(item.totalAmount))}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                  <tfoot>
+                    <tr className="border-t border-[#d9e1e8] bg-[#f5f6f7] font-bold">
+                      <td colSpan={4} className="px-3 py-2 text-right">Total do pedido</td>
+                      <td className="px-3 py-2 text-right">{money.format(Number(order.totalAmount))}</td>
+                    </tr>
+                  </tfoot>
+                </table>
               </div>
             </section>
 
+            {order.createdByStorefrontPartner && (
+              <DirectShipmentCard orderId={order.id} canOperate={canOperate} />
+            )}
+
+            {isSignaOrder && ["CONFIRMED","RESERVED","IN_PRODUCTION","PICKING","READY_TO_SHIP"].includes(order.status) && (
+              <section className="mt-3 rounded-xl border border-stone-200 bg-white p-4">
+                <p className="text-xs font-bold">Andamento visível para a Signa</p>
+                <p className="mt-1 text-sm font-semibold">{SIGNA_STATUS_LABELS[signaDisplayStatus(order)] ?? statusLabel[order.status]}</p>
+                <p className="mt-1 text-xs text-stone-600">Previsão de retirada ou entrega: {deliveryLabel}. Cada confirmação registra responsável, data e hora no histórico da Signa.</p>
+                {canOperate && ["ADMIN","EXECUTIVE","INDUSTRIAL"].includes(actorRole) && (
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    {(!order.signaOperationalStage || order.signaOperationalStage === "ACCEPTED") && ["CONFIRMED","RESERVED","IN_PRODUCTION","PICKING"].includes(order.status) && (
+                      <button type="button" disabled={busy} onClick={() => void operationalAction("signa-operation", { action: "START_PRODUCTION" })} className="rounded-xl bg-stone-950 px-4 py-2.5 text-xs font-bold text-white disabled:opacity-50">Iniciar produção</button>
+                    )}
+                    {order.signaOperationalStage === "PRODUCING" && (
+                      <button type="button" disabled={busy} onClick={() => { if (window.confirm("Confirma que todos os itens e quantidades deste pedido foram fisicamente embalados? O BBOS verificará e movimentará os lotes e reservas.")) void operationalAction("signa-operation", { action: "CONFIRM_PACKED" }); }} className="rounded-xl bg-stone-950 px-4 py-2.5 text-xs font-bold text-white disabled:opacity-50">Confirmar embalado</button>
+                    )}
+                    {order.signaOperationalStage === "PACKED" && (
+                      <button type="button" disabled={busy} onClick={() => void operationalAction("signa-operation", { action: "RELEASE_INVOICE" })} className="rounded-xl bg-stone-950 px-4 py-2.5 text-xs font-bold text-white disabled:opacity-50">Liberar para emissão da NF-e</button>
+                    )}
+                  </div>
+                )}
+              </section>
+            )}
+
+
+
             {termApproval?.requiresApproval && (
-              <section className="mt-5 rounded-2xl border border-red-200 bg-red-50 p-4">
+              <section className="mt-3 rounded-xl border border-red-200 bg-red-50 p-4">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
                     <p className="text-xs font-bold text-red-950">
@@ -5624,7 +5575,7 @@ function OrderDrawer({
               )}
 
             {order.shippingProvider === "MELHOR_ENVIO" && (
-              <section id="pedido-envio" className="mt-5 scroll-mt-28 rounded-2xl border border-emerald-100 bg-emerald-50/40 p-4">
+              <section id="pedido-envio" className="mt-3 scroll-mt-28 rounded-xl border border-emerald-100 bg-emerald-50/40 p-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <p className="text-xs font-bold text-emerald-950">
@@ -6185,66 +6136,67 @@ function OrderDrawer({
               )}
 
             {requests.length > 0 && (
-              <section className="mt-6">
-                <div className="flex items-center gap-2">
-                  <ShieldCheck size={16} />
-                  <h3 className="text-sm font-semibold">
-                    Histórico interno de descontos
-                  </h3>
-                </div>
-                <div className="mt-3 space-y-2">
-                  {requests.map((request) => (
-                    <div key={request.id} className="rounded-xl border p-3">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <p className="text-xs font-semibold">
-                          {Number(request.discountPercent).toFixed(2)}% ·{" "}
-                          {money.format(Number(request.officialUnitPrice))} →{" "}
-                          {money.format(Number(request.requestedUnitPrice))}
-                        </p>
-                        <Badge
-                          tone={
-                            request.status === "APPROVED"
-                              ? "success"
-                              : request.status === "REJECTED"
-                                ? "danger"
-                                : "warning"
-                          }
-                        >
-                          {request.status === "APPROVED"
-                            ? "Aprovado"
-                            : request.status === "REJECTED"
-                              ? "Recusado"
-                              : "Pendente"}
-                        </Badge>
-                      </div>
-                      <p className="mt-1 text-[11px] text-stone-500">
-                        {request.rationale}
-                      </p>
-                      <p className="mt-1 text-[10px] text-stone-400">
-                        Solicitado por {request.requestedByName}
-                      </p>
-                      {request.status === "PENDING" && (
-                        <div className="mt-3 flex gap-2">
-                          <button
-                            disabled={busy}
-                            onClick={() => void decide(request.id, "APPROVE")}
-                            className="inline-flex items-center gap-1 rounded-lg bg-emerald-700 px-3 py-2 text-[11px] font-semibold text-white"
-                          >
-                            <Check size={13} /> Aprovar
-                          </button>
-                          <button
-                            disabled={busy}
-                            onClick={() => void decide(request.id, "REJECT")}
-                            className="rounded-lg border px-3 py-2 text-[11px] font-semibold"
-                          >
-                            Recusar
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  ))}
+              <section id="pedido-descontos" className="mt-4 scroll-mt-28">
+                <h3 className="mb-2 flex items-center gap-2 text-[14px] font-bold text-[#1d2d3e]">
+                  Descontos
+                  {requests.some((r) => r.status === "PENDING") && <span className="rounded-full bg-[#fff4e5] px-2 py-px text-[11px] font-bold text-[#e76500]">{requests.filter((r) => r.status === "PENDING").length} pendente(s)</span>}
+                </h3>
+                <div className="overflow-x-auto rounded-lg border border-[#d9e1e8]">
+                  <table className="w-full min-w-[560px] text-[12.5px]">
+                    <thead>
+                      <tr className="bg-[#f5f6f7] text-left text-[10.5px] uppercase tracking-[.05em] text-[#556b82]">
+                        <th className="px-3 py-2 font-bold">Pedido de desconto</th>
+                        <th className="px-3 py-2 font-bold">Motivo</th>
+                        <th className="px-3 py-2 font-bold">Solicitado por</th>
+                        <th className="px-3 py-2 font-bold">Situação</th>
+                        <th className="px-3 py-2" />
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {requests.map((request) => (
+                        <tr key={request.id} className="border-t border-[#eef1f4] align-top">
+                          <td className="px-3 py-2"><b>{Number(request.discountPercent).toFixed(2)}%</b> · {money.format(Number(request.officialUnitPrice))} → {money.format(Number(request.requestedUnitPrice))}</td>
+                          <td className="px-3 py-2 text-[#556b82]">{request.rationale}</td>
+                          <td className="px-3 py-2">{request.requestedByName}</td>
+                          <td className="px-3 py-2">
+                            <span className={`rounded-full px-2 py-px text-[11px] font-bold ${request.status === "APPROVED" ? "bg-[#e7f4ea] text-[#256f3a]" : request.status === "REJECTED" ? "bg-[#fde8e8] text-[#aa0808]" : "bg-[#fff4e5] text-[#e76500]"}`}>
+                              {request.status === "APPROVED" ? "aprovado" : request.status === "REJECTED" ? "recusado" : "pendente"}
+                            </span>
+                          </td>
+                          <td className="whitespace-nowrap px-3 py-2 text-right">
+                            {request.status === "PENDING" && (
+                              <>
+                                <button type="button" disabled={busy} onClick={() => void decide(request.id, "APPROVE")} className="inline-flex items-center gap-1 text-[12px] font-bold text-[#0a6ed1] hover:underline disabled:opacity-50"><Check size={13} /> Aprovar</button>
+                                <span className="mx-1.5 text-stone-300">·</span>
+                                <button type="button" disabled={busy} onClick={() => void decide(request.id, "REJECT")} className="text-[12px] font-bold text-[#556b82] hover:underline disabled:opacity-50">Recusar</button>
+                              </>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                 </div>
               </section>
+            )}
+
+            {((pixPending && !manualPixOpen) || termOpen) && (
+              <div className="sticky bottom-[calc(-1rem-env(safe-area-inset-bottom))] z-10 -mx-3 mt-4 flex flex-wrap justify-end gap-2 border-t border-[#d9e1e8] bg-white px-3 py-2.5 shadow-[0_-4px_10px_rgba(29,45,62,.06)] sm:-mx-6 sm:bottom-[-1.5rem] sm:px-6">
+                {termOpen && <OrderBillingPdfButton orderId={order.id} orderNumber={order.orderNumber ?? order.code} />}
+                {pixPending && !manualPixOpen && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setManualPixError("");
+                      setManualPixOpen(true);
+                      document.getElementById("pedido-pagamento")?.scrollIntoView({ behavior: "smooth", block: "start" });
+                    }}
+                    className="min-h-10 rounded-lg bg-[#0e191d] px-4 text-[12px] font-bold text-white"
+                  >
+                    Confirmar Pix recebido
+                  </button>
+                )}
+              </div>
             )}
           </>
         )}
@@ -6266,6 +6218,7 @@ function OrderObjectHeader({
   paymentLabel,
   deliveryLabel,
   freightLabel,
+  hasDiscounts = false,
 }: {
   order: Order;
   status: string;
@@ -6273,6 +6226,7 @@ function OrderObjectHeader({
   paymentLabel: string;
   deliveryLabel: string;
   freightLabel: string;
+  hasDiscounts?: boolean;
 }) {
   const s = order.status;
   const after = (list: string[]) => list.includes(s);
@@ -6291,7 +6245,8 @@ function OrderObjectHeader({
   const current = steps.findIndex((step) => !step.done);
   const fiscalText = fiscalStatus === "AUTHORIZED" ? `Autorizada${order.fiscalNumber ? ` nº ${order.fiscalNumber}` : ""}` : fiscalStatus === "ERROR" || s === "INVOICE_ERROR" ? "Erro na NF-e" : s === "READY_TO_SHIP" ? "Pronta para emitir" : s === "INVOICE_REQUESTED" ? "Solicitada" : "Ainda não";
   const go = (id: string) => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
-  const anchors: Array<[string, string]> = [["proxima-acao", "Próxima ação"], ["pedido-itens", "Itens"], ["pedido-condicoes", "Condições"], ...(order.shippingProvider === "MELHOR_ENVIO" ? [["pedido-envio", "Envio"] as [string, string]] : [])];
+  const anchors: Array<[string, string]> = [["pedido-resumo", "Resumo"], ["pedido-itens", "Itens"], ...(hasDiscounts ? [["pedido-descontos", "Descontos"] as [string, string]] : []), ...(order.shippingProvider === "MELHOR_ENVIO" ? [["pedido-envio", "Envio"] as [string, string]] : [])];
+  const [activeAnchor, setActiveAnchor] = useState("pedido-resumo");
   return (
     <div className="mt-4 overflow-hidden rounded-2xl border border-stone-200">
       <div className="flex flex-wrap items-center gap-2 border-b border-stone-200 bg-white px-4 py-2.5">
@@ -6324,7 +6279,7 @@ function OrderObjectHeader({
       </ol>
       <nav aria-label="Partes da ficha" className="flex gap-1 overflow-x-auto border-t border-stone-200 bg-white px-2">
         {anchors.map(([id, label]) => (
-          <button key={id} type="button" onClick={() => go(id)} className="whitespace-nowrap border-b-2 border-transparent px-3 py-2 text-[12.5px] font-semibold text-stone-600 hover:border-[#1f6b4f] hover:text-stone-900">{label}</button>
+          <button key={id} type="button" onClick={() => { setActiveAnchor(id); go(id); }} aria-current={activeAnchor === id ? "true" : undefined} className={`whitespace-nowrap border-b-[3px] px-3 py-2 text-[12.5px] font-semibold ${activeAnchor === id ? "border-[#0a6ed1] text-[#0a6ed1]" : "border-transparent text-[#556b82] hover:text-[#1d2d3e]"}`}>{label}</button>
         ))}
       </nav>
     </div>
@@ -6448,6 +6403,25 @@ function ClientTerm({ label, value }: { label: string; value: string }) {
         {label}
       </p>
       <p className="mt-1 text-sm font-semibold text-stone-900">{value}</p>
+    </div>
+  );
+}
+
+function SapGroupTitle({ color, title, children }: { color: string; title: string; children?: ReactNode }) {
+  return (
+    <h4 className="mb-1.5 flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-[.07em] text-[#1d2d3e]">
+      <i aria-hidden className="inline-block size-2 rounded-sm" style={{ background: color }} />
+      {title}
+      {children}
+    </h4>
+  );
+}
+
+function SapField({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="grid grid-cols-[96px_minmax(0,1fr)] gap-2 py-[3px] text-[12.5px]">
+      <span className="text-[#556b82]">{label}</span>
+      <b className="break-words font-semibold text-[#1d2d3e]">{value}</b>
     </div>
   );
 }
