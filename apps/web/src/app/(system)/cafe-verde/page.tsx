@@ -194,7 +194,7 @@ export default function GreenCoffeeHome() {
       )}
       {referenceMessage && <p className="text-sm font-semibold text-forest-800">{referenceMessage}</p>}
       {warning && <p className="rounded-xl bg-amber-50 px-4 py-2.5 text-[12.5px] text-amber-900">{warning}</p>}
-      {noAccess && <p className="rounded-xl border border-[#d9e1e8] bg-white px-4 py-3 text-[12.5px] text-[#556b82]">Os números e gráficos do café verde ficam disponíveis para liderança e indústria. Use as etapas acima para abrir compras, recebimento, laboratório e estoque.</p>}
+      {noAccess && <p className="rounded-xl border border-[#d9e1e8] bg-white px-4 py-3 text-[12.5px] text-[#556b82]">Os números e gráficos do café verde ficam disponíveis para liderança, indústria e financeiro. Use as etapas acima para abrir compras, recebimento, laboratório e estoque.</p>}
 
       {data && (
         <>

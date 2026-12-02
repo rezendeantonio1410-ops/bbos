@@ -449,13 +449,13 @@ export class CommandCenterController {
   /**
    * Café verde · visão geral: estoque livre por lote, cobertura no ritmo de
    * torra, compras por situação, custo médio, parcelas a pagar e consumo por
-   * mês. Liderança e indústria.
+   * mês. Liderança, indústria e financeiro.
    */
   @Get("green-overview")
   @Header("Cache-Control", "private, no-store")
   async greenOverview(@Req() req: Request) {
     const actor = await this.actor(req);
-    if (!["ADMIN", "EXECUTIVE", "INDUSTRIAL"].includes(String(actor.role))) throw new ForbiddenException("Visão geral de café verde disponível para liderança e indústria.");
+    if (!["ADMIN", "EXECUTIVE", "INDUSTRIAL", "FINANCE"].includes(String(actor.role))) throw new ForbiddenException("Visão geral de café verde disponível para liderança, indústria e financeiro.");
     const c = actor.companyId;
     const since30 = new Date(Date.now() - 30 * 86_400_000);
     const sixMonths = new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth() - 5, 1, 3));
