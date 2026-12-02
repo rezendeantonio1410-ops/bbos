@@ -6,12 +6,12 @@ import { formatCnpj as formatCnpjInput } from "@/lib/signa-end-customer-form";
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, Pencil, Plus, Search, X } from "lucide-react";
-import { Card } from "@bbos/ui";
 import { getApiBaseUrl } from "@/lib/api-url";
 import { brazilianCepDigits, formatBrazilianCep, lookupBrazilianCep } from "@/lib/brazil-address";
 import { useBrazilianCepAutofill } from "@/lib/use-brazilian-cep-autofill";
 import { useCnpjRegistryAutofill } from "@/lib/use-cnpj-registry-autofill";
 import { CnpjRegistryPanel, CnpjSearchButton } from "@/components/cnpj-registry-panel";
+import { supplierStats, type SupplierPurchase } from "@/lib/supplier-stats";
 
 const API = `${getApiBaseUrl()}/green-coffee-purchases`;
 const input =
@@ -254,6 +254,13 @@ export default function SuppliersPage() {
   const [supplierOpen, setSupplierOpen] = useState(false);
   const [editingSupplier, setEditingSupplier] = useState<Supplier | null>(null);
   const [detailsSupplier, setDetailsSupplier] = useState<Supplier | null>(null);
+  const [purchases, setPurchases] = useState<SupplierPurchase[]>([]);
+  useEffect(() => {
+    void fetch(API, { credentials: "include", cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : []))
+      .then((rows) => setPurchases(Array.isArray(rows) ? rows : []))
+      .catch(() => setPurchases([]));
+  }, []);
   const [unitSupplier, setUnitSupplier] = useState<Supplier | null>(null);
   const [unitState, setUnitState] = useState("");
   const [supplierState, setSupplierState] = useState("");
@@ -631,29 +638,30 @@ export default function SuppliersPage() {
       setContactMessage(cause instanceof Error ? cause.message : "Não foi possível salvar o contato.");
     }
   };
+  const yearKey = String(new Date().getFullYear());
+  const validPurchases = purchases.filter((p) => !["REJECTED", "DRAFT"].includes(p.approvalStatus) && p.operationalStatus !== "CANCELLED");
+  const yearPurchases = validPurchases.filter((p) => (p.purchasedAt ?? p.createdAt ?? "").startsWith(yearKey));
+  const yearKg = yearPurchases.reduce((sum, p) => sum + Number(p.contractedWeightKg), 0);
+  const yearValue = yearPurchases.reduce((sum, p) => sum + Number(p.totalValue), 0);
+  const suppliersThisYear = new Set(yearPurchases.map((p) => p.supplier?.id ?? p.supplierId)).size;
+  const headerKpis = [
+    { label: "Fornecedores", value: String(items.length), note: activeFilter === "true" ? "ativos" : activeFilter === "false" ? "inativos" : "no total" },
+    { label: `Compraram em ${yearKey}`, value: String(suppliersThisYear), note: `${yearPurchases.length} compra(s)` },
+    { label: "Comprado no ano", value: `${Math.round(yearKg).toLocaleString("pt-BR")} kg`, note: `${Math.round(yearKg / 60).toLocaleString("pt-BR")} sacas` },
+    { label: "Preço médio", value: yearKg ? `R$ ${(yearValue / yearKg).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}/kg` : "—", note: "das compras do ano" },
+  ];
+  const details = detailsSupplier ? supplierStats(purchases, detailsSupplier.id) : null;
   return (
-    <div className="mx-auto max-w-[1480px]">
-      <Link
-        href="/cafe-verde"
-        className="inline-flex items-center gap-2 text-xs font-bold text-forest-700"
-      >
-        <ArrowLeft size={14} />
-        Café Verde
-      </Link>
-      <header className="mt-5 flex flex-col justify-between gap-4 md:flex-row md:items-end">
-        <div>
-          <p className="text-xs font-bold uppercase tracking-[.16em] text-forest-700">
-            Cadastros-base
-          </p>
-          <h1 className="mt-2 text-3xl font-semibold tracking-tight">
-            Fornecedores
-          </h1>
-          <p className="mt-2 text-sm text-stone-500">
-            Fornecedores, unidades/fazendas e origem do café verde.
-          </p>
-        </div>
-        <button
-          onClick={() => {
+    <div className="mx-auto max-w-[1280px] text-[#1d2d3e]">
+      <section className="overflow-hidden rounded-xl border border-[#d9e1e8] bg-white">
+        <div className="flex flex-wrap items-start justify-between gap-3 px-4 pb-2.5 pt-3.5 sm:px-5">
+          <div>
+            <p className="text-[11.5px] text-[#556b82]"><Link href="/cafe-verde" className="inline-flex items-center gap-1 hover:text-[#0a6ed1]"><ArrowLeft size={12} />Compras</Link> › Fornecedores</p>
+            <h1 className="mt-0.5 text-[21px] font-bold">Fornecedores</h1>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
             setEditingSupplier(null);
             setSupplierState("");
             setSupplierCity("");
@@ -669,18 +677,28 @@ export default function SuppliersPage() {
             setCepStatus("idle");
             setSupplierOpen(true);
           }}
-          className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-forest-900 px-4 text-sm font-bold text-white"
-        >
-          <Plus size={16} />
-          Novo fornecedor
-        </button>
-      </header>
+            className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-[#0e191d] px-3.5 text-[12px] font-bold text-white"
+          >
+            <Plus size={14} />
+            Novo fornecedor
+          </button>
+        </div>
+        <dl className="grid grid-cols-2 border-t border-[#d9e1e8] lg:grid-cols-4">
+          {headerKpis.map((k) => (
+            <div key={k.label} className="border-b border-r border-[#d9e1e8] px-4 py-2.5 lg:border-b-0 lg:last:border-r-0 sm:px-5">
+              <dt className="text-[10.5px] font-bold uppercase tracking-[.06em] text-[#556b82]">{k.label}</dt>
+              <dd className="mt-0.5 text-[18px] font-bold">{k.value}</dd>
+              <dd className="text-[11.5px] text-[#556b82]">{k.note}</dd>
+            </div>
+          ))}
+        </dl>
+      </section>
       {message && (
         <p className="mt-4 rounded-xl bg-emerald-50 p-3 text-sm font-semibold text-emerald-800">
           {message}
         </p>
       )}
-      <div className="mt-7 flex flex-col gap-3 md:flex-row">
+      <div className="mt-3 flex flex-col gap-2 md:flex-row">
         <label className="flex flex-1 items-center gap-2 rounded-xl border bg-white px-3">
           <Search size={15} className="text-stone-400" />
           <input
@@ -711,7 +729,7 @@ export default function SuppliersPage() {
         </select>
       </div>
       {/* List report (SAP Fiori): one row per supplier, actions at the end. */}
-      <section aria-label="Fornecedores" className="mt-5 overflow-hidden rounded-2xl border bg-white">
+      <section aria-label="Fornecedores" className="mt-3 overflow-hidden rounded-xl border border-[#d9e1e8] bg-white">
         <ul className="divide-y divide-stone-100 md:hidden">
           {filtered.map((supplier) => (
             <li key={supplier.id}>
@@ -726,13 +744,14 @@ export default function SuppliersPage() {
         </ul>
         <div className="hidden overflow-x-auto md:block">
           <table className="w-full min-w-[860px] text-left text-sm">
-            <thead className="bg-stone-50 text-[11px] text-stone-500">
+            <thead className="bg-[#f5f6f7] text-[10.5px] uppercase tracking-[.05em] text-[#556b82]">
               <tr>
                 <th scope="col" className="px-4 py-2.5 font-medium">Fornecedor</th>
                 <th scope="col" className="px-4 py-2.5 font-medium">Tipo</th>
                 <th scope="col" className="px-4 py-2.5 font-medium">CPF / CNPJ</th>
                 <th scope="col" className="px-4 py-2.5 font-medium">Cidade</th>
                 <th scope="col" className="px-4 py-2.5 font-medium">Unidades e origens</th>
+                <th scope="col" className="px-4 py-2.5 text-right font-medium">Comprado</th>
                 <th scope="col" className="px-4 py-2.5 font-medium">Situação</th>
                 <th scope="col" className="px-4 py-2.5 font-medium"><span className="sr-only">Ações</span></th>
               </tr>
@@ -767,6 +786,7 @@ export default function SuppliersPage() {
                         <span className="text-stone-400">nenhuma</span>
                       )}
                     </td>
+                    <td className="whitespace-nowrap px-4 py-2.5 text-right text-stone-700">{(() => { const st = supplierStats(purchases, supplier.id); return st.count ? <>{Math.round(st.kg).toLocaleString("pt-BR")} kg<span className="block text-[11px] text-stone-500">{st.count} compra(s)</span></> : <span className="text-stone-400">—</span>; })()}</td>
                     <td className="px-4 py-2.5">
                       <span className={`rounded-md px-2 py-0.5 text-[11px] font-semibold ${supplier.active ? "bg-emerald-50 text-emerald-800" : "bg-stone-100 text-stone-600"}`}>
                         {supplier.active ? "Ativo" : "Inativo"}
@@ -1158,50 +1178,62 @@ export default function SuppliersPage() {
           </form>
         </div>
       )}
-      {detailsSupplier && (
-        <div className="fixed inset-0 z-[70] grid place-items-center bg-forest-950/30 p-3">
-          <Card className="max-h-[90vh] w-full max-w-2xl overflow-y-auto p-6">
-            <div className="flex items-center justify-between">
-              <h2 className="text-xl font-bold">Detalhes do fornecedor</h2>
-              <button onClick={() => setDetailsSupplier(null)}>
-                <X />
-              </button>
+      {detailsSupplier && details && (
+        <div className="fixed inset-0 z-[70] flex justify-end bg-black/25" onClick={(event) => { if (event.target === event.currentTarget) setDetailsSupplier(null); }}>
+          <aside role="dialog" aria-modal="true" aria-label={`Fornecedor ${detailsSupplier.name}`} className="h-dvh w-full max-w-3xl overflow-y-auto bg-white p-4 text-[#1d2d3e] shadow-2xl sm:p-6">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-[11.5px] text-[#556b82]">Compras › Fornecedores</p>
+                <h2 className="mt-0.5 flex flex-wrap items-center gap-2 text-[21px] font-bold">{detailsSupplier.tradeName || detailsSupplier.name}<span className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${detailsSupplier.active ? "bg-[#e7f4ea] text-[#256f3a]" : "bg-stone-100 text-stone-600"}`}>{detailsSupplier.active ? "ativo" : "inativo"}</span></h2>
+                <p className="text-[12px] text-[#556b82]">{types.find(([value]) => value === detailsSupplier.supplierType)?.[1] ?? detailsSupplier.supplierType} · {detailsSupplier.taxId || "documento não informado"} · {detailsSupplier.city || "—"}/{detailsSupplier.state || "—"}</p>
+              </div>
+              <div className="flex items-center gap-2">
+                <Link href="/compras-cafe-verde" className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-[#0e191d] px-3 text-[12px] font-bold text-white"><Plus size={14} />Nova compra</Link>
+                <button type="button" aria-label="Fechar" onClick={() => setDetailsSupplier(null)} className="p-1"><X /></button>
+              </div>
             </div>
-            <div className="mt-5 grid gap-3 text-sm sm:grid-cols-2">
-              <p>
-                <span className="text-stone-500">Nome</span>
-                <br />
-                <b>{detailsSupplier.name}</b>
-              </p>
-              <p>
-                <span className="text-stone-500">Fantasia</span>
-                <br />
-                <b>{detailsSupplier.tradeName || "—"}</b>
-              </p>
-              <p>
-                <span className="text-stone-500">Documento</span>
-                <br />
-                <b>{detailsSupplier.taxId || "—"}</b>
-              </p>
-              <p>
-                <span className="text-stone-500">Localização</span>
-                <br />
-                <b>
-                  {detailsSupplier.city || "—"}/{detailsSupplier.state || "—"}
-                </b>
-              </p>
-              <p>
-                <span className="text-stone-500">Unidades ativas</span>
-                <br />
-                <b>
-                  {
-                    detailsSupplier.originUnits.filter((unit) => unit.active)
-                      .length
-                  }
-                </b>
-              </p>
+            <dl className="mt-3 grid grid-cols-2 overflow-hidden rounded-lg border border-[#d9e1e8] sm:grid-cols-4">
+              {[
+                { label: "Comprado", value: `${Math.round(details.kg).toLocaleString("pt-BR")} kg`, note: `${details.count} compra(s)` },
+                { label: "Preço médio", value: details.pricePerKg === null ? "—" : `R$ ${details.pricePerKg.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`, note: "por kg" },
+                { label: "Pontuação", value: details.avgScore === null ? "—" : details.avgScore.toLocaleString("pt-BR", { maximumFractionDigits: 1 }), note: "mínima contratada, média" },
+                { label: "No prazo", value: details.onTimePercent === null ? "—" : `${details.onTimePercent}%`, note: "entregas com previsão" },
+              ].map((k) => (
+                <div key={k.label} className="border-b border-r border-[#d9e1e8] px-3.5 py-2 sm:border-b-0 sm:last:border-r-0">
+                  <dt className="text-[10.5px] font-bold uppercase tracking-[.06em] text-[#556b82]">{k.label}</dt>
+                  <dd className={`text-[16px] font-bold ${k.label === "No prazo" && details.onTimePercent !== null ? (details.onTimePercent >= 80 ? "text-[#256f3a]" : "text-[#e76500]") : ""}`}>{k.value}</dd>
+                  <dd className="text-[11px] text-[#556b82]">{k.note}</dd>
+                </div>
+              ))}
+            </dl>
+            <h3 className="mb-2 mt-4 flex items-center gap-2 text-[14px] font-bold">Compras <span className="rounded-full bg-[#e8f1fb] px-2 py-px text-[11px] font-bold text-[#0a6ed1]">{details.purchases.length}</span></h3>
+            <div className="overflow-x-auto rounded-lg border border-[#d9e1e8]">
+              <table className="w-full min-w-[520px] text-[12.5px]">
+                <thead><tr className="bg-[#f5f6f7] text-left text-[10.5px] uppercase tracking-[.05em] text-[#556b82]"><th className="px-3 py-2 font-bold">Compra</th><th className="px-3 py-2 font-bold">Data</th><th className="px-3 py-2 text-right font-bold">kg</th><th className="px-3 py-2 text-right font-bold">R$/kg</th><th className="px-3 py-2 text-right font-bold">Pts</th></tr></thead>
+                <tbody>
+                  {details.purchases.length === 0 && <tr><td colSpan={5} className="px-3 py-4 text-center text-[#556b82]">Nenhuma compra com este fornecedor.</td></tr>}
+                  {details.purchases.slice(0, 12).map((p) => (
+                    <tr key={p.id} className="border-t border-[#eef1f4]">
+                      <td className="px-3 py-2"><Link href={`/compras-cafe-verde/${p.id}`} className="font-bold hover:text-[#0a6ed1]">{p.purchaseNumber}</Link></td>
+                      <td className="px-3 py-2">{new Date(p.purchasedAt ?? p.createdAt ?? Date.now()).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" })}</td>
+                      <td className="px-3 py-2 text-right">{Math.round(Number(p.contractedWeightKg)).toLocaleString("pt-BR")}</td>
+                      <td className="px-3 py-2 text-right">{Number(p.contractedWeightKg) ? (Number(p.totalValue) / Number(p.contractedWeightKg)).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "—"}</td>
+                      <td className="px-3 py-2 text-right">{p.minimumScore ? Number(p.minimumScore).toLocaleString("pt-BR") : "—"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
-            <section className="mt-7 border-t border-stone-200 pt-5">
+            <h3 className="mb-2 mt-4 flex items-center gap-2 text-[14px] font-bold">{detailsSupplier.supplierType === "COOPERATIVE" ? "Unidades" : "Fazendas e origens"} <span className="rounded-full bg-[#e8f1fb] px-2 py-px text-[11px] font-bold text-[#0a6ed1]">{detailsSupplier.originUnits.length}</span></h3>
+            <div className="overflow-hidden rounded-lg border border-[#d9e1e8]">
+              {detailsSupplier.originUnits.length === 0 ? <p className="px-3 py-3 text-[12.5px] text-[#556b82]">Nenhuma origem cadastrada.</p> : detailsSupplier.originUnits.map((unit) => (
+                <div key={unit.id} className="flex items-center justify-between gap-2 border-t border-[#eef1f4] px-3 py-2 text-[12.5px] first:border-t-0">
+                  <span className="font-semibold">{unit.name}</span>
+                  <span className="text-[#556b82]">{[unit.municipality, unit.state].filter(Boolean).join("/") || "—"}{unit.active ? "" : " · inativa"}</span>
+                </div>
+              ))}
+            </div>
+            <section className="mt-4 border-t border-[#d9e1e8] pt-4">
               <div className="flex items-center justify-between gap-3">
                 <div>
                   <h3 className="font-bold">Contatos</h3>
@@ -1216,13 +1248,7 @@ export default function SuppliersPage() {
                 {contacts.map((contact) => <div key={contact.id} className="flex flex-col gap-3 rounded-xl border border-stone-200 p-3 sm:flex-row sm:items-center sm:justify-between"><div><div className="flex flex-wrap items-center gap-2"><p className="text-sm font-semibold">{contact.name}</p>{contact.isPrimary && contact.active && <span className="rounded-full bg-emerald-50 px-2 py-1 text-[10px] font-bold text-emerald-700">Principal</span>}{contact.canConfirmBusiness && <span className="rounded-full bg-amber-50 px-2 py-1 text-[10px] font-bold text-amber-800">Pode confirmar</span>}{!contact.active && <span className="rounded-full bg-stone-100 px-2 py-1 text-[10px] font-bold text-stone-600">Inativo</span>}</div><p className="mt-1 text-xs text-stone-500">{contact.role || "Função não informada"}{contact.whatsapp ? ` · ${contact.whatsapp}` : ""}{contact.email ? ` · ${contact.email}` : ""}</p></div><button type="button" onClick={() => openContact(contact)} className="inline-flex min-h-9 items-center justify-center gap-1.5 rounded-xl border border-stone-200 px-3 text-xs font-bold"><Pencil size={13} /> Editar</button></div>)}
               </div>
             </section>
-            <button
-              onClick={() => setDetailsSupplier(null)}
-              className="mt-6 min-h-10 rounded-xl border px-4 text-sm font-bold"
-            >
-              Fechar
-            </button>
-          </Card>
+          </aside>
         </div>
       )}
       {contactOpen && detailsSupplier && (
