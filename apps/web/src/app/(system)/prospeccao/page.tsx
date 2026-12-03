@@ -5,6 +5,7 @@ import { normalizeCnpj } from "@bbos/shared";
 import { VisitsTabs } from "@/components/visits-tabs";
 import { FieldHeader } from "@/components/field-ui";
 import { ProspectToCustomer } from "@/components/prospect-to-customer";
+import { CitySelect, StateSelect } from "@/components/city-select";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ArrowLeft,
@@ -196,19 +197,24 @@ export default function ProspectingPage() {
     [prospects, stage, city, search],
   );
 
+  const [creating, setCreating] = useState<{ name: string; state: string; city: string; busy: boolean } | null>(null);
   const createProspect = async () => {
-    const name = window.prompt("Nome do estabelecimento");
-    if (!name?.trim()) return;
-    const cityName = window.prompt("Cidade", city !== "TODAS" ? city : "Londrina") ?? "";
+    if (!creating) return;
+    if (!creating.name.trim()) return setError("Informe o nome do estabelecimento.");
+    if (!creating.state || !creating.city) return setError("Escolha o estado e a cidade na lista.");
+    setCreating({ ...creating, busy: true });
     try {
       const created = await api<Prospect>("/api/prospects", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: name.trim(), city: cityName.trim(), state: "PR" }),
+        body: JSON.stringify({ name: creating.name.trim(), city: creating.city, state: creating.state }),
       });
+      setCreating(null);
+      setError("");
       await load();
       setSelectedId(created.id);
     } catch (cause) {
+      setCreating((current) => (current ? { ...current, busy: false } : current));
       setError(cause instanceof Error ? cause.message : "Não foi possível criar o pré-cadastro.");
     }
   };
@@ -225,7 +231,7 @@ export default function ProspectingPage() {
             <button type="button" onClick={() => setShowImport((open) => !open)} className="inline-flex min-h-11 items-center gap-2 rounded-[10px] border border-[#d9e1e8] bg-white px-3 text-sm font-bold text-[#0a6ed1]">
               <FileSpreadsheet size={17} /> Importar planilha
             </button>
-            <button type="button" onClick={() => void createProspect()} className="inline-flex min-h-11 items-center gap-2 rounded-[10px] bg-[#0e191d] px-4 text-sm font-bold text-white">
+            <button type="button" onClick={() => setCreating({ name: "", state: "PR", city: city !== "TODAS" ? city : "", busy: false })} className="inline-flex min-h-11 items-center gap-2 rounded-[10px] bg-[#0e191d] px-4 text-sm font-bold text-white">
               <Plus size={17} /> Novo
             </button>
           </div>
@@ -239,6 +245,20 @@ export default function ProspectingPage() {
 
       {error && <p role="alert" className="mt-4 rounded-2xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{error}</p>}
       {notice && <p role="status" className="mt-4 rounded-2xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</p>}
+      {creating && (
+        <form
+          onSubmit={(event) => { event.preventDefault(); void createProspect(); }}
+          className="mt-3 grid gap-3 rounded-[16px] border border-stone-200 bg-white p-4 sm:grid-cols-[1.4fr_0.9fr_1.3fr_auto] sm:items-end [&_input]:min-h-11 [&_input]:w-full [&_input]:rounded-xl [&_input]:border [&_input]:border-stone-200 [&_input]:px-3 [&_input]:text-sm [&_select]:min-h-11 [&_select]:w-full [&_select]:rounded-xl [&_select]:border [&_select]:border-stone-200 [&_select]:px-3 [&_select]:text-sm"
+        >
+          <label className="text-sm font-semibold text-stone-700">Nome do estabelecimento<input autoFocus className="mt-1" value={creating.name} onChange={(e) => setCreating({ ...creating, name: e.target.value })} /></label>
+          <label className="text-sm font-semibold text-stone-700">Estado<span className="mt-1 block"><StateSelect value={creating.state} onChange={(uf) => setCreating({ ...creating, state: uf, city: "" })} /></span></label>
+          <label className="text-sm font-semibold text-stone-700">Cidade<span className="mt-1 block"><CitySelect state={creating.state} value={creating.city} onChange={(c) => setCreating({ ...creating, city: c })} /></span></label>
+          <div className="flex gap-2">
+            <button type="button" onClick={() => setCreating(null)} className="min-h-11 rounded-xl border border-stone-200 px-3 text-sm font-semibold">Cancelar</button>
+            <button type="submit" disabled={creating.busy} className="min-h-11 rounded-xl bg-[#0e191d] px-4 text-sm font-bold text-white disabled:opacity-50">Criar</button>
+          </div>
+        </form>
+      )}
       {showImport && <ImportPanel onDone={(message) => { setNotice(message); setShowImport(false); void load(); }} />}
 
       <div className="mt-5 grid gap-5 lg:grid-cols-[300px_1fr] xl:grid-cols-[360px_1fr]">
@@ -560,6 +580,10 @@ function VisitSheet({ id, onBack, onSaved }: { id: string; onBack: () => void; o
               <Field label="Número" filled={filledByRegistry.has("addressNumber")}><input value={draft.addressNumber} onChange={(event) => set("addressNumber", event.target.value)} /></Field>
               <Field voice={voice("district", "Bairro")} label="Bairro" filled={filledByRegistry.has("district")}><input value={draft.district} onChange={(event) => set("district", event.target.value)} /></Field>
             </div>
+            <div className="grid grid-cols-[0.9fr_1.5fr] gap-3">
+              <Field label="Estado" filled={filledByRegistry.has("state")}><StateSelect value={draft.state} onChange={(uf) => setDraft((current) => (current ? { ...current, state: uf, city: "" } : current))} /></Field>
+              <Field label="Cidade" filled={filledByRegistry.has("city")}><CitySelect state={draft.state} value={draft.city} onChange={(c) => set("city", c)} /></Field>
+            </div>
           </div>
           <fieldset className="mt-4">
             <legend className="text-sm font-semibold text-stone-700">Máquina de espresso</legend>
@@ -674,7 +698,7 @@ function Field({ label, hint, filled, children, voice }: { label: string; hint?:
   );
 }
 
-type ImportSummary = { total: number; new: number; alreadyImported: number; suggestionsToFill?: number; suggestionsFilled?: number; duplicatesInFile: number; skipped: number; imported: number; preview: Array<{ name: string; city: string | null; segment: string; suggestedTaxId: string | null }> };
+type ImportSummary = { total: number; new: number; alreadyImported: number; suggestionsToFill?: number; suggestionsFilled?: number; duplicatesInFile: number; skipped: number; imported: number; invalidCityCount?: number; invalidCities?: Array<{ name: string; city: string }>; preview: Array<{ name: string; city: string | null; segment: string; suggestedTaxId: string | null }> };
 
 function ImportPanel({ onDone }: { onDone: (message: string) => void }) {
   const [file, setFile] = useState<File | null>(null);
@@ -717,6 +741,12 @@ function ImportPanel({ onDone }: { onDone: (message: string) => void }) {
             <strong>{summary.new}</strong> novos · {summary.alreadyImported} já existem
             {summary.suggestionsToFill ? <> (<strong>{summary.suggestionsToFill}</strong> vão receber o CNPJ sugerido)</> : null} · {summary.duplicatesInFile} repetidos na planilha · {summary.skipped} linhas sem nome
           </p>
+          {summary.invalidCityCount ? (
+            <div role="alert" className="mt-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+              <b>{summary.invalidCityCount} linha(s) ficaram de fora</b> porque a cidade não existe na lista oficial do estado. Corrija a cidade na planilha e importe de novo:
+              <ul className="mt-1 list-disc pl-5">{summary.invalidCities?.slice(0, 20).map((row) => <li key={`${row.name}-${row.city}`}>{row.name} — “{row.city}”</li>)}</ul>
+            </div>
+          ) : null}
           <ul className="mt-2 max-h-56 overflow-auto rounded-xl border border-stone-100 text-sm">
             {summary.preview.map((row) => (
               <li key={`${row.name}-${row.city}`} className="flex justify-between gap-2 border-b border-stone-100 px-3 py-2 last:border-0">

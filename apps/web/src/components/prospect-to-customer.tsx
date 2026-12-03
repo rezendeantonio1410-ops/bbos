@@ -1,5 +1,6 @@
 "use client";
 
+import { CitySelect, StateSelect } from "@/components/city-select";
 import { useState } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
@@ -192,8 +193,8 @@ export function ProspectToCustomer({
                   <label className={`${label} sm:col-span-2`}>Número<input className={input} value={draft.addressNumber} onChange={(e) => set("addressNumber", e.target.value)} /></label>
                   <label className={`${label} sm:col-span-4`}>Complemento<input className={input} value={draft.addressComplement} onChange={(e) => set("addressComplement", e.target.value)} /></label>
                   <label className={`${label} sm:col-span-2`}>Bairro<input className={input} value={draft.district} onChange={(e) => set("district", e.target.value)} /></label>
-                  <label className={`${label} sm:col-span-3`}>Cidade<input className={input} value={draft.city} onChange={(e) => set("city", e.target.value)} /></label>
-                  <label className={`${label} sm:col-span-1`}>UF<input className={input} maxLength={2} value={draft.state} onChange={(e) => set("state", e.target.value.toUpperCase())} /></label>
+                  <label className={`${label} sm:col-span-2`}>Estado<StateSelect className={input} value={draft.state} onChange={(uf) => { set("state", uf); set("city", ""); }} /></label>
+                  <label className={`${label} sm:col-span-2`}>Cidade<CitySelect className={input} state={draft.state} value={draft.city} onChange={(c) => set("city", c)} /></label>
                 </fieldset>
 
                 <fieldset className="space-y-3 rounded-2xl bg-stone-50 p-4">

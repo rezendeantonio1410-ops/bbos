@@ -1,5 +1,5 @@
 import { BadRequestException } from "@nestjs/common";
-import { normalizeCnpj } from "@bbos/shared";
+import { brStateUf, findBrMunicipality, normalizeCnpj } from "@bbos/shared";
 import { isValidCnpj } from "./supplier-verification";
 
 export const PROSPECT_SEGMENTS = {
@@ -200,7 +200,7 @@ function parseSuggestion(cnpj: string | null, confidence: string | null, reason:
 export function mapProspectSheet(
   rows: string[][],
   options: { defaultState?: string } = {},
-): { prospects: ProspectImportRow[]; skipped: number; duplicates: number } {
+): { prospects: ProspectImportRow[]; skipped: number; duplicates: number; invalidCities: Array<{ name: string; city: string }> } {
   const [header = [], ...data] = rows;
   const column: Partial<Record<keyof typeof HEADERS, number>> = {};
   header.forEach((title, index) => {
@@ -218,7 +218,7 @@ export function mapProspectSheet(
     normalizeText(header[column.machine]) === "maquina espresso"
       ? "CAFETERIA"
       : "OUTRO";
-  const state = String(options.defaultState ?? "PR").trim().toUpperCase().slice(0, 2) || "PR";
+  const state = brStateUf(options.defaultState ?? "PR") ?? "PR";
   const get = (row: string[], field: keyof typeof HEADERS) => {
     const index = column[field];
     const value = index === undefined ? "" : String(row[index] ?? "").trim();
@@ -227,6 +227,7 @@ export function mapProspectSheet(
 
   const seen = new Set<string>();
   const prospects: ProspectImportRow[] = [];
+  const invalidCities: Array<{ name: string; city: string }> = [];
   let skipped = 0;
   let duplicates = 0;
   for (const row of data) {
@@ -235,7 +236,14 @@ export function mapProspectSheet(
       if (row.some((cell) => String(cell ?? "").trim())) skipped++;
       continue;
     }
-    const city = get(row, "city")?.replace(/\s*\(confirmar\)\s*$/i, "") ?? null;
+    const typedCity = get(row, "city")?.replace(/\s*\(confirmar\)\s*$/i, "") ?? null;
+    // A cidade precisa existir na lista oficial do estado; senão a linha fica de fora e é listada.
+    const official = typedCity ? findBrMunicipality(state, typedCity) : null;
+    if (typedCity && !official) {
+      invalidCities.push({ name: name.slice(0, 200), city: typedCity });
+      continue;
+    }
+    const city = official?.name ?? null;
     const importKey = prospectImportKey(name, city);
     if (seen.has(importKey)) {
       duplicates++;
@@ -268,7 +276,7 @@ export function mapProspectSheet(
       ...parseSuggestion(get(row, "suggestedTaxId"), get(row, "confidence"), get(row, "reason")),
     });
   }
-  return { prospects, skipped, duplicates };
+  return { prospects, skipped, duplicates, invalidCities };
 }
 
 // --------------------------------------------------------------- edit input
@@ -299,7 +307,11 @@ export function parseProspectPatch(body: Record<string, unknown>) {
   if ("postalCode" in patch && patch.postalCode)
     patch.postalCode = String(patch.postalCode).replace(/\D/g, "").slice(0, 8);
   if ("phone" in body) patch.phone = phoneDigits(body.phone);
-  if ("state" in body) patch.state = text(body.state, 2)?.toUpperCase() ?? null;
+  if ("state" in body) {
+    const given = text(body.state, 40);
+    patch.state = given ? brStateUf(given) : null;
+    if (given && !patch.state) throw new BadRequestException("Estado inválido. Escolha o estado na lista.");
+  }
   if ("segment" in body) {
     if (!(String(body.segment) in PROSPECT_SEGMENTS)) throw new BadRequestException("Segmento inválido.");
     patch.segment = body.segment;
@@ -341,4 +353,17 @@ export function parseProspectPatch(body: Record<string, unknown>) {
     patch.longitude = lng;
   }
   return patch;
+}
+
+/**
+ * Cidade do pré-cadastro sempre da lista oficial (IBGE) do estado. Troca o
+ * nome digitado pelo oficial ("rolandia" vira "Rolândia") ou recusa.
+ */
+export function officialProspectPlace(patch: Record<string, unknown>, currentState: string | null | undefined): Record<string, unknown> {
+  if (!("city" in patch) && !("state" in patch)) return patch;
+  const state = ("state" in patch ? (patch.state as string | null) : null) ?? brStateUf(currentState) ?? "PR";
+  if (!("city" in patch) || !patch.city) return { ...patch, state };
+  const official = findBrMunicipality(state, patch.city);
+  if (!official) throw new BadRequestException(`A cidade "${String(patch.city)}" não existe em ${state}. Escolha a cidade na lista.`);
+  return { ...patch, city: official.name, state };
 }

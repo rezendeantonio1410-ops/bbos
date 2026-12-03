@@ -35,6 +35,7 @@ import { CnpjRegistryPanel, CnpjSearchButton } from "@/components/cnpj-registry-
 import { useBrazilianCepAutofill } from "@/lib/use-brazilian-cep-autofill";
 import { CustomerTaxIdSuggestionWorkflow } from "@/components/customer-tax-id-suggestion-workflow";
 import { CustomerPaymentWeekday } from "@/components/customer-payment-weekday";
+import { CitySelect } from "@/components/city-select";
 
 type Health = {
   health: "HEALTHY" | "INFO" | "ATTENTION" | "BLOCKED";
@@ -1349,15 +1350,18 @@ export default function CustomersPage() {
                 )}
               </Field>
               <Field label="Cidade *" fieldKey="city" error={formErrors.city}>
-                <input
-                  value={form.city}
-                  onChange={(e) => setForm({ ...form, city: e.target.value })}
-                  placeholder={
-                    form.state
-                      ? `Cidade em ${form.state}`
-                      : "Escolha a UF primeiro"
-                  }
-                />
+                {form.countryCode === "BR" ? (
+                  <CitySelect
+                    state={form.state}
+                    value={form.city}
+                    onChange={(city) => setForm({ ...form, city })}
+                  />
+                ) : (
+                  <input
+                    value={form.city}
+                    onChange={(e) => setForm({ ...form, city: e.target.value })}
+                  />
+                )}
               </Field>
               <Field
                 label="Bairro *"
@@ -1837,10 +1841,18 @@ export default function CustomersPage() {
                 )}
               </Field>
               <Field label="Cidade *" fieldKey="city" error={formErrors.city}>
-                <input
-                  value={form.city}
-                  onChange={(e) => setForm({ ...form, city: e.target.value })}
-                />
+                {form.countryCode === "BR" ? (
+                  <CitySelect
+                    state={form.state}
+                    value={form.city}
+                    onChange={(city) => setForm({ ...form, city })}
+                  />
+                ) : (
+                  <input
+                    value={form.city}
+                    onChange={(e) => setForm({ ...form, city: e.target.value })}
+                  />
+                )}
               </Field>
               <Field
                 label="Bairro *"
