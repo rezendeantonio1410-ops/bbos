@@ -25,6 +25,7 @@ import {
   parseProspectPatch,
 } from "./prospect-input";
 import { readXlsxRows } from "./xlsx-reader";
+import { isXlsx, readCsvRows } from "./csv-reader";
 
 const PROSPECT_COLUMNS = `p.id,p.name,p.segment,p."taxId",p."legalName",p."tradeName",p."contactName",p.phone,p.email,
   p."postalCode",p.address,p."addressNumber",p.district,p.city,p.state,p.profile,p."openingHours",p.potential,
@@ -237,10 +238,10 @@ export class ProspectsController {
     @Body() body: { confirm?: string; state?: string; sheet?: string },
   ) {
     const actor = await this.actor(request);
-    if (!file?.buffer?.length) throw new BadRequestException("Envie a planilha (.xlsx).");
+    if (!file?.buffer?.length) throw new BadRequestException("Envie a planilha (.xlsx ou .csv).");
     let rows: string[][];
     try {
-      rows = readXlsxRows(file.buffer, body.sheet || undefined);
+      rows = isXlsx(file.buffer) ? readXlsxRows(file.buffer, body.sheet || undefined) : readCsvRows(file.buffer);
     } catch (error) {
       throw new BadRequestException(error instanceof Error ? error.message : "Planilha inválida.");
     }
