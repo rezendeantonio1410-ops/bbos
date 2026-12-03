@@ -23,6 +23,7 @@ import {
   type ProspectImportRow,
   mapProspectSheet,
   parseProspectPatch,
+  officialProspectPlace,
 } from "./prospect-input";
 import { readXlsxRows } from "./xlsx-reader";
 import { isXlsx, readCsvRows } from "./csv-reader";
@@ -98,7 +99,7 @@ export class ProspectsController {
   @Post()
   async create(@Req() request: any, @Body() body: Record<string, unknown>) {
     const actor = await this.actor(request);
-    const patch = parseProspectPatch(body);
+    const patch = officialProspectPlace(parseProspectPatch(body), null);
     if (!patch.name) throw new BadRequestException("Informe o nome do estabelecimento.");
     const id = randomUUID();
     await this.db.$executeRawUnsafe(
@@ -116,8 +117,8 @@ export class ProspectsController {
   @Patch(":id")
   async update(@Param("id") id: string, @Req() request: any, @Body() body: Record<string, unknown>) {
     const actor = await this.actor(request);
-    await this.findProspect(actor.companyId, id);
-    await this.applyPatch(actor.companyId, id, parseProspectPatch(body));
+    const current = await this.findProspect(actor.companyId, id);
+    await this.applyPatch(actor.companyId, id, officialProspectPlace(parseProspectPatch(body), current.state));
     return this.findProspect(actor.companyId, id);
   }
 
@@ -149,10 +150,10 @@ export class ProspectsController {
   @Post(":id/visits")
   async createVisit(@Param("id") id: string, @Req() request: any, @Body() body: Record<string, any>) {
     const actor = await this.actor(request);
-    await this.findProspect(actor.companyId, id);
+    const current = await this.findProspect(actor.companyId, id);
     const input = parseCustomerVisitInput(body);
     const transcript = String(body.factsTranscript ?? "").trim().slice(0, 8000) || null;
-    const updates = parseProspectPatch(body.updates && typeof body.updates === "object" ? body.updates : {});
+    const updates = officialProspectPlace(parseProspectPatch(body.updates && typeof body.updates === "object" ? body.updates : {}), current.state);
     if (!("stage" in updates)) updates.stage = input.outcome === "SEM_INTERESSE" ? "SEM_INTERESSE" : "VISITADO";
     updates.nextAction = input.nextAction;
     updates.nextActionAt = input.nextActionAt;
@@ -245,7 +246,7 @@ export class ProspectsController {
     } catch (error) {
       throw new BadRequestException(error instanceof Error ? error.message : "Planilha inválida.");
     }
-    const { prospects, skipped, duplicates } = mapProspectSheet(rows, { defaultState: body.state });
+    const { prospects, skipped, duplicates, invalidCities } = mapProspectSheet(rows, { defaultState: body.state });
     const existingRows: Array<{ importKey: string; needsSuggestion: boolean }> = await this.db.$queryRawUnsafe(
       `SELECT "importKey",("taxId" IS NULL AND "suggestedTaxId" IS NULL) AS "needsSuggestion"
          FROM "Prospect" WHERE "companyId"=$1 AND "importKey"=ANY($2::text[])`,
@@ -264,6 +265,8 @@ export class ProspectsController {
       suggestionsToFill: suggestions.length,
       duplicatesInFile: duplicates,
       skipped,
+      invalidCities: invalidCities.slice(0, 100),
+      invalidCityCount: invalidCities.length,
       preview: fresh.slice(0, 200),
     };
     if (body.confirm !== "true") return { ...summary, imported: 0, suggestionsFilled: 0 };

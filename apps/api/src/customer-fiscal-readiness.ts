@@ -1,4 +1,4 @@
-import { normalizeTaxId } from "@bbos/shared";
+import { findBrMunicipality, normalizeTaxId } from "@bbos/shared";
 import {
   onlyDigits,
   validateStateRegistration,
@@ -51,6 +51,10 @@ export function normalizeCustomerFiscalData(input: CustomerFiscalInput) {
         ? (requestedRegistrationType as CustomerStateRegistrationType)
         : "";
 
+  const state = text(input.state).toUpperCase();
+  // Cidade do Brasil sempre com o nome oficial do IBGE ("LONDRINA" vira "Londrina").
+  const official = isForeign ? null : findBrMunicipality(state, input.city);
+
   return {
     name: text(input.name),
     legalName: text(input.legalName),
@@ -68,8 +72,8 @@ export function normalizeCustomerFiscalData(input: CustomerFiscalInput) {
     addressNumber: text(input.addressNumber),
     addressComplement: text(input.addressComplement),
     district: text(input.district),
-    city: text(input.city),
-    state: text(input.state).toUpperCase(),
+    city: official?.name ?? text(input.city),
+    state,
     stateRegistration:
       stateRegistrationType === "NUMBER"
         ? onlyDigits(text(input.stateRegistration))
@@ -106,6 +110,8 @@ export function assessCustomerFiscalReadiness(input: CustomerFiscalInput) {
   }
   if (!normalized.district) issues.push("bairro");
   if (!normalized.city) issues.push("cidade");
+  else if (!normalized.isForeign && /^[A-Z]{2}$/.test(normalized.state) && !findBrMunicipality(normalized.state, normalized.city))
+    issues.push(`cidade da lista oficial de ${normalized.state} ("${normalized.city}" não existe nesse estado)`);
   if (!normalized.isForeign && !/^[A-Z]{2}$/.test(normalized.state)) {
     issues.push("UF");
   }

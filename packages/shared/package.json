@@ -13,6 +13,10 @@
     "./product-presentation": {
       "types": "./dist/product-presentation.d.ts",
       "default": "./dist/product-presentation.js"
+    },
+    "./br-municipalities": {
+      "types": "./dist/br-municipalities.d.ts",
+      "default": "./dist/br-municipalities.js"
     }
   },
   "scripts": {

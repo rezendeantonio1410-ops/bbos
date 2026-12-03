@@ -1,5 +1,6 @@
 "use client";
 
+import { CitySelect, StateSelect } from "@/components/city-select";
 import { useEffect, useState } from "react";
 import { CheckCircle2, ExternalLink, FileText, Loader2, PackageCheck, Paperclip, Send, Trash2, Truck } from "lucide-react";
 import { lookupBrazilianCep } from "@/lib/brazil-address";
@@ -148,8 +149,8 @@ export function SignaDirectShipment({ orderId, orderStatus }: { orderId: string;
           <label className={`${label} col-span-6`}>Rua *<input className={input} value={form.street} onChange={(e) => set("street", e.target.value)} /></label>
           <label className={`${label} col-span-3`}>Complemento<input className={input} value={form.complement} onChange={(e) => set("complement", e.target.value)} /></label>
           <label className={`${label} col-span-3`}>Bairro<input className={input} value={form.district} onChange={(e) => set("district", e.target.value)} /></label>
-          <label className={`${label} col-span-4`}>Cidade *<input className={input} value={form.city} onChange={(e) => set("city", e.target.value)} /></label>
-          <label className={`${label} col-span-2`}>UF *<input className={input} maxLength={2} value={form.state} onChange={(e) => set("state", e.target.value.toUpperCase())} /></label>
+          <label className={`${label} col-span-2`}>UF *<StateSelect className={input} placeholder="UF" value={form.state} onChange={(uf) => { set("state", uf); set("city", ""); }} /></label>
+          <label className={`${label} col-span-4`}>Cidade *<CitySelect className={input} state={form.state} value={form.city} onChange={(c) => set("city", c)} /></label>
         </fieldset>
         <fieldset className="grid grid-cols-2 gap-3">
           <legend className="mb-1 text-[11px] font-semibold uppercase tracking-[.12em] text-[#6b6b66]">Etiqueta que você comprou</legend>
