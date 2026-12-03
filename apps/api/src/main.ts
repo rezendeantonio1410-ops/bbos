@@ -1,7 +1,8 @@
 import 'reflect-metadata';
-import { NestFactory } from '@nestjs/core';
+import { HttpAdapterHost, NestFactory } from '@nestjs/core';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { AppModule } from './app.module';
+import { DatabaseRuleErrorFilter } from './database-rule-error';
 import { bootstrapAdminFromEnvironment } from './bootstrap-admin';
 import { bootstrapPartnerAccessFromEnvironment } from './bootstrap-partner-access';
 
@@ -14,6 +15,7 @@ async function bootstrap() {
   app.set('trust proxy', 1);
   app.useBodyParser('json', { limit: '2mb' });
   app.setGlobalPrefix('api');
+  app.useGlobalFilters(new DatabaseRuleErrorFilter(app.get(HttpAdapterHost).httpAdapter));
   const configuredOrigins = process.env.WEB_URL?.split(',').map((origin) => origin.trim()).filter(Boolean);
   app.enableCors({ origin: configuredOrigins?.length ? configuredOrigins : process.env.NODE_ENV === 'production' ? false : true, credentials: true });
   const port = Number.parseInt(process.env.PORT ?? '', 10) || 3001;
