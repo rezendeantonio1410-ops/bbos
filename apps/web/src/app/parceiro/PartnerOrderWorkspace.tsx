@@ -344,6 +344,9 @@ export function PartnerOrderWorkspace({
   const [paymentType, setPaymentType] = useState<"CASH" | "TERM">("CASH");
   const [paymentTermDays, setPaymentTermDays] = useState(28);
   const [expectedDeliveryDate, setExpectedDeliveryDate] = useState("");
+  // Signa: pagar à vista na emissão da NF-e ou numa data combinada.
+  const [paymentDate, setPaymentDate] = useState("");
+  const [payOnDate, setPayOnDate] = useState(false);
   const [customerReference, setCustomerReference] = useState("");
   const [notes, setNotes] = useState("");
   const [relationshipCustomerId, setRelationshipCustomerId] = useState("");
@@ -900,7 +903,9 @@ export function PartnerOrderWorkspace({
         ? "Escolha ao menos um produto e a quantidade."
         : lines.some((line) => line.productVariantId && !(line.quantity > 0))
           ? "Informe a quantidade de todos os produtos escolhidos."
-          : "";
+          : isDistributor && payOnDate && !paymentDate
+            ? "Escolha a data de pagamento."
+            : "";
     if (problem) {
       setError(problem);
       return;
@@ -1000,7 +1005,8 @@ export function PartnerOrderWorkspace({
             items: cleanItems,
             deliveryMode,
             carrierName,
-            paymentType: isDistributor ? "CASH" : paymentType,
+            paymentType: isDistributor ? (payOnDate ? "TERM" : "CASH") : paymentType,
+            paymentDate: isDistributor && payOnDate ? paymentDate : undefined,
             paymentTermDays:
               !isDistributor && paymentType === "TERM"
                 ? paymentTermDays
@@ -1063,6 +1069,8 @@ export function PartnerOrderWorkspace({
       setCarrierName("");
       setPaymentType("CASH");
       setPaymentTermDays(28);
+      setPayOnDate(false);
+      setPaymentDate("");
       setExpectedDeliveryDate("");
       setCustomerReference("");
       setNotes("");
@@ -1993,9 +2001,35 @@ export function PartnerOrderWorkspace({
             <div className="grid gap-2 sm:grid-cols-2">
               {isDistributor && (
                 <PortalField label="Condição de pagamento">
-                  <div className="flex min-h-10 items-center rounded-xl border border-emerald-900/15 bg-[#f7faf8] px-3 py-2.5 text-sm font-semibold text-[#14201d]">
-                    À vista na emissão da NF-e
-                  </div>
+                  <select
+                    value={payOnDate ? "DATE" : "CASH"}
+                    onChange={(event) => {
+                      setPayOnDate(event.target.value === "DATE");
+                      setDraftDirty(true);
+                    }}
+                  >
+                    <option value="CASH">À vista na emissão da NF-e</option>
+                    <option value="DATE">Pagar em uma data</option>
+                  </select>
+                  {payOnDate && (
+                    <>
+                      <input
+                        type="date"
+                        aria-label="Data de pagamento"
+                        className="mt-2"
+                        min={new Date(Date.now() + 86_400_000).toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" })}
+                        value={paymentDate}
+                        onChange={(event) => {
+                          setPaymentDate(event.target.value);
+                          setDraftDirty(true);
+                        }}
+                        required
+                      />
+                      <span className="mt-1 block text-[10px] leading-4 text-stone-500">
+                        A cobrança vence nesta data. A Bispo confere a condição na aprovação do pedido.
+                      </span>
+                    </>
+                  )}
                 </PortalField>
               )}
               <PortalField label="Entrega">
