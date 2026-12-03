@@ -705,9 +705,9 @@ function ImportPanel({ onDone }: { onDone: (message: string) => void }) {
 
   return (
     <section className="mt-4 rounded-3xl border border-stone-200 bg-white p-4 shadow-sm sm:p-5" aria-label="Importar planilha">
-      <p className="text-sm text-stone-600">Envie a planilha (.xlsx). Primeiro mostramos o que será criado; nada é sobrescrito. Colunas “CNPJ sugerido”, “Confiança” e “Motivo” entram como sugestão para confirmar na visita.</p>
+      <p className="text-sm text-stone-600">Envie a planilha (.xlsx ou .csv). Primeiro mostramos o que será criado; nada é sobrescrito. Colunas “CNPJ sugerido”, “Confiança” e “Motivo” entram como sugestão para confirmar na visita.</p>
       <div className="mt-3 flex flex-wrap gap-2">
-        <input type="file" accept=".xlsx" onChange={(event) => { setFile(event.target.files?.[0] ?? null); setSummary(null); }} className="min-h-11 text-sm" />
+        <input type="file" accept=".xlsx,.csv,text/csv" onChange={(event) => { setFile(event.target.files?.[0] ?? null); setSummary(null); }} className="min-h-11 text-sm" />
         <button type="button" disabled={!file || busy} onClick={() => void send(false)} className="min-h-11 rounded-xl border border-stone-200 px-4 text-sm font-semibold disabled:opacity-50">Pré-visualizar</button>
       </div>
       {error && <p role="alert" className="mt-3 text-sm text-rose-700">{error}</p>}
