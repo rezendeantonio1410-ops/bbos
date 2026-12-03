@@ -26,7 +26,7 @@ export const cardLabel = "text-[12px] font-extrabold uppercase tracking-[.07em] 
 const toneText = { neutral: "text-stone-500", ok: "text-[#1f6b4f]", attention: "text-amber-700", critical: "text-red-700" } as const;
 
 /** Topo do painel: foto da marca, título, a pergunta que o painel responde e os controles. */
-export function AnalyticsHero({ title, question, photo, position = "center", children }: { title: string; question: string; photo: string; position?: string; children?: ReactNode }) {
+export function AnalyticsHero({ title, question, photo, position = "center", eyebrow = "Análises", children }: { title: string; question: string; photo: string; position?: string; eyebrow?: string; children?: ReactNode }) {
   return (
     <header className="relative z-10 rounded-[22px] text-white">
       <div aria-hidden className="absolute inset-0 overflow-hidden rounded-[22px] bg-[#2a3a2f] bg-cover" style={{ backgroundImage: `url(${photo})`, backgroundPosition: position }}>
@@ -34,7 +34,7 @@ export function AnalyticsHero({ title, question, photo, position = "center", chi
       </div>
       <div className="relative flex min-h-[112px] flex-wrap items-end justify-between gap-3 px-5 pb-4 pt-6 sm:px-7">
         <div>
-          <p className="text-[12px] font-extrabold uppercase tracking-[.1em] text-white/75">Análises</p>
+          <p className="text-[12px] font-extrabold uppercase tracking-[.1em] text-white/75">{eyebrow}</p>
           <h1 className="text-[25px] font-bold leading-tight tracking-tight">{title}</h1>
           <p className="text-[13.5px] text-white/85">{question}</p>
         </div>
