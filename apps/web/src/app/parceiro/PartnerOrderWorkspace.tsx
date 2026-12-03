@@ -7,13 +7,18 @@ import { showToast } from "@/components/portal-toast";
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   CalendarDays,
+  Check,
   ClipboardCheck,
+  Cloud,
+  Minus,
   CreditCard,
   History,
   Plus,
   RefreshCw,
   Send,
   ShoppingCart,
+  Store,
+  Truck,
   UserPlus,
   X,
 } from "lucide-react";
@@ -344,6 +349,9 @@ export function PartnerOrderWorkspace({
   const [paymentType, setPaymentType] = useState<"CASH" | "TERM">("CASH");
   const [paymentTermDays, setPaymentTermDays] = useState(28);
   const [expectedDeliveryDate, setExpectedDeliveryDate] = useState("");
+  // Signa: pagar à vista na emissão da NF-e ou numa data combinada.
+  const [paymentDate, setPaymentDate] = useState("");
+  const [payOnDate, setPayOnDate] = useState(false);
   const [customerReference, setCustomerReference] = useState("");
   const [notes, setNotes] = useState("");
   const [relationshipCustomerId, setRelationshipCustomerId] = useState("");
@@ -617,15 +625,30 @@ export function PartnerOrderWorkspace({
     }
   }
 
+  // Descartar limpa a ficha inteira (antes só apagava a cópia salva e os
+  // itens continuavam na tela, parecendo que nada tinha acontecido).
   function clearOrderDraft() {
-    if (!draftKey) return;
     try {
-      window.localStorage.removeItem(draftKey);
-      setDraftDirty(false);
-      setDraftStatus("Rascunho deste navegador descartado. Nenhum pedido ou dado do servidor foi alterado.");
+      if (draftKey) window.localStorage.removeItem(draftKey);
     } catch {
-      setDraftStatus("Não foi possível descartar o rascunho neste navegador.");
+      /* Storage may be disabled; the form is still cleared below. */
     }
+    setLines([newLine()]);
+    setQuote(null);
+    setPayOnDate(false);
+    setPaymentDate("");
+    setExpectedDeliveryDate("");
+    setCustomerReference("");
+    setCarrierName("");
+    setNotes("");
+    setBillingRecipientId("");
+    setPartnerEndCustomerId("");
+    setEndCustomerSearch("");
+    setServerDraftId("");
+    setRecoveredServerDraftId("");
+    setError("");
+    setDraftDirty(false);
+    setDraftStatus("Rascunho descartado. A ficha está limpa.");
   }
 
 
@@ -900,7 +923,9 @@ export function PartnerOrderWorkspace({
         ? "Escolha ao menos um produto e a quantidade."
         : lines.some((line) => line.productVariantId && !(line.quantity > 0))
           ? "Informe a quantidade de todos os produtos escolhidos."
-          : "";
+          : isDistributor && payOnDate && !paymentDate
+            ? "Escolha a data de pagamento."
+            : "";
     if (problem) {
       setError(problem);
       return;
@@ -1000,7 +1025,8 @@ export function PartnerOrderWorkspace({
             items: cleanItems,
             deliveryMode,
             carrierName,
-            paymentType: isDistributor ? "CASH" : paymentType,
+            paymentType: isDistributor ? (payOnDate ? "TERM" : "CASH") : paymentType,
+            paymentDate: isDistributor && payOnDate ? paymentDate : undefined,
             paymentTermDays:
               !isDistributor && paymentType === "TERM"
                 ? paymentTermDays
@@ -1063,6 +1089,8 @@ export function PartnerOrderWorkspace({
       setCarrierName("");
       setPaymentType("CASH");
       setPaymentTermDays(28);
+      setPayOnDate(false);
+      setPaymentDate("");
       setExpectedDeliveryDate("");
       setCustomerReference("");
       setNotes("");
@@ -1107,6 +1135,105 @@ export function PartnerOrderWorkspace({
         ),
       }));
   }, [variants]);
+
+  // Signa: catálogo em cartões (linha → tamanhos), quantidade direto no cartão.
+  const qtyOf = (variantId: string) =>
+    lines.filter((line) => line.productVariantId === variantId).reduce((sum, line) => sum + (line.quantity || 0), 0);
+  const setQty = (variantId: string, quantity: number) => {
+    const next = Math.max(0, Math.min(99999, Math.floor(Number.isFinite(quantity) ? quantity : 0)));
+    setLines((current) => {
+      const filled = current.filter((line) => line.productVariantId);
+      const existing = filled.find((line) => line.productVariantId === variantId);
+      const others = filled.filter((line) => line.productVariantId !== variantId);
+      const result = next > 0
+        ? existing
+          ? filled.filter((line) => line.productVariantId !== variantId || line.id === existing.id).map((line) => (line.id === existing.id ? { ...line, quantity: next } : line))
+          : [...others, { ...newLine(), productVariantId: variantId, quantity: next }]
+        : others;
+      return result.length ? result : [newLine()];
+    });
+    invalidateQuote();
+  };
+  const catalogCards = useMemo(() => {
+    const cards = new Map<string, Variant[]>();
+    for (const group of availableProductsByLine) {
+      for (const variant of group.items) {
+        const name = variant.product || group.line;
+        cards.set(name, [...(cards.get(name) ?? []), variant]);
+      }
+    }
+    return [...cards.entries()].map(([name, items]) => ({ name, items }));
+  }, [availableProductsByLine]);
+  const sizeLabel = (grams: number) => (grams >= 1000 ? `${grams / 1000} kg` : `${grams} g`);
+  const catalogBlock = (
+    <section id="signa-step-1" className="scroll-mt-4 rounded-[20px] border border-stone-200 bg-white p-4 sm:p-5">
+      <div className="mb-4 flex flex-wrap items-center gap-2.5">
+        <span className={`grid size-7 place-items-center rounded-full text-[13px] font-bold text-white ${cleanItems.length ? "bg-[#1f6b4f]" : "bg-stone-900"}`}>{cleanItems.length ? <Check size={15} strokeWidth={3} /> : 1}</span>
+        <h4 className="text-[17px] font-bold tracking-tight text-stone-900">Produtos</h4>
+        <span className="ml-auto text-[13px] text-stone-500">Preços da tabela Signa</span>
+      </div>
+      {!variants.length && !loading && (
+        <p className="rounded-xl bg-amber-50 p-3 text-xs text-amber-900">O catálogo Signa está sendo atualizado. Tente novamente em instantes.</p>
+      )}
+      {!customers.length && !loading && (
+        <p className="mb-3 rounded-xl bg-amber-50 p-3 text-xs text-amber-900">Estamos preparando os dados da Signa para receber o próximo pedido. Tente novamente em instantes.</p>
+      )}
+      <div className="grid gap-3 sm:grid-cols-2">
+        {catalogCards.map((card) => (
+          <div key={card.name} className="rounded-[16px] border border-stone-200 p-4">
+            <b className="text-[16px] text-stone-900">{card.name}</b>
+            <div className="mt-3 space-y-2">
+              {card.items.map((variant) => {
+                const quantity = qtyOf(variant.productVariantId);
+                return (
+                  <div key={`${variant.productVariantId}-${variant.warehouseId}`} className="flex items-center gap-3">
+                    <span className="w-12 text-[14px] text-stone-600">{sizeLabel(variant.presentationGrams)}</span>
+                    <span className="flex-1 text-[14px] font-bold tabular-nums text-stone-900">{variant.catalogPrice != null ? money.format(Number(variant.catalogPrice)) : "—"}</span>
+                    <div className={`flex h-10 items-center rounded-[10px] border ${quantity ? "border-[#1f6b4f] bg-[#eef6f1]" : "border-stone-200 bg-white"}`}>
+                      <button type="button" aria-label={`Menos ${card.name} ${sizeLabel(variant.presentationGrams)}`} disabled={!quantity} onClick={() => setQty(variant.productVariantId, quantity - 1)} className="grid h-10 w-9 place-items-center text-stone-600 disabled:opacity-30"><Minus size={14} /></button>
+                      <input
+                        type="number"
+                        inputMode="numeric"
+                        min={0}
+                        aria-label={`Quantidade de ${card.name} ${sizeLabel(variant.presentationGrams)}`}
+                        value={quantity || ""}
+                        placeholder="0"
+                        onChange={(event) => setQty(variant.productVariantId, Number(event.target.value))}
+                        className="h-10 w-12 border-0 bg-transparent p-0 text-center text-[14px] font-bold tabular-nums outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none"
+                      />
+                      <button type="button" aria-label={`Mais ${card.name} ${sizeLabel(variant.presentationGrams)}`} onClick={() => setQty(variant.productVariantId, quantity + 1)} className="grid h-10 w-9 place-items-center text-stone-800"><Plus size={14} /></button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        ))}
+      </div>
+      <p className="mt-3 text-[12.5px] text-stone-500">Sob encomenda: a Bispo produz depois da aprovação.</p>
+    </section>
+  );
+  // Resumo (Signa): valor conferido pela Bispo quando houver; antes disso, tabela × quantidade.
+  const summaryItems = cleanItems.map((item) => {
+    const variant = variants.find((candidate) => candidate.productVariantId === item.productVariantId);
+    const quoted = quote?.items.find((candidate) => candidate.productVariantId === item.productVariantId);
+    const unit = quoted?.unitPrice ?? (variant?.catalogPrice != null ? Number(variant.catalogPrice) : 0);
+    return {
+      key: item.productVariantId,
+      label: `${variant?.product ?? "Produto"} ${variant ? sizeLabel(variant.presentationGrams) : ""}`.trim(),
+      quantity: item.quantity,
+      unit,
+      total: quoted?.totalAmount ?? unit * item.quantity,
+    };
+  });
+  const summaryTotal = quote?.totalAmount ?? summaryItems.reduce((sum, item) => sum + item.total, 0);
+  const summaryUnits = cleanItems.reduce((sum, item) => sum + item.quantity, 0);
+  const stepDone = [
+    cleanItems.length > 0,
+    Boolean((!billingEnabled || billingRecipientId) && (!payOnDate || paymentDate)),
+    Boolean(quote),
+  ];
+  const goToStep = (step: number) => document.getElementById(`signa-step-${step}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
 
   // Products come first for distributors (step 1); other partner levels keep
   // the customer-first order.
@@ -1210,22 +1337,26 @@ export function PartnerOrderWorkspace({
               invalidateQuote();
             }}
           />
-          {isDistributor && (
-            <>
-              <span className="text-right text-xs text-stone-600 sm:text-sm" aria-label={`Preço unitário do produto ${index + 1}`}>
-                <span className="mr-1 text-[10px] text-stone-500 sm:hidden">Unitário:</span>
-                {quote?.items.find(item => item.productVariantId === line.productVariantId)?.unitPrice != null
-                  ? money.format(quote.items.find(item => item.productVariantId === line.productVariantId)!.unitPrice)
-                  : "—"}
-              </span>
-              <span className="text-right text-xs font-semibold text-[#14201d] sm:text-sm" aria-label={`Subtotal do produto ${index + 1}`}>
-                <span className="mr-1 text-[10px] text-stone-500 sm:hidden">Subtotal:</span>
-                {quote?.items.find(item => item.productVariantId === line.productVariantId)?.totalAmount != null
-                  ? money.format(quote.items.find(item => item.productVariantId === line.productVariantId)!.totalAmount)
-                  : "—"}
-              </span>
-            </>
-          )}
+          {isDistributor && (() => {
+            // Preço da tabela da conta aparece assim que o produto é escolhido;
+            // depois de "Conferir", vale o valor calculado pela Bispo.
+            const quoted = quote?.items.find(item => item.productVariantId === line.productVariantId);
+            const catalog = variants.find(variant => variant.productVariantId === line.productVariantId)?.catalogPrice;
+            const unit = quoted?.unitPrice ?? (catalog != null ? Number(catalog) : null);
+            const subtotal = quoted?.totalAmount ?? (unit != null && line.quantity > 0 ? unit * line.quantity : null);
+            return (
+              <>
+                <span className="text-right text-xs text-stone-600 sm:text-sm" aria-label={`Preço unitário do produto ${index + 1}`}>
+                  <span className="mr-1 text-[10px] text-stone-500 sm:hidden">Unitário:</span>
+                  {unit != null ? money.format(unit) : "—"}
+                </span>
+                <span className="text-right text-xs font-semibold text-[#14201d] sm:text-sm" aria-label={`Subtotal do produto ${index + 1}`}>
+                  <span className="mr-1 text-[10px] text-stone-500 sm:hidden">Subtotal:</span>
+                  {subtotal != null ? money.format(subtotal) : "—"}
+                </span>
+              </>
+            );
+          })()}
           <button
             type="button"
             aria-label={`Remover produto ${index + 1}`}
@@ -1828,40 +1959,55 @@ export function PartnerOrderWorkspace({
             aria-labelledby={isDistributor ? "novo-pedido-title" : undefined}
             className={
               isDistributor
-                ? "fixed inset-x-2 bottom-2 top-2 z-50 mx-auto max-w-5xl space-y-3 overflow-y-auto rounded-lg border border-[#D5DEDC] bg-white p-3 shadow-xl sm:inset-x-5 sm:p-4"
+                ? "fixed inset-x-2 bottom-2 top-2 z-50 mx-auto max-w-6xl overflow-y-auto rounded-[24px] bg-[#f4f6f3] shadow-2xl sm:inset-x-5"
                 : "mt-6 space-y-4 rounded-2xl bg-white p-4 sm:p-5"
             }
           >
             {isDistributor && (
-              <div className="sticky -top-3 z-20 -mx-3 -mt-3 flex items-center justify-between gap-3 border-b border-[#D5DEDC] bg-white px-3 py-2 sm:-top-4 sm:-mx-4 sm:-mt-4 sm:px-4">
-                <div>
-                  <h3 id="novo-pedido-title" className="font-display text-lg font-semibold text-[#0A0A0A]">Novo pedido</h3>
-                  <ol aria-label="Etapas" className="mt-0.5 flex flex-wrap gap-x-3 text-[11px] text-[#6b6b66]">
-                    <li><span className="font-semibold text-[#0A0A0A]">1</span> Produtos</li>
-                    <li><span className="font-semibold text-[#0A0A0A]">2</span> Entrega e faturamento</li>
-                    <li><span className="font-semibold text-[#0A0A0A]">3</span> Conferir e enviar</li>
-                  </ol>
+              <header className="relative text-white">
+                <div aria-hidden className="absolute inset-0 bg-[#2a3a2f] bg-cover" style={{ backgroundImage: "url(/brand/story/parana-dia-amanhecer.webp)", backgroundPosition: "center 60%" }}>
+                  <div className="absolute inset-0 bg-gradient-to-r from-black/80 via-black/60 to-black/50" />
                 </div>
-                <button
-                  type="button"
-                  aria-label="Cancelar e fechar"
-                  onClick={() => closeOrder()}
-                  className="grid size-9 place-items-center rounded-md border border-[#D5DEDC] bg-white text-[#0E191D] hover:bg-[#EBEBEB] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0E3A31]"
-                >
-                  <X size={18} />
-                </button>
-              </div>
+                <div className="relative flex flex-wrap items-end justify-between gap-4 px-4 pb-4 pt-5 sm:px-7 sm:pb-5 sm:pt-6">
+                  <div className="min-w-0 pr-10">
+                    <p className="text-[12px] font-extrabold uppercase tracking-[.1em] text-white/75">Signa Coffee</p>
+                    <h3 id="novo-pedido-title" className="text-[25px] font-bold leading-tight tracking-tight">Novo pedido</h3>
+                    <p role="status" className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12.5px] text-white/80">
+                      <Cloud size={13} aria-hidden />
+                      <span>{draftStatus || "Rascunho salvo neste aparelho."}</span>
+                      <button type="button" onClick={restoreOrderDraft} disabled={!draftKey || !variants.length || busy} className="font-semibold underline underline-offset-2 disabled:opacity-40">Continuar rascunho</button>
+                      <button type="button" onClick={clearOrderDraft} disabled={busy} className="font-semibold text-white/70 underline underline-offset-2 disabled:opacity-40">Descartar</button>
+                      <button type="button" onClick={saveOrderDraft} disabled={!draftKey || !variants.length || busy} className="sr-only focus:not-sr-only focus:font-semibold">Salvar rascunho agora</button>
+                    </p>
+                  </div>
+                  <ol aria-label="Etapas" className="flex max-w-full gap-1 overflow-x-auto rounded-[14px] bg-white/15 p-1 backdrop-blur">
+                    {["Produtos", "Entrega e faturamento", "Conferir e enviar"].map((label, index) => {
+                      const current = stepDone.findIndex((done) => !done) === index;
+                      return (
+                        <li key={label}>
+                          <button type="button" onClick={() => goToStep(index + 1)} aria-current={current ? "step" : undefined} className={`flex items-center gap-1.5 whitespace-nowrap rounded-[10px] px-3 py-1.5 text-[13px] font-bold ${current ? "bg-white text-stone-900" : "text-white/85 hover:text-white"}`}>
+                            {stepDone[index] ? <Check size={14} strokeWidth={3} aria-label="concluída" /> : <span className="tabular-nums">{index + 1}</span>}
+                            {label}
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ol>
+                  <button
+                    type="button"
+                    aria-label="Cancelar e fechar"
+                    onClick={() => closeOrder()}
+                    className="absolute right-3 top-3 grid size-9 place-items-center rounded-full bg-white/15 text-white hover:bg-white/25 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+                  >
+                    <X size={18} />
+                  </button>
+                </div>
+              </header>
             )}
-            {isDistributor && (
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg bg-[#f6f6f3] px-3 py-2 text-xs text-[#55554f]">
-                <span role="status" className="mr-auto">{draftStatus || "Rascunho salvo automaticamente neste aparelho (produtos, quantidades e data)."}</span>
-                <button type="button" onClick={restoreOrderDraft} disabled={!draftKey || !variants.length || busy} className="font-semibold text-[#0A0A0A] underline underline-offset-2 disabled:opacity-40">Continuar rascunho</button>
-                <button type="button" onClick={clearOrderDraft} disabled={!draftKey || busy} className="font-semibold text-[#6b6b66] underline underline-offset-2 disabled:opacity-40">Descartar</button>
-                <button type="button" onClick={saveOrderDraft} disabled={!draftKey || !variants.length || busy} className="sr-only focus:not-sr-only focus:font-semibold">Salvar rascunho agora</button>
-              </div>
-            )}
+            <div className={isDistributor ? "grid gap-5 p-3 sm:p-6 lg:grid-cols-[minmax(0,1fr)_340px]" : "space-y-4"}>
+            <div className={isDistributor ? "min-w-0 space-y-5" : "space-y-4"}>
             {isDistributor && draftScope && (
-              <details className="group rounded-lg border border-[#ececE7] bg-white px-3 py-2">
+              <details className="group rounded-[16px] border border-stone-200 bg-white px-4 py-3">
                 <summary className="cursor-pointer list-none text-xs font-semibold text-[#0A0A0A] marker:hidden">Rascunhos da conta ({serverDrafts.length}) <span className="font-normal text-[#6b6b66]">· continue em outro dispositivo</span></summary>
                 <p className="mt-2 text-xs text-[#6b6b66]">Não criam pedido, reserva, NF-e ou cobrança. Para alterar um rascunho, recupere-o antes de salvar.</p>
                 <div className="mt-2 flex flex-wrap items-center gap-2">
@@ -1878,10 +2024,16 @@ export function PartnerOrderWorkspace({
                 </div>
               </details>
             )}
-            {isDistributor && productsBlock}
-            {isDistributor && <h4 className="pt-2 font-display text-sm font-semibold text-[#0A0A0A]"><span className="mr-1.5 inline-grid size-5 place-items-center rounded-full bg-[#0A0A0A] text-[11px] text-white">2</span>Entrega e faturamento</h4>}
+            {isDistributor && catalogBlock}
+            <section id="signa-step-2" className={isDistributor ? "scroll-mt-4 space-y-5 rounded-[20px] border border-stone-200 bg-white p-4 sm:p-5" : "space-y-4"}>
             {isDistributor && (
-              <div className="rounded-md border border-[#D5DEDC] bg-white p-3">
+              <div className="flex items-center gap-2.5">
+                <span className={`grid size-7 place-items-center rounded-full text-[13px] font-bold text-white ${stepDone[1] ? "bg-[#1f6b4f]" : "bg-stone-900"}`}>{stepDone[1] ? <Check size={15} strokeWidth={3} /> : 2}</span>
+                <h4 className="text-[17px] font-bold tracking-tight text-stone-900">Entrega e faturamento</h4>
+              </div>
+            )}
+            {isDistributor && (
+              <div>
                 <label htmlFor="signa-end-customer" className="block text-sm font-semibold text-slate-900">Cliente final (registro comercial, não consta na NF-e)</label>
                 <input type="search" aria-label="Pesquisar cliente atendido" placeholder="Pesquisar pelo nome, CNPJ, cidade ou UF" value={endCustomerSearch} onChange={event=>{ setEndCustomerSearch(event.target.value); setPartnerEndCustomerId(""); setEditingEndCustomerId(""); }} className="mt-1.5 w-full rounded-md border border-[#B7C5C3] bg-white px-3 py-2 text-sm text-[#0E191D] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#0E3A31]" />
                 <select id="signa-end-customer" value={partnerEndCustomerId} onChange={event=>{ setPartnerEndCustomerId(event.target.value); setEditingEndCustomerId(""); }} className="mt-1.5 w-full rounded-md border border-[#B7C5C3] bg-white px-3 py-2 text-sm text-[#0E191D] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#0E3A31]">
@@ -1925,7 +2077,7 @@ export function PartnerOrderWorkspace({
               </div>
             )}
             {isDistributor && (billingEnabled || billingLoading) && (
-              <div className="rounded-md border border-[#D5DEDC] bg-white p-3">
+              <div>
                 <fieldset>
                   <legend className="text-sm font-semibold text-[#0E191D]">Faturar para <span className="text-red-700">*</span></legend>
                   <p className="text-xs text-slate-600">Destinatário da nota fiscal</p>
@@ -1993,11 +2145,45 @@ export function PartnerOrderWorkspace({
             <div className="grid gap-2 sm:grid-cols-2">
               {isDistributor && (
                 <PortalField label="Condição de pagamento">
-                  <div className="flex min-h-10 items-center rounded-xl border border-emerald-900/15 bg-[#f7faf8] px-3 py-2.5 text-sm font-semibold text-[#14201d]">
-                    À vista na emissão da NF-e
+                  <div role="radiogroup" aria-label="Condição de pagamento" className="grid grid-cols-2 gap-2">
+                    {([[false, "À vista na NF-e"], [true, "Em uma data"]] as const).map(([value, label]) => (
+                      <button key={label} type="button" role="radio" aria-checked={payOnDate === value} onClick={() => { setPayOnDate(value); setDraftDirty(true); }} className={`flex min-h-11 items-center justify-center gap-2 rounded-[12px] border px-2 text-[14px] font-semibold ${payOnDate === value ? "border-stone-900 bg-stone-900 text-white" : "border-stone-200 bg-white text-stone-700"}`}>
+                        {value && <CalendarDays size={15} aria-hidden />} {label}
+                      </button>
+                    ))}
                   </div>
+                  {payOnDate && (
+                    <>
+                      <input
+                        type="date"
+                        aria-label="Data de pagamento"
+                        className="mt-2"
+                        min={new Date(Date.now() + 86_400_000).toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" })}
+                        value={paymentDate}
+                        onChange={(event) => {
+                          setPaymentDate(event.target.value);
+                          setDraftDirty(true);
+                        }}
+                        required
+                      />
+                      <span className="mt-1 block text-[10px] leading-4 text-stone-500">
+                        A cobrança vence nesta data. A Bispo confere a condição na aprovação do pedido.
+                      </span>
+                    </>
+                  )}
                 </PortalField>
               )}
+              {isDistributor ? (
+                <PortalField label="Entrega">
+                  <div role="radiogroup" aria-label="Entrega" className="grid grid-cols-2 gap-2">
+                    {([["PICKUP", "Retirada na Bispo", Store], ["CUSTOMER_CARRIER", "Transportadora", Truck]] as const).map(([value, label, Icon]) => (
+                      <button key={value} type="button" role="radio" aria-checked={deliveryMode === value} onClick={() => { setDeliveryMode(value); setDraftDirty(true); }} className={`flex min-h-11 items-center justify-center gap-2 rounded-[12px] border px-2 text-[14px] font-semibold ${deliveryMode === value ? "border-stone-900 bg-stone-900 text-white" : "border-stone-200 bg-white text-stone-700"}`}>
+                        <Icon size={15} aria-hidden /> {label}
+                      </button>
+                    ))}
+                  </div>
+                </PortalField>
+              ) : (
               <PortalField label="Entrega">
                 <select
                   value={deliveryMode}
@@ -2012,6 +2198,7 @@ export function PartnerOrderWorkspace({
                   </option>
                 </select>
               </PortalField>
+              )}
               {deliveryMode === "CUSTOMER_CARRIER" && (
                 <PortalField label="Transportadora">
                   <input
@@ -2056,9 +2243,9 @@ export function PartnerOrderWorkspace({
                 onChange={(event) => setNotes(event.target.value)}
               />
             </PortalField>
+            </section>
 
-            {isDistributor && <h4 className="pt-2 font-display text-sm font-semibold text-[#0A0A0A]"><span className="mr-1.5 inline-grid size-5 place-items-center rounded-full bg-[#0A0A0A] text-[11px] text-white">3</span>Conferir e enviar</h4>}
-            {quote && (
+            {quote && !isDistributor && (
               <div className="rounded-2xl bg-stone-950 p-4 text-white">
                 {quote.items.map((item) => {
                   const variant = variants.find(
@@ -2089,6 +2276,61 @@ export function PartnerOrderWorkspace({
               </div>
             )}
 
+            </div>
+            {isDistributor ? (
+              <aside id="signa-step-3" className="scroll-mt-4 lg:sticky lg:top-6 lg:self-start">
+                <div className="rounded-[20px] border border-stone-200 bg-white p-5">
+                  <p className="text-[12px] font-extrabold uppercase tracking-[.07em] text-stone-500">Resumo</p>
+                  {summaryItems.length ? (
+                    <ul className="mt-3 space-y-2.5">
+                      {summaryItems.map((item) => (
+                        <li key={item.key} className="flex justify-between gap-3 text-[14px] text-stone-900">
+                          <span><b className="tabular-nums">{item.quantity}×</b> {item.label}<span className="block text-[12px] text-stone-500">{money.format(item.unit)} cada</span></span>
+                          <span className="font-bold tabular-nums">{money.format(item.total)}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="mt-3 text-[14px] text-stone-500">Escolha produtos e quantidades no catálogo.</p>
+                  )}
+                  <div className="mt-4 border-t border-stone-100 pt-3">
+                    <div className="flex flex-wrap justify-between gap-x-3 text-[13px] text-stone-500">
+                      <span>{summaryUnits} {summaryUnits === 1 ? "unidade" : "unidades"}</span>
+                      <span>{payOnDate && paymentDate ? `Pagamento em ${paymentDate.split("-").reverse().join("/")}` : "À vista na NF-e"}</span>
+                    </div>
+                    <div className="mt-1 flex items-baseline justify-between gap-3">
+                      <span className="text-[14px] font-semibold text-stone-900">Total</span>
+                      <b className="text-[26px] tracking-tight tabular-nums text-stone-900">{money.format(summaryTotal)}</b>
+                    </div>
+                    <p className={`text-[12px] ${quote ? "font-semibold text-[#1f6b4f]" : "text-stone-500"}`}>{quote ? "Valor conferido pela Bispo. Agora você pode enviar." : "Valor final confirmado ao conferir."}</p>
+                  </div>
+                  {error && (
+                    <p role="alert" className="mt-3 flex items-start justify-between gap-2 rounded-[12px] bg-red-50 px-3 py-2 text-[13px] font-semibold text-red-800">
+                      <span>{error}</span>
+                      <button type="button" onClick={() => setError("")} aria-label="Fechar aviso"><X size={14} /></button>
+                    </p>
+                  )}
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void calculateQuote()}
+                    className={`mt-4 flex h-12 w-full items-center justify-center gap-2 rounded-[14px] text-[15px] font-extrabold disabled:opacity-50 ${quote ? "border border-stone-200 bg-white text-stone-900" : "bg-stone-900 text-white hover:bg-stone-800"}`}
+                  >
+                    {quote ? <RefreshCw size={16} /> : <ClipboardCheck size={17} />}
+                    {quote ? "Conferir novamente" : "Conferir pedido"}
+                  </button>
+                  <button
+                    disabled={busy || !quote}
+                    title={quote ? "Enviar pedido para aprovação da Bispo" : "Confira o pedido para liberar o envio"}
+                    className="mt-2 flex h-12 w-full items-center justify-center gap-2 rounded-[14px] bg-stone-900 text-[15px] font-extrabold text-white hover:bg-stone-800 disabled:cursor-not-allowed disabled:border disabled:border-stone-200 disabled:bg-white disabled:text-stone-400"
+                  >
+                    <Send size={15} /> Enviar para aprovação
+                  </button>
+                  <p className="mt-3 text-center text-[12px] text-stone-500">{quote ? "A Bispo aprova, confirma a data e libera a produção." : "Depois de conferir, o botão Enviar é liberado."}</p>
+                  <button type="button" onClick={() => closeOrder()} className="mt-2 w-full text-center text-[13px] font-semibold text-stone-500 underline underline-offset-2">Fechar (o rascunho fica salvo)</button>
+                </div>
+              </aside>
+            ) : (
             <div
               className={`flex flex-wrap items-center justify-end gap-2 ${
                 isDistributor
@@ -2147,6 +2389,8 @@ export function PartnerOrderWorkspace({
               >
                 <Send size={13} /> 2. Enviar pedido
               </button>
+            </div>
+            )}
             </div>
           </form>
         </>

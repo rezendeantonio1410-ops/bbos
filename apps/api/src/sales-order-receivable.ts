@@ -9,6 +9,12 @@ export function resolveSalesOrderDueDate(
   issueDate: Date,
   paymentTerms?: string | null,
 ) {
+  // Data combinada ("Pagamento em 15/01/2027") vale como está.
+  const fixed = String(paymentTerms ?? "").match(/\b(\d{2})\/(\d{2})\/(\d{4})\b/);
+  if (fixed) {
+    const date = new Date(Date.UTC(Number(fixed[3]), Number(fixed[2]) - 1, Number(fixed[1]), 12));
+    if (!Number.isNaN(date.getTime())) return date;
+  }
   const firstTerm = String(paymentTerms ?? "").match(/\b(\d{1,3})\b/);
   const days = Math.min(
     365,

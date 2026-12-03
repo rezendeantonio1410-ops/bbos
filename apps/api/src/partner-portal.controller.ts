@@ -32,6 +32,7 @@ import { buildPartnerPixView } from "./partner-pix";
 import { buildSalesOrderBillingPdf } from "./sales-order-billing-pdf";
 import { pdfContentDisposition } from "./sales-order-pdf-download";
 import { isValidPartnerRequestedReadyDate } from "./partner-ready-date";
+import { partnerPaymentDateTerms } from "./partner-payment-date";
 import { parseSignaReportYear, signaReportYearBounds } from "./signa-report-period";
 import { selectSignaFiscalRecipient } from "./signa-billing-recipient";
 import { parseBillableUnitPrice } from "./partner-price-validation";
@@ -1858,6 +1859,7 @@ export class PartnerPortalController {
       carrierName?: string;
       paymentType?: "CASH" | "TERM";
       paymentTermDays?: number;
+      paymentDate?: string;
       expectedDeliveryDate?: string;
       partnerEndCustomerId?: string | null;
       billingRecipientId?: string;
@@ -2004,10 +2006,20 @@ export class PartnerPortalController {
         "Informe a transportadora escolhida pelo cliente.",
       );
     }
-    const paymentType = body.paymentType === "TERM" ? "TERM" : "CASH";
+    // Data de pagamento combinada (ex.: Signa): o título vence nessa data.
+    let paymentDateTerms: string | null = null;
+    if (body.paymentDate) {
+      try {
+        paymentDateTerms = partnerPaymentDateTerms(body.paymentDate).terms;
+      } catch (error) {
+        throw new BadRequestException((error as Error).message);
+      }
+    }
+    const paymentType = paymentDateTerms || body.paymentType === "TERM" ? "TERM" : "CASH";
     const paymentTermDays = Number(body.paymentTermDays ?? 0);
     if (
       paymentType === "TERM" &&
+      !paymentDateTerms &&
       (!Number.isSafeInteger(paymentTermDays) ||
         paymentTermDays < 1 ||
         paymentTermDays > 365)
@@ -2016,10 +2028,10 @@ export class PartnerPortalController {
         "Informe um prazo de pagamento entre 1 e 365 dias.",
       );
     }
-    const paymentTermsSnapshot =
-      paymentType === "TERM"
+    const paymentTermsSnapshot = paymentDateTerms ??
+      (paymentType === "TERM"
         ? `${paymentTermDays} dias após a emissão da NF-e`
-        : "À vista na emissão da NF-e";
+        : "À vista na emissão da NF-e");
     // The partner's requested ready date is not a Bispo commitment.
     const requestedReadyDate = String(body.expectedDeliveryDate ?? "").trim();
     if (
