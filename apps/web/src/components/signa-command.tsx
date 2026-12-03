@@ -6,8 +6,6 @@ import { MiniBars } from "@/components/overview-kit";
 import { signaMonths } from "@/components/signa-overview";
 import { SignaJourneyBoard } from "@/components/signa-journey";
 import { signaCommand, type CommandOrder, type CommandStage } from "@/lib/signa-command";
-import { bispoWhatsNumber, whatsLink, whatsMessage } from "@/lib/signa-whats";
-import { openWhats } from "@/lib/whatsapp";
 
 const brl = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
 const kg = (v: number) => `${v.toLocaleString("pt-BR", { maximumFractionDigits: 1 })} kg`;
@@ -40,8 +38,8 @@ function Tile({ label, value, sub, cta, onClick, tone }: { label: string; value:
  * com um clique, a jornada dos pedidos, o que precisa da Signa, as compras
  * dos últimos 6 meses e quem mais compra.
  */
-export function SignaCommand({ orders, stages, onFilter, onOpenOrder, partnerName = "Signa", stageLabel = (s) => s }: {
-  orders: CommandOrder[]; stages: readonly CommandStage[]; onFilter: (label: string) => void; onOpenOrder: (id: string) => void; partnerName?: string; stageLabel?: (status: string) => string;
+export function SignaCommand({ orders, stages, onFilter, onOpenOrder }: {
+  orders: CommandOrder[]; stages: readonly CommandStage[]; onFilter: (label: string) => void; onOpenOrder: (id: string) => void;
 }) {
   const c = React.useMemo(() => signaCommand(orders, stages), [orders, stages]);
   const months = React.useMemo(() => signaMonths(orders.filter((o) => o.status !== "CANCELLED")), [orders]);
@@ -49,14 +47,13 @@ export function SignaCommand({ orders, stages, onFilter, onOpenOrder, partnerNam
   const labels = months.map((m) => MON[Number(m.key.slice(5, 7)) - 1] ?? m.key);
   const filter = (label: string) => { onFilter(label); go("pedidos-signa"); };
 
-  const todo: Array<{ key: string; icon: React.ReactNode; tone: string; text: React.ReactNode; cta?: { label: string; onClick: () => void; whats?: boolean } }> = [];
+  const todo: Array<{ key: string; icon: React.ReactNode; tone: string; text: React.ReactNode; cta?: { label: string; onClick: () => void } }> = [];
   if (c.pay.overdueCount) todo.push({ key: "overdue", icon: <CircleAlert size={18} />, tone: "bg-[#fbe5e1] text-[#8f2d1f]", text: <><b>{n(c.pay.overdueCount, "boleto vencido", "boletos vencidos")}</b> · {brl.format(c.pay.overdue)}</>, cta: { label: "Pagar com Pix", onClick: () => go("pagamentos-signa") } });
   if (c.pay.soon.length) todo.push({ key: "soon", icon: <Wallet size={18} />, tone: "bg-[#fdf3e6] text-[#a15c1d]", text: <><b>{n(c.pay.soon.length, "boleto vence", "boletos vencem")} em até 7 dias</b> · primeiro em {String(c.pay.soon[0]!.dueDate).slice(8, 10)}/{String(c.pay.soon[0]!.dueDate).slice(5, 7)}</>, cta: { label: "Ver boletos", onClick: () => go("pagamentos-signa") } });
   if (c.late.length) {
     const first = c.late[0]!;
-    const number = bispoWhatsNumber();
     todo.push({ key: "late", icon: <Clock3 size={18} />, tone: "bg-[#fdf3e6] text-[#a15c1d]", text: <><b>{n(c.late.length, "pedido passou", "pedidos passaram")} da previsão</b> · {first.code} era para {String(first.expectedDeliveryDate).slice(8, 10)}/{String(first.expectedDeliveryDate).slice(5, 7)}</>,
-      cta: number ? { label: "WhatsApp", whats: true, onClick: () => openWhats(whatsLink(number, whatsMessage("LATE", first, stageLabel(first.status), partnerName))) } : { label: "Ver pedido", onClick: () => onOpenOrder(first.id) } });
+      cta: c.late.length === 1 ? { label: "Ver pedido", onClick: () => onOpenOrder(first.id) } : { label: `Ver os ${c.late.length}`, onClick: () => onOpenOrder(first.id) } });
   }
   if (c.readyToShip.length) todo.push({ key: "ship", icon: <Package size={18} />, tone: "bg-[#e3f2e8] text-[#1d5c3a]", text: <><b>{n(c.readyToShip.length, "pedido faturado", "pedidos faturados")}</b> aguardando expedição · NF-e pronta</>, cta: c.readyToShip.length === 1 ? { label: "Ver pedido e NF-e", onClick: () => onOpenOrder(c.readyToShip[0]!.id) } : { label: `Ver os ${c.readyToShip.length}`, onClick: () => filter(stages[5]!.label) } });
   if (c.awaiting) todo.push({ key: "accept", icon: <Clock3 size={18} />, tone: "bg-[#f1f1ee] text-[#55554f]", text: <><b>{n(c.awaiting, "pedido", "pedidos")}</b> aguardando o aceite da Bispo — você é avisado aqui</>, cta: { label: "Ver", onClick: () => filter(stages[0]!.label) } });
@@ -96,7 +93,7 @@ export function SignaCommand({ orders, stages, onFilter, onOpenOrder, partnerNam
                 <li key={t.key} className="flex items-center gap-3 px-4 py-3">
                   <span className={`grid size-9 shrink-0 place-items-center rounded-full ${t.tone}`} aria-hidden>{t.icon}</span>
                   <p className="min-w-0 flex-1 text-[13px] leading-snug text-[#3d3d39]">{t.text}</p>
-                  {t.cta && <button type="button" onClick={t.cta.onClick} className={`shrink-0 rounded-lg px-3 py-2 text-[12.5px] font-bold text-white ${t.cta.whats ? "bg-[#25d366] hover:bg-[#1fb859]" : "bg-[#0A0A0A] hover:bg-[#262626]"}`}>{t.cta.label}</button>}
+                  {t.cta && <button type="button" onClick={t.cta.onClick} className="shrink-0 rounded-lg bg-[#0A0A0A] px-3 py-2 text-[12.5px] font-bold text-white hover:bg-[#262626]">{t.cta.label}</button>}
                 </li>
               ))}
             </ul>

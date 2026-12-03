@@ -347,7 +347,7 @@ export function SignaEnterpriseDashboard({orders:receivedOrders,partnerName,even
       </div>
 
       {isSigna && <SignaMobileNotifications />}
-      <SignaCommand orders={orders} stages={PIPELINE} onFilter={(label)=>{setFilter(label);setShowAllOrders(false);}} onOpenOrder={setOpenOrderId} partnerName={partnerName} stageLabel={(status)=>stages[status]||status}/>
+      <SignaCommand orders={orders} stages={PIPELINE} onFilter={(label)=>{setFilter(label);setShowAllOrders(false);}} onOpenOrder={setOpenOrderId}/>
 
       <section id="pedidos-signa" className="scroll-mt-20 overflow-hidden rounded-xl border border-[#e6e6e1] bg-white" aria-labelledby="pedidos-title">
         <div className="flex flex-wrap items-center justify-between gap-3 px-4 pt-4 sm:px-5">
@@ -431,7 +431,7 @@ export function SignaEnterpriseDashboard({orders:receivedOrders,partnerName,even
         <p className="border-t border-[#ececE7] px-5 py-2.5 text-[11px] text-[#8a8a84]">Consulta dos títulos do contas a receber da Bispo; não substitui extrato bancário ou conciliação do financeiro da Bispo.</p>
       </section>
 
-      {openOrder&&<SignaOrderPanel order={openOrder} stageLabel={stages[openOrder.status]||openOrder.status} events={orderEvents} partnerName={partnerName} onClose={()=>setOpenOrderId(null)}/>}
+      {openOrder&&<SignaOrderPanel order={openOrder} stageLabel={stages[openOrder.status]||openOrder.status} events={orderEvents} onClose={()=>setOpenOrderId(null)}/>}
       <SignaCustomerHistory/>
       <SignaReports/>
     </section>

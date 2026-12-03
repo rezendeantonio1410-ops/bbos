@@ -1,5 +1,3 @@
-import { isLate } from "./signa-whats";
-
 /**
  * Números da Central do parceiro (Signa): o que está em andamento, o que há a
  * pagar, compras do mês comparadas com o MESMO período do mês anterior, a
@@ -15,6 +13,7 @@ export type CommandOrder = {
 export type CommandStage = { label: string; match: (status: string) => boolean };
 
 const DAY = 86_400_000;
+const SENT = new Set(["SHIPPED", "DELIVERED", "CANCELLED"]);
 const brl = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
 const num = (v: unknown) => Number(v || 0);
 /** Data de São Paulo (AAAA-MM-DD) de um instante. */
@@ -61,7 +60,7 @@ export function signaCommand(orders: CommandOrder[], stages: readonly CommandSta
   };
   const readyToShip = live.filter((o) => o.status === "INVOICED" && o.invoiceStatus === "AUTHORIZED");
   const awaiting = journey[0]?.count ?? 0;
-  const late = live.filter((o) => isLate(o, now)).sort((a, b) => String(a.expectedDeliveryDate).localeCompare(String(b.expectedDeliveryDate)));
+  const late = live.filter((o) => o.expectedDeliveryDate && !SENT.has(o.status) && String(o.expectedDeliveryDate).slice(0, 10) < today).sort((a, b) => String(a.expectedDeliveryDate).localeCompare(String(b.expectedDeliveryDate)));
 
   // Quem mais compra (cliente atendido) e notas fiscais.
   const clients = [...live.reduce((m, o) => {
