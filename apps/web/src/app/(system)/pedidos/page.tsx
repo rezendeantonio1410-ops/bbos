@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
 import {
+  AlertTriangle,
   BadgeDollarSign,
   Check,
   ChevronRight,
@@ -21,6 +22,7 @@ import {
   ShieldCheck,
   Trash2,
   Truck,
+  Wallet,
   X,
 } from "lucide-react";
 import { Badge, Card } from "@bbos/ui";
@@ -47,7 +49,8 @@ import {
   hasInvalidSelectedOrderDraftLine,
   isCompleteOrderDraftLine,
 } from "@/lib/order-draft-lines";
-import { orderPaymentDue } from "@/lib/order-payment-due";
+import { orderPaymentDue, type OrderPaymentDue } from "@/lib/order-payment-due";
+import { AnalyticsHero, card, cardLabel } from "@/components/analytics-ui";
 import { deliveryDaysLate, formatDeliveryDate } from "@/lib/delivery-date";
 import { DirectShipmentCard } from "@/components/direct-shipment-card";
 import { OrderTransportDetails, type OrderTransportDetailsData } from "@/components/order-transport-details";
@@ -551,19 +554,6 @@ const statusTone: Record<string, "neutral" | "success" | "warning" | "danger"> =
     CANCELLED: "danger",
   };
 
-// Four stages in process order (SAP Fiori status tabs). Exceptions are row
-// markers, not extra filters.
-const orderStages: Array<{ key: string; label: string; statuses: string[] }> = [
-  { key: "NEW", label: "Novo", statuses: ["DRAFT", "DISTRIBUTOR_APPROVAL", "AWAITING_PAYMENT"] },
-  {
-    key: "PREPARING",
-    label: "Em preparação",
-    statuses: ["CONFIRMED", "RESERVED", "IN_PRODUCTION", "PICKING", "READY_TO_SHIP", "INVOICE_REQUESTED", "INVOICE_ERROR"],
-  },
-  { key: "INVOICED", label: "Faturado", statuses: ["INVOICED", "REEXPEDITION_READY", "SHIPPED"] },
-  { key: "DELIVERED", label: "Entregue", statuses: ["DELIVERED"] },
-];
-
 type OrderException = { label: string; tone: "danger" | "warning" };
 
 const orderException = (order: Order, now = Date.now()): OrderException | null => {
@@ -583,6 +573,70 @@ const orderException = (order: Order, now = Date.now()): OrderException | null =
 };
 
 type OrderSortKey = "code" | "orderedAt" | "customer" | "totalAmount";
+
+// Recebimento em aberto do pedido (não pago e não cancelado), com a cor do vencimento.
+const openPayment = (order: Order, now = new Date()): OrderPaymentDue | null =>
+  order.status === "CANCELLED" || order.payment?.status === "PAID" ? null : orderPaymentDue(order.payment?.dueDate, now);
+
+// Visões da lista: as abas e os 4 cartões do topo filtram por uma delas.
+type OrderView = "OPEN" | "ACTION" | "DELIVERED" | "ALL" | "DUE7" | "OVERDUE";
+const orderViews: Record<OrderView, (order: Order) => boolean> = {
+  OPEN: (order) => !["DELIVERED", "CANCELLED"].includes(order.status),
+  ACTION: (order) => Boolean(orderException(order)) || openPayment(order)?.tone === "overdue",
+  DELIVERED: (order) => order.status === "DELIVERED",
+  ALL: () => true,
+  DUE7: (order) => ["today", "soon"].includes(openPayment(order)?.tone ?? ""),
+  OVERDUE: (order) => openPayment(order)?.tone === "overdue",
+};
+const orderTabs: Array<{ key: OrderView; label: string }> = [
+  { key: "OPEN", label: "Em andamento" },
+  { key: "ACTION", label: "Precisam de ação" },
+  { key: "DELIVERED", label: "Entregues" },
+  { key: "ALL", label: "Todos" },
+];
+
+// Data curta: "hoje", "ontem" ou dd/mm (com o ano só se for outro ano).
+const shortOrderDate = (value: string, now = new Date()) => {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "—";
+  const day = (d: Date) => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());
+  const diff = Math.round((day(now) - day(date)) / 86_400_000);
+  if (diff === 0) return "hoje";
+  if (diff === 1) return "ontem";
+  return date.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit", ...(date.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }) });
+};
+
+function PaymentCell({ order }: { order: Order }) {
+  const paidAt = formatPaymentDate(order.payment?.paidAt);
+  if (order.payment?.status === "PAID" && paidAt) {
+    return <span className="inline-flex items-center gap-1 whitespace-nowrap text-[#1f6b4f]"><Check size={13} strokeWidth={3} /> Pago {paidAt}</span>;
+  }
+  const due = openPayment(order);
+  if (!due) return <span className="text-stone-400">—</span>;
+  if (due.tone === "overdue") {
+    return <span title="Conta a receber vencida" className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-red-50 px-2 py-0.5 font-bold text-red-700"><AlertTriangle size={12} /> {due.label}</span>;
+  }
+  if (due.tone === "later") return <span title="Conta a receber em aberto" className="whitespace-nowrap text-stone-500">{due.label}</span>;
+  return <span title="Conta a receber em aberto" className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-amber-50 px-2 py-0.5 font-semibold text-amber-800"><Clock3 size={12} /> {due.label}</span>;
+}
+
+// Faixa à esquerda da linha: vermelho = vencido ou problema; amarelo = atenção.
+const rowMarker = (order: Order) => {
+  const exception = orderException(order);
+  if (openPayment(order)?.tone === "overdue" || exception?.tone === "danger") return "inset 4px 0 0 #dc2626";
+  if (exception) return "inset 4px 0 0 #d97706";
+  return undefined;
+};
+
+function OrderKpi({ icon, label, value, note, tone, active, onClick }: { icon: ReactNode; label: string; value: string; note: string; tone?: "red" | "amber"; active: boolean; onClick: () => void }) {
+  return (
+    <button type="button" aria-pressed={active} onClick={onClick} className={`${card} min-w-0 p-4 text-left transition hover:border-stone-300 hover:shadow-sm ${active ? "ring-2 ring-stone-900" : ""}`}>
+      <span className={`${cardLabel} flex items-center gap-1.5`}>{icon}{label}</span>
+      <span className={`mt-1 block truncate text-[22px] font-extrabold leading-tight tracking-tight tabular-nums sm:text-[27px] ${tone === "red" ? "text-red-700" : ""}`}>{value}</span>
+      <span className={`mt-0.5 block text-[12.5px] ${tone === "red" ? "text-red-700" : tone === "amber" ? "text-amber-700" : "text-stone-500"}`}>{note}</span>
+    </button>
+  );
+}
 
 const overdueTerminalStatuses = new Set(["SHIPPED", "DELIVERED", "CANCELLED"]);
 
@@ -665,8 +719,7 @@ export default function OrdersPage() {
   const [canPrepareReexpedition, setCanPrepareReexpedition] = useState(false);
   const [selected, setSelected] = useState<Order | null>(null);
   const openOrderId = useRef<string | null>(null);
-  const [stage, setStage] = useState("ALL");
-  const [onlyExceptions, setOnlyExceptions] = useState(false);
+  const [stage, setStage] = useState<OrderView>("OPEN");
   const [onlySamples, setOnlySamples] = useState(false);
   // Central "Emitir NF-e": show orders ready for NF-e and open the order when only one waits.
   const [onlyReadyToInvoice, setOnlyReadyToInvoice] = useState(false);
@@ -760,9 +813,10 @@ export default function OrdersPage() {
       setCreating("COMMERCIAL");
     }
     if (searchParams.get("filtro") === "atrasados") {
-      setOnlyExceptions(true);
+      setStage("ACTION");
     }
     if (searchParams.get("filtro") === "emitir-nf") {
+      setStage("ALL");
       setOnlyReadyToInvoice(true);
       openReadyToInvoice.current = true;
     }
@@ -814,10 +868,9 @@ export default function OrdersPage() {
 
   const visible = useMemo(() => {
     const term = search.trim().toLocaleLowerCase("pt-BR");
-    const stageDef = orderStages.find((item) => item.key === stage);
+    const inView = orderViews[stage];
     const list = orders.filter((item) => {
-      if (stageDef && !stageDef.statuses.includes(displayStatus(item))) return false;
-      if (onlyExceptions && !orderException(item)) return false;
+      if (!inView(item)) return false;
       if (onlyReadyToInvoice && item.status !== "READY_TO_SHIP") return false;
       if (onlySamples && item.orderType !== "SAMPLE") return false;
       if (!term) return true;
@@ -843,7 +896,7 @@ export default function OrdersPage() {
           : String(x).localeCompare(String(y), "pt-BR");
       return sort.dir === "asc" ? result : -result;
     });
-  }, [orders, stage, onlyExceptions, onlyReadyToInvoice, onlySamples, search, sort]);
+  }, [orders, stage, onlyReadyToInvoice, onlySamples, search, sort]);
 
   useEffect(() => {
     if (!openOrderId.current || !orders.length) return;
@@ -865,17 +918,24 @@ export default function OrdersPage() {
       }, delay);
     }
   }, [orders]);
-  const exceptionCount = orders.filter((item) => orderException(item)).length;
   const sortBy = (key: OrderSortKey) =>
     setSort((current) =>
       current.key === key
         ? { key, dir: current.dir === "asc" ? "desc" : "asc" }
         : { key, dir: key === "orderedAt" || key === "totalAmount" ? "desc" : "asc" },
     );
-  const open = orders.filter(
-    (item) => !["DELIVERED", "CANCELLED", "SHIPPED"].includes(item.status),
-  );
-  const commercialOpen = open.filter((item) => item.orderType !== "SAMPLE");
+  const sum = (list: Order[]) => list.reduce((total, item) => total + Number(item.totalAmount), 0);
+  const inProgress = orders.filter(orderViews.OPEN);
+  const needAction = orders.filter(orderViews.ACTION);
+  const dueSoon = orders.filter(orderViews.DUE7);
+  const overdue = orders.filter(orderViews.OVERDUE);
+  const noDeliveryRecord = needAction.filter((item) => orderException(item)?.label.startsWith("Entrega não registrada")).length;
+  const actionNote = [
+    noDeliveryRecord ? `${noDeliveryRecord} entrega${noDeliveryRecord > 1 ? "s" : ""} sem registro` : "",
+    overdue.length ? `${overdue.length} vencido${overdue.length > 1 ? "s" : ""}` : "",
+    needAction.length - noDeliveryRecord - overdue.length > 0 ? `${needAction.length - noDeliveryRecord - overdue.length} outro${needAction.length - noDeliveryRecord - overdue.length > 1 ? "s" : ""}` : "",
+  ].filter(Boolean).join(" · ") || "nada pendente";
+  const pick = (view: OrderView) => setStage((current) => (current === view && view !== "OPEN" ? "OPEN" : view));
   const deliveryIssues = orders.filter(hasOpenDeliveryException);
   const firstDeliveryIssue = deliveryIssues[0];
   const action = async (order: Order, endpoint: string) => {
@@ -910,26 +970,23 @@ export default function OrdersPage() {
   };
 
   return (
-    <div className="mx-auto max-w-[1600px]">
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-bold tracking-tight">Pedidos</h1>
-        <div className="flex flex-wrap gap-2">
-          <button
-            data-bbos-write-action
-            onClick={() => openNewOrder("SAMPLE")}
-            className="flex min-h-10 items-center gap-2 rounded-lg border border-stone-200 bg-white px-3 text-xs font-semibold text-stone-800 hover:bg-stone-50"
-          >
-            <PackagePlus size={15} /> Amostra
-          </button>
-          <button
-            data-bbos-write-action
-            onClick={() => openNewOrder("COMMERCIAL")}
-            className="flex min-h-10 items-center gap-2 rounded-lg bg-forest-900 px-4 text-xs font-bold text-white"
-          >
-            <Plus size={15} /> Novo pedido
-          </button>
-        </div>
-      </header>
+    <div className="mx-auto max-w-[1600px] pb-24">
+      <AnalyticsHero eyebrow="Vendas" title="Pedidos" question="Algum pedido precisa de mim?" photo="/brand/story/parana-solo-basalto.webp" position="center 55%">
+        <button
+          data-bbos-write-action
+          onClick={() => openNewOrder("SAMPLE")}
+          className="inline-flex min-h-10 items-center gap-1.5 rounded-[12px] bg-white/15 px-3 text-[13px] font-bold text-white backdrop-blur hover:bg-white/25"
+        >
+          <PackagePlus size={15} /> Amostra
+        </button>
+        <button
+          data-bbos-write-action
+          onClick={() => openNewOrder("COMMERCIAL")}
+          className="inline-flex min-h-10 items-center gap-1.5 rounded-[12px] bg-white px-3.5 text-[13px] font-extrabold text-stone-900 hover:bg-stone-100"
+        >
+          <Plus size={15} /> Novo pedido
+        </button>
+      </AnalyticsHero>
 
       {message && (
         <div role="status" className="mt-4 rounded-lg border border-forest-100 bg-forest-50 px-3 py-2 text-xs font-semibold text-forest-800">
@@ -959,50 +1016,38 @@ export default function OrdersPage() {
         </button>
       )}
 
-      <dl className="mt-4 grid grid-cols-3 divide-x divide-stone-100 rounded-xl border border-stone-200 bg-white">
-        <div className="px-4 py-3">
-          <dt className="text-[11px] text-stone-500">Em aberto</dt>
-          <dd className="mt-0.5 text-lg font-bold tabular-nums">{open.length}</dd>
-        </div>
-        <div className="px-4 py-3">
-          <dt className="text-[11px] text-stone-500">Valor em carteira</dt>
-          <dd className="mt-0.5 truncate text-lg font-bold tabular-nums">
-            {money.format(
-              commercialOpen.reduce((sum, item) => sum + Number(item.totalAmount), 0),
-            )}
-          </dd>
-        </div>
-        <div className="px-4 py-3">
-          <dt className="text-[11px] text-stone-500">Exceções</dt>
-          <dd className="mt-0.5">
-            <button
-              type="button"
-              onClick={() => setOnlyExceptions((value) => !value)}
-              className={`text-lg font-bold tabular-nums ${exceptionCount ? "text-amber-800 underline decoration-amber-300 underline-offset-4" : ""}`}
-            >
-              {exceptionCount}
-            </button>
-          </dd>
-        </div>
-      </dl>
+      <div className="mt-4 grid grid-cols-2 gap-3 xl:grid-cols-4">
+        <OrderKpi icon={<Truck size={13} />} label="Em andamento" value={String(inProgress.length)} note={`${money.format(sum(inProgress))} a entregar`} active={stage === "OPEN"} onClick={() => pick("OPEN")} />
+        <OrderKpi icon={<AlertTriangle size={13} />} label="Precisam de ação" value={String(needAction.length)} note={actionNote} tone={needAction.length ? "amber" : undefined} active={stage === "ACTION"} onClick={() => pick("ACTION")} />
+        <OrderKpi icon={<Clock3 size={13} />} label="A receber em 7 dias" value={money.format(sum(dueSoon))} note={`${dueSoon.length} pedido${dueSoon.length === 1 ? "" : "s"}`} active={stage === "DUE7"} onClick={() => pick("DUE7")} />
+        <OrderKpi icon={<Wallet size={13} />} label="Vencidos" value={money.format(sum(overdue))} note={overdue.length ? `${overdue.length} pedido${overdue.length === 1 ? "" : "s"} · cobrar` : "nenhum"} tone={overdue.length ? "red" : undefined} active={stage === "OVERDUE"} onClick={() => pick("OVERDUE")} />
+      </div>
 
-      <section className="mt-4 overflow-hidden rounded-xl border border-stone-200 bg-white" aria-label="Lista de pedidos">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-100 px-3 py-2.5">
-          <div role="group" aria-label="Etapas do pedido" className="flex gap-1 overflow-x-auto">
-            {[{ key: "ALL", label: "Todos", count: orders.length }, ...orderStages.map((item) => ({ key: item.key, label: item.label, count: orders.filter((order) => item.statuses.includes(displayStatus(order))).length }))].map((item) => (
-              <button
-                key={item.key}
-                type="button"
-                aria-pressed={stage === item.key}
-                onClick={() => setStage(item.key)}
-                className={`flex min-h-9 shrink-0 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold ${stage === item.key ? "bg-forest-900 text-white" : "text-stone-600 hover:bg-stone-50"}`}
-              >
-                {item.label}
-                <span className={`rounded px-1.5 text-[10px] tabular-nums ${stage === item.key ? "bg-white/20" : "bg-stone-100 text-stone-500"}`}>{item.count}</span>
+      <section className={`${card} mt-4 overflow-hidden`} aria-label="Lista de pedidos">
+        <div className="flex flex-wrap items-center gap-2 border-b border-stone-100 p-3">
+          <div role="group" aria-label="Visão da lista" className="flex gap-1 overflow-x-auto">
+            {orderTabs.map((item) => {
+              const active = stage === item.key;
+              return (
+                <button
+                  key={item.key}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => setStage(item.key)}
+                  className={`inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-[12px] px-3 text-[13.5px] font-bold ${active ? "bg-stone-900 text-white" : "text-stone-600 hover:bg-stone-50"}`}
+                >
+                  {item.label}
+                  <span className={`rounded-full px-1.5 text-[11.5px] tabular-nums ${active ? "bg-white/20" : "bg-stone-100 text-stone-500"}`}>{orders.filter(orderViews[item.key]).length}</span>
+                </button>
+              );
+            })}
+            {(stage === "DUE7" || stage === "OVERDUE") && (
+              <button type="button" aria-pressed="true" onClick={() => setStage("OPEN")} className={`inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-[12px] px-3 text-[13.5px] font-bold ${stage === "OVERDUE" ? "bg-red-700 text-white" : "bg-amber-600 text-white"}`}>
+                {stage === "OVERDUE" ? "Vencidos" : "A receber em 7 dias"} ✕
               </button>
-            ))}
+            )}
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="ml-auto flex w-full flex-wrap items-center gap-2 sm:w-auto">
             {onlyReadyToInvoice && (
               <button
                 type="button"
@@ -1015,28 +1060,20 @@ export default function OrdersPage() {
             )}
             <button
               type="button"
-              aria-pressed={onlyExceptions}
-              onClick={() => setOnlyExceptions((value) => !value)}
-              className={`min-h-9 rounded-lg border px-3 text-xs font-semibold ${onlyExceptions ? "border-amber-300 bg-amber-50 text-amber-900" : "border-stone-200 text-stone-600"}`}
-            >
-              Só exceções{exceptionCount ? ` (${exceptionCount})` : ""}
-            </button>
-            <button
-              type="button"
               aria-pressed={onlySamples}
               onClick={() => setOnlySamples((value) => !value)}
-              className={`min-h-9 rounded-lg border px-3 text-xs font-semibold ${onlySamples ? "border-forest-200 bg-forest-50 text-forest-900" : "border-stone-200 text-stone-600"}`}
+              className={`min-h-10 rounded-[12px] border px-3 text-[13px] font-semibold ${onlySamples ? "border-forest-200 bg-forest-50 text-forest-900" : "border-stone-200 text-stone-600"}`}
             >
               Amostras
             </button>
-            <label className="flex min-h-9 items-center gap-2 rounded-lg border border-stone-200 px-2.5">
+            <label className="flex min-h-10 flex-1 items-center gap-2 rounded-[12px] border border-stone-200 px-3 sm:w-64 sm:flex-none">
               <Search size={14} className="text-stone-400" aria-hidden />
               <span className="sr-only">Buscar pedido ou cliente</span>
               <input
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
                 placeholder="Buscar pedido ou cliente"
-                className="w-44 bg-transparent text-xs outline-none"
+                className="w-full bg-transparent text-[13px] outline-none"
               />
             </label>
           </div>
@@ -1047,12 +1084,13 @@ export default function OrdersPage() {
             const exception = orderException(order);
             return (
               <li key={order.id}>
-                <button type="button" onClick={() => setSelected(order)} className="grid w-full grid-cols-[1fr_auto] gap-x-3 gap-y-0.5 px-3 py-2.5 text-left">
-                  <span className="font-semibold">{order.orderNumber ?? order.code}</span>
-                  <span className="font-semibold tabular-nums">{money.format(Number(order.totalAmount))}</span>
-                  <span className="truncate text-xs text-stone-500">{order.customer.name}</span>
+                <button type="button" onClick={() => setSelected(order)} style={{ boxShadow: rowMarker(order) }} className="grid w-full grid-cols-[1fr_auto] gap-x-3 gap-y-1 px-4 py-3 text-left">
+                  <span className="font-bold text-[#1f5f8b]">{order.orderNumber ?? order.code}</span>
+                  <span className="font-bold tabular-nums">{money.format(Number(order.totalAmount))}</span>
+                  <span className="truncate text-[13px] text-stone-600">{order.customer.name} · {shortOrderDate(order.orderedAt)}</span>
                   <span className="text-right"><Status status={displayStatus(order)} /></span>
-                  {exception && <span className={`col-span-2 text-[11px] font-semibold ${exception.tone === "danger" ? "text-red-700" : "text-amber-800"}`}>{exception.label}</span>}
+                  {exception && <span className={`col-span-2 flex items-center gap-1 text-[12px] font-semibold ${exception.tone === "danger" ? "text-red-700" : "text-amber-800"}`}><AlertTriangle size={12} />{exception.label}</span>}
+                  <span className="col-span-2 text-[12.5px]"><PaymentCell order={order} /></span>
                 </button>
               </li>
             );
@@ -1061,43 +1099,40 @@ export default function OrdersPage() {
 
         <div className="hidden max-h-[calc(100vh-17rem)] overflow-auto md:block">
           <table className="w-full min-w-[860px] text-left text-sm">
-            <thead className="sticky top-0 z-10 bg-stone-50 text-[11px] text-stone-500 shadow-[0_1px_0_#ece9e4]">
+            <thead className="sticky top-0 z-10 bg-stone-50 text-[11px] font-extrabold uppercase tracking-[.06em] text-stone-500 shadow-[0_1px_0_#ece9e4]">
               <tr>
                 {([["Pedido", "code"], ["Cliente", "customer"], ["Data", "orderedAt"], ["Valor", "totalAmount"]] as Array<[string, OrderSortKey]>).map(([label, key]) => (
-                  <th key={key} scope="col" aria-sort={sort.key === key ? (sort.dir === "asc" ? "ascending" : "descending") : "none"} className={`px-3 py-2 font-medium ${key === "totalAmount" ? "text-right" : ""}`}>
-                    <button type="button" onClick={() => sortBy(key)} className="inline-flex items-center gap-1 hover:text-stone-900">
+                  <th key={key} scope="col" aria-sort={sort.key === key ? (sort.dir === "asc" ? "ascending" : "descending") : "none"} className={`py-2.5 ${key === "code" ? "pl-5 pr-3" : "px-3"} ${key === "totalAmount" ? "text-right" : ""}`}>
+                    <button type="button" onClick={() => sortBy(key)} className="inline-flex items-center gap-1 uppercase tracking-[.06em] hover:text-stone-900">
                       {label}
                       <span aria-hidden className="text-[9px]">{sort.key === key ? (sort.dir === "asc" ? "▲" : "▼") : "↕"}</span>
                     </button>
                   </th>
                 ))}
-                <th scope="col" className="px-3 py-2 font-medium">Situação</th>
-                <th scope="col" className="px-3 py-2 font-medium">Pagamento</th>
-                <th scope="col" className="px-3 py-2 font-medium">Atenção</th>
-                <th scope="col" className="px-3 py-2 font-medium"><span className="sr-only">Ações</span></th>
+                <th scope="col" className="px-3 py-2.5 pl-6">Situação</th>
+                <th scope="col" className="px-3 py-2.5">Pagamento</th>
+                <th scope="col" className="px-3 py-2.5"><span className="sr-only">Ações</span></th>
               </tr>
             </thead>
             <tbody className="divide-y divide-stone-100">
               {visible.map((order) => {
                 const compactShipmentException = hasOpenDeliveryException(order);
                 const exception = orderException(order);
-                const paymentDate = formatPaymentDate(order.payment?.paidAt);
-                const paymentConfirmed = order.payment?.status === "PAID" && Boolean(paymentDate);
-                const paymentDue = paymentConfirmed ? null : orderPaymentDue(order.payment?.dueDate);
+                const showException = exception && exception.label !== (statusLabel[displayStatus(order)] ?? "");
                 return (
                   <tr
                     key={order.id}
                     onClick={() => setSelected(order)}
                     className={`cursor-pointer hover:bg-stone-50 ${compactShipmentException ? "bg-red-50/40" : ""}`}
                   >
-                    <td className="whitespace-nowrap px-3 py-2">
+                    <td className="whitespace-nowrap py-3 pl-5 pr-3" style={{ boxShadow: rowMarker(order) }}>
                       <button
                         type="button"
                         onClick={(event) => {
                           event.stopPropagation();
                           setSelected(order);
                         }}
-                        className="font-semibold underline decoration-stone-300 underline-offset-4 hover:decoration-stone-800"
+                        className="font-bold text-[#1f5f8b] hover:underline hover:underline-offset-4"
                       >
                         {order.orderNumber ?? order.code}
                       </button>
@@ -1109,36 +1144,20 @@ export default function OrdersPage() {
                         return <span title={`Envio direto ${direct.partnerName} para ${direct.city}/${direct.state} · ${state.label}`} className={`ml-1.5 rounded px-1.5 py-0.5 text-[9px] font-bold uppercase ${state.tone === "done" ? "bg-emerald-50 text-emerald-800" : state.tone === "ready" ? "bg-sky-50 text-sky-800" : "bg-amber-50 text-amber-900"}`}>Envio direto · {direct.state}</span>;
                       })()}
                     </td>
-                    <td className="max-w-[15rem] px-3 py-2" title={order.customer.name}>
-                      <span className="block truncate text-stone-800">{order.customer.name}</span>
-                      {order.salesChannel?.name && <span className="block truncate text-[10px] text-stone-500">{order.salesChannel.name}</span>}
+                    <td className="max-w-[16rem] px-3 py-3" title={order.customer.name}>
+                      <span className="block truncate font-semibold text-stone-900">{order.customer.name}</span>
+                      {order.salesChannel?.name && <span className="block truncate text-[12px] text-stone-500">{order.salesChannel.name}</span>}
                     </td>
-                    <td className="whitespace-nowrap px-3 py-2 tabular-nums text-stone-600">{new Date(order.orderedAt).toLocaleDateString("pt-BR")}</td>
-                    <td className="whitespace-nowrap px-3 py-2 text-right font-semibold tabular-nums">{money.format(Number(order.totalAmount))}</td>
-                    <td className="whitespace-nowrap px-3 py-2">
+                    <td className="whitespace-nowrap px-3 py-3 tabular-nums text-stone-600" title={new Date(order.orderedAt).toLocaleDateString("pt-BR")}>{shortOrderDate(order.orderedAt)}</td>
+                    <td className="whitespace-nowrap px-3 py-3 text-right font-bold tabular-nums">{money.format(Number(order.totalAmount))}</td>
+                    <td className="whitespace-nowrap px-3 py-3 pl-6">
                       <Status status={displayStatus(order)} />
-                      {order.shipment && (
-                        <span className="mt-0.5 block text-[10px] text-stone-500">
+                      {order.shipment && !showException && (
+                        <span className="mt-0.5 block text-[11px] text-stone-500">
                           {shipmentStatusLabel[order.shipment.status] ?? "Frete em acompanhamento"}
                         </span>
                       )}
-                    </td>
-                    <td className="px-3 py-2 text-xs text-stone-600">
-                      {paymentConfirmed ? (
-                        <span className="inline-flex items-center gap-1 whitespace-nowrap text-emerald-800"><Check size={12} strokeWidth={3} /> Pago {paymentDate}</span>
-                      ) : paymentDue ? (
-                        <span
-                          className={`whitespace-nowrap ${paymentDue.tone === "upcoming" ? "text-amber-800" : "font-semibold text-red-700"}`}
-                          title="Conta a receber em aberto"
-                        >
-                          {paymentDue.label}
-                        </span>
-                      ) : (
-                        <span className="text-stone-400">—</span>
-                      )}
-                    </td>
-                    <td className="px-3 py-2 text-xs">
-                      {exception && exception.label !== (statusLabel[displayStatus(order)] ?? "") ? (
+                      {showException && (
                         <button
                           type="button"
                           title="Abrir e resolver"
@@ -1147,14 +1166,17 @@ export default function OrdersPage() {
                             event.stopPropagation();
                             setSelected(order);
                           }}
-                          className={`inline-flex items-center gap-1 whitespace-nowrap rounded px-1.5 py-0.5 font-semibold hover:underline ${exception.tone === "danger" ? "bg-red-50 text-red-800" : "bg-amber-50 text-amber-900"}`}
+                          className={`mt-1 flex items-center gap-1 text-[12px] font-semibold hover:underline ${exception.tone === "danger" ? "text-red-700" : "text-amber-800"}`}
                         >
-                          {exception.tone === "danger" ? <ShieldAlert size={12} /> : <Clock3 size={12} />}
+                          {exception.tone === "danger" ? <ShieldAlert size={12} /> : <AlertTriangle size={12} />}
                           {exception.label}
                         </button>
-                      ) : null}
+                      )}
                     </td>
-                    <td className="px-3 py-2" onClick={(event) => event.stopPropagation()}>
+                    <td className="px-3 py-3 text-[13px]">
+                      <PaymentCell order={order} />
+                    </td>
+                    <td className="px-3 py-3 pr-4" onClick={(event) => event.stopPropagation()}>
                       <span className="flex items-center justify-end gap-1.5 whitespace-nowrap">
                         {order.status === "DRAFT" && canEditOrders && (
                           <button type="button" onClick={() => setEditing(order)} aria-label={`Editar ${order.orderNumber ?? order.code}`} className="rounded-md p-1.5 text-stone-500 hover:bg-stone-100 hover:text-stone-900">
@@ -1187,8 +1209,8 @@ export default function OrdersPage() {
               type="button"
               onClick={() => {
                 setStage("ALL");
-                setOnlyExceptions(false);
                 setOnlySamples(false);
+                setOnlyReadyToInvoice(false);
                 setSearch("");
               }}
               className="mt-2 text-xs font-semibold underline"
@@ -1197,7 +1219,13 @@ export default function OrdersPage() {
             </button>
           </div>
         )}
-        <p className="border-t border-stone-100 px-3 py-2 text-[11px] text-stone-400">{visible.length} de {orders.length} pedidos</p>
+        <div className="flex flex-wrap justify-between gap-x-4 gap-y-1 border-t border-stone-100 bg-stone-50/70 px-5 py-2.5 text-[13px] text-stone-600">
+          <span><b>{visible.length} {visible.length === 1 ? "pedido" : "pedidos"}</b> nesta visão</span>
+          <span>
+            Total <b className="tabular-nums text-stone-900">{money.format(sum(visible))}</b> · a receber{" "}
+            <b className="tabular-nums text-stone-900">{money.format(sum(visible.filter((item) => openPayment(item))))}</b>
+          </span>
+        </div>
       </section>
 
       {creating && (

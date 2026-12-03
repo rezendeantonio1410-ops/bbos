@@ -24,7 +24,21 @@ export function recordRouteVisit(path: string): FrictionSignal {
   recent.push({ path, at: now });
   window.localStorage.setItem(KEY, JSON.stringify(recent.slice(-80)));
   const visits = recent.filter((visit) => visit.path === path).length;
-  if (visits >= 3) {
+  // O aviso aparece no máximo uma vez por dia em cada área.
+  const shownKey = `bbos:intelligence:shown:${path}`;
+  const today = new Date().toLocaleDateString("sv-SE");
+  let shownToday = false;
+  try {
+    shownToday = window.localStorage.getItem(shownKey) === today;
+  } catch {
+    shownToday = false;
+  }
+  if (visits >= 3 && !shownToday) {
+    try {
+      window.localStorage.setItem(shownKey, today);
+    } catch {
+      // sem armazenamento: só mostra o aviso
+    }
     return {
       repeated: true,
       visits,

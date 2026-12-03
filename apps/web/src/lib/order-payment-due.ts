@@ -1,7 +1,10 @@
 // Situação do recebimento de um pedido ainda não pago, para a coluna "Pagamento".
+// Cor com significado: vencido (vermelho), vence hoje ou em até 7 dias
+// (amarelo) e vencimento ainda longe (cinza, sem alarme).
 export type OrderPaymentDue = {
   label: string;
-  tone: "overdue" | "today" | "upcoming";
+  tone: "overdue" | "today" | "soon" | "later";
+  days: number;
 };
 
 function utcDay(value: Date) {
@@ -21,13 +24,10 @@ export function orderPaymentDue(
   if (Number.isNaN(due.getTime())) return null;
   // O vencimento é gravado como data (meia-noite UTC); "hoje" é o dia local.
   const days = Math.round((utcDay(due) - localDay(now)) / 86_400_000);
-  const date = due.toLocaleDateString("pt-BR", {
-    timeZone: "UTC",
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
-  });
-  if (days < 0) return { label: `Vencido ${date}`, tone: "overdue" };
-  if (days === 0) return { label: `Vence hoje`, tone: "today" };
-  return { label: `Vence ${date}`, tone: "upcoming" };
+  if (days < 0) return { label: `Vencido há ${-days} ${days === -1 ? "dia" : "dias"}`, tone: "overdue", days };
+  if (days === 0) return { label: "Vence hoje", tone: "today", days };
+  if (days <= 7) return { label: days === 1 ? "Vence amanhã" : `Vence em ${days} dias`, tone: "soon", days };
+  const sameYear = due.getUTCFullYear() === now.getFullYear();
+  const date = due.toLocaleDateString("pt-BR", { timeZone: "UTC", day: "2-digit", month: "2-digit", ...(sameYear ? {} : { year: "numeric" }) });
+  return { label: `Vence ${date}`, tone: "later", days };
 }
