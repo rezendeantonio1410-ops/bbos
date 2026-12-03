@@ -8,6 +8,7 @@ import { SellerPortfolioService } from "./seller-portfolio.service";
 import { distanceKm } from "./nearby";
 import { buildSellerBi, buildSellerHome, type BiDay, type HomeCustomer, type HomeItem, type HomeOrder, type HomeReceivable } from "./seller-home";
 import { customerBrief, dayReview, lunchNudge, pickReminders, type ReminderRow } from "./field-coach";
+import { buildFieldAnalytics, type AnalyticsCustomer, type AnalyticsProspect } from "./field-analytics";
 import { FIELD_CONSENT_VERSION, daySummary, dayInsights, parseDayAction, parsePoints, placeHere, type GpsPoint, type Place } from "./field-day";
 
 const DAY = 86_400_000;
@@ -375,7 +376,7 @@ export class FieldController {
     );
     const userId = String(userIdParam ?? team[0]?.userId ?? "");
     if (!userId) return { team: [], days: [], selected: null };
-    const span = [1, 7, 30].includes(Number(daysParam)) ? Number(daysParam) : 1;
+    const span = [1, 7, 30, 90].includes(Number(daysParam)) ? Number(daysParam) : 1;
     const ref = /^\d{4}-\d{2}-\d{2}$/.test(String(dateParam ?? "")) ? new Date(`${dateParam}T12:00:00Z`) : new Date();
     const to = new Date(saoPauloDayStart(ref).getTime() + DAY);
     const from = new Date(to.getTime() - span * DAY);
@@ -397,6 +398,60 @@ export class FieldController {
       totals: { ...totals, km: Math.round(totals.km * 10) / 10, revenuePerKm: totals.km > 0 ? Math.round(totals.revenue / totals.km) : null, kmPerVisit: totals.visits ? Math.round((totals.km / totals.visits) * 10) / 10 : null },
       days,
     };
+  }
+
+  /**
+   * Painel de análise da Equipe em campo (liderança): trajetos e paradas no
+   * mapa, clientes e prospects, cada dia em números e a cobertura por cidade.
+   */
+  @Get("analytics")
+  @Header("Cache-Control", "private, no-store")
+  async analytics(@Req() req: Request, @Query("userId") userIdParam?: string, @Query("days") daysParam?: string) {
+    const actor = await this.actor(req);
+    if (!["ADMIN", "EXECUTIVE"].includes(String(actor.role))) throw new ForbiddenException("Painel disponível para a liderança.");
+    const team = await this.db.$queryRawUnsafe<Array<{ userId: string; name: string | null }>>(
+      `SELECT "userId",MAX("userName") AS name FROM "FieldDay" WHERE "companyId"=$1 GROUP BY "userId" ORDER BY MAX("startedAt") DESC`,
+      actor.companyId,
+    );
+    const teamList = team.map((t) => ({ userId: t.userId, name: t.name ?? "Vendedor" }));
+    const span = [1, 7, 30, 90].includes(Number(daysParam)) ? Number(daysParam) : 30;
+    const userId = String(userIdParam ?? teamList[0]?.userId ?? "");
+    const now = new Date();
+    const to = new Date(saoPauloDayStart(now).getTime() + DAY);
+    const from = new Date(to.getTime() - span * DAY);
+    const [rows, customers, prospects] = await Promise.all([
+      userId
+        ? this.db.$queryRawUnsafe<DayRow[]>(
+            `SELECT id,"userId","userName",status,"startedAt","endedAt","pausedAt","pausedMinutes"::float AS "pausedMinutes",km::float AS km,"consentVersion","lunchAt","pauseKind"
+               FROM "FieldDay" WHERE "companyId"=$1 AND "userId"=$2 AND "startedAt">=$3 AND "startedAt"<$4 ORDER BY "startedAt"`,
+            actor.companyId, userId, from, to,
+          )
+        : Promise.resolve([] as DayRow[]),
+      this.db.$queryRawUnsafe<AnalyticsCustomer[]>(
+        `SELECT c.id,COALESCE(NULLIF(c."tradeName",''),c.name) AS name,c.latitude::float AS lat,c.longitude::float AS lng,c.city,c.segment::text AS segment,
+                (SELECT MAX(COALESCE(o."orderDate",o."orderedAt",o."createdAt")) FROM "SalesOrder" o
+                  WHERE o."companyId"=c."companyId" AND o."customerId"=c.id AND o."orderType"='COMMERCIAL' AND o.status::text NOT IN ('DRAFT','CANCELLED')) AS "lastOrderAt"
+           FROM "Customer" c WHERE c."companyId"=$1 AND c.active AND c.latitude IS NOT NULL AND c.longitude IS NOT NULL LIMIT 3000`,
+        actor.companyId,
+      ),
+      this.db.$queryRawUnsafe<AnalyticsProspect[]>(
+        `SELECT id,name,latitude::float AS lat,longitude::float AS lng,city,segment
+           FROM "Prospect" WHERE "companyId"=$1 AND "customerId" IS NULL AND latitude IS NOT NULL AND longitude IS NOT NULL LIMIT 3000`,
+        actor.companyId,
+      ).catch(() => [] as AnalyticsProspect[]),
+    ]);
+    const places = rows.length ? await this.places(actor.companyId) : [];
+    const days = [];
+    for (const day of rows) {
+      const { summary } = await this.summarize(actor.companyId, day, places, now);
+      days.push({ startedAt: new Date(day.startedAt), summary });
+    }
+    const seller = teamList.find((t) => t.userId === userId) ?? null;
+    return buildFieldAnalytics({
+      span, seller, team: teamList, days,
+      customers: customers.map((c) => ({ ...c, lastOrderAt: c.lastOrderAt ? new Date(c.lastOrderAt) : null })),
+      prospects, now,
+    });
   }
 
   /** Carteira do vendedor (SALES): clientes, pedidos, itens e contas a receber. */

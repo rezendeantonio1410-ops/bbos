@@ -3,7 +3,9 @@
 import { useEffect, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { getApiBaseUrl } from "@/lib/api-url";
-import { Band, KpiCards, Segmented, card } from "@/components/analytics-ui";
+import { Band, KpiCards, Segmented, Skeleton, card } from "@/components/analytics-ui";
+import { FieldAnalyticsPanel } from "@/components/field-analytics-panel";
+import type { FieldAnalytics } from "@/lib/field-analytics";
 
 type Summary = { km: number; totalMinutes: number; customerMinutes: number; drivingMinutes: number; visits: number; visitsWithOrder: number; revenue: number; revenuePerKm: number | null; kmPerVisit: number | null };
 type Report = {
@@ -23,6 +25,7 @@ export function FieldTeamReport() {
   const [span, setSpan] = useState(7);
   const [data, setData] = useState<Report | null>(null);
   const [error, setError] = useState("");
+  const [analytics, setAnalytics] = useState<FieldAnalytics | null>(null);
 
   const [reload, setReload] = useState(0);
   const discard = async (id: string, label: string) => {
@@ -40,6 +43,10 @@ export function FieldTeamReport() {
     fetch(`${getApiBaseUrl()}/field/report?${q}`, { credentials: "include", cache: "no-store" })
       .then(async (r) => (r.ok ? setData((await r.json()) as Report) : setError("Não foi possível carregar o relatório.")))
       .catch(() => setError("Não foi possível carregar o relatório."));
+    setAnalytics(null);
+    fetch(`${getApiBaseUrl()}/field/analytics?${q}`, { credentials: "include", cache: "no-store" })
+      .then(async (r) => (r.ok ? setAnalytics((await r.json()) as FieldAnalytics) : null))
+      .catch(() => null);
   }, [userId, span, reload]);
 
   if (!data) return <p className="flex items-center gap-2 p-6 text-sm text-stone-500">{error || <><RefreshCw size={15} className="animate-spin" /> Carregando…</>}</p>;
@@ -49,12 +56,13 @@ export function FieldTeamReport() {
   const share = t && t.totalMinutes ? Math.round((t.customerMinutes / t.totalMinutes) * 100) : null;
   const withOrder = data.days.reduce((n, d) => n + d.summary.visitsWithOrder, 0);
   return (
+    <>
     <Band color="#1f6b4f" name="Em campo" question="Como foi o trabalho em campo?" when={span === 1 ? "hoje" : `${span} dias`}>
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <select value={data.selected?.userId ?? ""} onChange={(e) => setUserId(e.target.value)} className="min-h-10 rounded-[12px] border border-stone-200 bg-white px-3 text-sm font-bold" aria-label="Vendedor">
           {data.team.map((m) => <option key={m.userId} value={m.userId}>{m.name}</option>)}
         </select>
-        <Segmented label="Período" options={[{ value: "1", label: "Hoje" }, { value: "7", label: "7 dias" }, { value: "30", label: "30 dias" }]} value={String(span)} onChange={(v) => setSpan(Number(v))} />
+        <Segmented label="Período" options={[{ value: "1", label: "Hoje" }, { value: "7", label: "7 dias" }, { value: "30", label: "30 dias" }, { value: "90", label: "90 dias" }]} value={String(span)} onChange={(v) => setSpan(Number(v))} />
       </div>
       {t && (
         <KpiCards
@@ -90,5 +98,7 @@ export function FieldTeamReport() {
         </table>
       </div>
     </Band>
+    {analytics ? <FieldAnalyticsPanel data={analytics} /> : <div className="mt-5 space-y-3"><Skeleton h={40} /><Skeleton h={420} /></div>}
+    </>
   );
 }

@@ -61,6 +61,8 @@ test("resumo do dia, vendas por km e o que o BBOS percebe", () => {
   assert.equal(s.visits, 2);
   assert.equal(s.visitsWithOrder, 2);
   assert.equal(s.revenue, 1245);
+  const other = daySummary({ startedAt: at(0), endedAt: at(50), pausedMinutes: 0, points: track, places, orders: [{ customerId: "b", amount: 885 }, { customerId: "fora", amount: 9000 }] });
+  assert.equal(other.revenue, 885, "pedido de cliente não visitado não entra");
   assert.ok(s.km > 7 && s.km < 9);
   assert.equal(s.revenuePerKm, Math.round(1245 / s.km));
   assert.equal(s.totalMinutes, 50);

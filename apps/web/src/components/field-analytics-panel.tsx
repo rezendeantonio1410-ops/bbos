@@ -9,6 +9,7 @@ const FieldMap = dynamic(() => import("@/components/field-map").then((m) => m.Fi
 const brl = (v: number) => `R$ ${Math.round(v).toLocaleString("pt-BR")}`;
 const hm = (min: number) => `${Math.floor(min / 60)}h${String(Math.round(min % 60)).padStart(2, "0")}`;
 const n1 = (v: number) => v.toLocaleString("pt-BR", { maximumFractionDigits: 1 });
+const spanTag = (n: number) => (n === 1 ? "hoje" : `${n} dias`);
 const ddmm = (d: string) => `${d.slice(8, 10)}/${d.slice(5, 7)}`;
 
 /** Painel de análise do campo: mapa, território, eficiência e ferramentas de melhoria. */
@@ -20,7 +21,7 @@ export function FieldAnalyticsPanel({ data }: { data: FieldAnalytics }) {
   const plan = fieldPlan(data.days, data.cities, data.stops, seller);
   return (
     <>
-      <Band color="#1f6b4f" name="Território" question="Onde estamos atuando e vendendo?" when={`${data.span} dias`}>
+      <Band color="#1f6b4f" name="Território" question="Onde estamos atuando e vendendo?" when={spanTag(data.span)}>
         <div className="grid gap-3 xl:grid-cols-[1.6fr_1fr]">
           <Panel title="Mapa do campo" subtitle="trajeto do GPS, paradas, clientes e prospects">
             <FieldMap tracks={data.tracks} stops={data.stops} places={data.places} />
@@ -31,7 +32,7 @@ export function FieldAnalyticsPanel({ data }: { data: FieldAnalytics }) {
         </div>
       </Band>
 
-      <Band color="#d9a91a" name="Eficiência" question="Quanto o campo rendeu?" when={`${data.span} dias`}>
+      <Band color="#d9a91a" name="Eficiência" question="Quanto o campo rendeu?" when={spanTag(data.span)}>
         <KpiCards
           items={[
             { label: "Venda por km", value: t.revenuePerKm === null ? "—" : brl(t.revenuePerKm), note: `${n1(t.km)} km rodados · ${brl(t.revenue)} vendidos` },
@@ -174,6 +175,7 @@ function Funnel({ steps }: { steps: Array<[string, number]> }) {
 function ControlChart({ days }: { days: FieldAnalytics["days"] }) {
   const values = days.map((d) => (d.km ? d.revenue / d.km : 0));
   if (values.length < 2) return <p className="py-8 text-center text-sm text-stone-500">Precisa de pelo menos 2 dias para comparar.</p>;
+  if (values.every((v) => v === 0)) return <p className="py-8 text-center text-sm text-stone-500">Nenhum pedido de cliente visitado no período. O gráfico aparece quando as visitas virarem pedido.</p>;
   const c = controlChart(values);
   const width = 560, height = 210, left = 44, base = 176, top = 14;
   const max = Math.max(1, c.upper, ...values) * 1.1;

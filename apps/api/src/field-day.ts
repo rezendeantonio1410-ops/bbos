@@ -136,8 +136,9 @@ export function daySummary(input: DayInput) {
   const stoppedMinutes = stops.filter((s) => !s.place).reduce((s, x) => s + x.minutes, 0);
   const pauseMinutes = Math.min(totalMinutes, Math.max(0, Math.round(input.pausedMinutes)));
   const drivingMinutes = Math.max(0, totalMinutes - customerMinutes - stoppedMinutes - pauseMinutes);
-  const revenue = input.orders.reduce((s, o) => s + o.amount, 0);
   const visitedIds = new Set(atCustomers.map((s) => s.place!.id));
+  // Só conta pedido de quem foi visitado no dia (não a venda da empresa toda).
+  const revenue = input.orders.filter((o) => visitedIds.has(o.customerId)).reduce((s, o) => s + o.amount, 0);
   const withOrder = [...visitedIds].filter((id) => input.orders.some((o) => o.customerId === id)).length;
   let previous: { lat: number; lng: number } | null = null;
   const stopList = stops.map((s) => {
