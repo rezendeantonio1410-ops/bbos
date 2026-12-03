@@ -5,12 +5,13 @@ import { FileText, X } from "lucide-react";
 import { SignaPixButton } from "@/components/signa-pix-dialog";
 import { SignaDirectShipment } from "@/components/signa-direct-shipment";
 import { SignaOrderJourney } from "@/components/signa-journey";
+import { SignaWhatsCard } from "@/components/signa-whats";
 
 export type PanelOrder = {
   id: string; code: string; status: string; totalAmount: number | string; orderedAt: string;
   customerName: string; billingRecipientName?: string | null; endCustomerName?: string | null;
   volumeKg?: number | string | null; receivableStatus?: string | null; openAmount?: number | string | null;
-  dueDate?: string | null; paymentDate?: string | null; invoiceStatus?: string | null;
+  dueDate?: string | null; paymentDate?: string | null; expectedDeliveryDate?: string | null; invoiceStatus?: string | null;
   invoicePdfAvailable?: boolean; invoiceNumber?: string | null; billingAvailable?: boolean; pixAvailable?: boolean;
 };
 type Detail = {
@@ -27,7 +28,7 @@ export function paymentLabel(status?: string | null) {
 }
 
 /** Side panel ("object page") with the full picture of one order. Only the direct-shipment block is editable. */
-export function SignaOrderPanel({ order, stageLabel, events, onClose }: { order: PanelOrder; stageLabel: string; events: TimelineEvent[]; onClose: () => void }) {
+export function SignaOrderPanel({ order, stageLabel, events, onClose, partnerName = "Signa" }: { order: PanelOrder; stageLabel: string; events: TimelineEvent[]; onClose: () => void; partnerName?: string }) {
   const [detail, setDetail] = useState<Detail | null>(null);
   const [error, setError] = useState("");
   const closeRef = useRef<HTMLButtonElement | null>(null);
@@ -71,6 +72,8 @@ export function SignaOrderPanel({ order, stageLabel, events, onClose }: { order:
           </dl>
 
           {!cancelled && <SignaOrderJourney step={step} dates={{ 1: new Date(order.orderedAt).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" }) }} />}
+
+          <SignaWhatsCard order={order} stageLabel={stageLabel} partnerName={partnerName} />
 
           <section aria-label="Cliente e faturamento" className="grid grid-cols-2 gap-3 text-sm">
             <div><p className="text-[11px] text-[#6b6b66]">Cliente atendido</p><p className="font-medium">{order.endCustomerName || "Não informado"}</p></div>

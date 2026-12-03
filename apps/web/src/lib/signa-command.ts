@@ -1,3 +1,5 @@
+import { isLate } from "./signa-whats";
+
 /**
  * Números da Central do parceiro (Signa): o que está em andamento, o que há a
  * pagar, compras do mês comparadas com o MESMO período do mês anterior, a
@@ -8,6 +10,7 @@ export type CommandOrder = {
   id: string; code: string; status: string; totalAmount: number | string; orderedAt: string;
   customerName: string; billingRecipientName?: string | null; endCustomerName?: string | null; volumeKg?: number | string | null;
   receivableStatus?: string | null; openAmount?: number | string | null; dueDate?: string | null; invoiceStatus?: string | null;
+  expectedDeliveryDate?: string | null; invoiceNumber?: string | null;
 };
 export type CommandStage = { label: string; match: (status: string) => boolean };
 
@@ -58,6 +61,7 @@ export function signaCommand(orders: CommandOrder[], stages: readonly CommandSta
   };
   const readyToShip = live.filter((o) => o.status === "INVOICED" && o.invoiceStatus === "AUTHORIZED");
   const awaiting = journey[0]?.count ?? 0;
+  const late = live.filter((o) => isLate(o, now)).sort((a, b) => String(a.expectedDeliveryDate).localeCompare(String(b.expectedDeliveryDate)));
 
   // Quem mais compra (cliente atendido) e notas fiscais.
   const clients = [...live.reduce((m, o) => {
@@ -72,6 +76,7 @@ export function signaCommand(orders: CommandOrder[], stages: readonly CommandSta
   const parts: string[] = [];
   if (pay.overdueCount) parts.push(`${plural(pay.overdueCount, "boleto vencido", "boletos vencidos")} (${brl.format(pay.overdue)}) — pague pelo Pix e a baixa é na hora`);
   else if (soon[0]) parts.push(`${plural(soon.length, "boleto vence", "boletos vencem")} nos próximos 7 dias, o primeiro em ${ddmm(String(soon[0].dueDate))} (${brl.format(num(soon[0].openAmount))})`);
+  if (late.length) parts.push(`${plural(late.length, "pedido passou", "pedidos passaram")} da previsão de entrega`);
   if (readyToShip.length) parts.push(`${plural(readyToShip.length, "pedido faturado aguarda", "pedidos faturados aguardam")} a expedição`);
   if (waiting) parts.push(`a maior espera está em “${waiting.label}”: o pedido mais antigo está lá há ${waiting.oldestDays} dias`);
   const dv = delta(month.value, prevSame.value);
@@ -84,7 +89,7 @@ export function signaCommand(orders: CommandOrder[], stages: readonly CommandSta
     today, day, monthName: MONTH[Number(monthKey.slice(5, 7)) - 1]!, prevMonthName: MONTH[Number(prevKey.slice(5, 7)) - 1]!,
     month, prevSame, deltaValue: dv, deltaKg: delta(month.kg, prevSame.kg),
     journey, progressCount, progressValue: inProgress.reduce((s, x) => s + x.value, 0), waiting,
-    pay, readyToShip, awaiting,
+    pay, readyToShip, awaiting, late,
     clients: clients.slice(0, 5), clientCount: clients.length, nfShare: total ? Math.round((nf / total) * 100) : null,
     bisu,
   };
