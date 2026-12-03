@@ -9,7 +9,7 @@ import { signaStatePurchases } from "@/lib/signa-region-map";
 import { BispoSeal } from "@/components/bispo-seal";
 import { SignaPixButton } from "@/components/signa-pix-dialog";
 import { SignaShellBar } from "@/components/signa-shell-bar";
-import { SignaOverview } from "@/components/signa-overview";
+import { SignaCommand } from "@/components/signa-command";
 import { SignaOrderPanel, paymentLabel } from "@/components/signa-order-panel";
 import { PortalToaster, showToast } from "@/components/portal-toast";
 import { useCnpjRegistryAutofill } from "@/lib/use-cnpj-registry-autofill";
@@ -74,18 +74,18 @@ function SignaReports() {
       {!months.length&&<p role="status" className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm text-slate-600">Nenhum pedido encontrado neste período.</p>}
       {period!=="all"&&<div className="grid gap-3 sm:grid-cols-3" aria-label={`Totais de ${period}`}>{[["Volume",`${kg.toLocaleString("pt-BR",{maximumFractionDigits:2})} kg`],["Valor de pedidos",currency.format(amount)],["Pedidos",String(months.reduce((s,m)=>s+Number(m.orders),0))]].map(([label,value])=><div key={label} className="rounded-lg border border-slate-200 bg-slate-50 p-3"><p className="text-xs text-slate-500">{label}</p><p className="mt-1 text-lg font-semibold">{value}</p></div>)}</div>}
       <div className="rounded-xl border border-slate-200 bg-white p-4">
-        <h4 className="text-sm font-semibold text-[#0E191D]">Evolução de compras</h4>
-        <p className="mb-4 text-xs text-slate-500">Volume mensal (kg) · pedidos reais</p>
+        <h4 className="text-sm font-semibold text-[#0E191D]">Histórico de volume</h4>
+        <p className="mb-4 text-xs text-slate-500">kg por mês em todo o período escolhido · os últimos 6 meses estão na Central, no topo</p>
         {months.length ? <div className="flex h-44 items-end gap-2 overflow-x-auto border-b border-slate-200 pb-2" role="img" aria-label="Gráfico de volume mensal de compras em quilogramas">
           {months.map(m=>{const maximum=Math.max(1,...months.map(entry=>Number(entry.kilograms)));return <div key={m.month} className="flex h-full min-w-12 flex-1 flex-col items-center justify-end gap-1">
             <span className="text-[10px] tabular-nums text-slate-600">{Number(m.kilograms).toLocaleString("pt-BR",{maximumFractionDigits:0})}</span>
-            <div title={`${m.month}: ${m.kilograms} kg`} className="w-full max-w-14 rounded-t-md bg-[#25734c]" style={{height:`${Math.max(2,Number(m.kilograms)/maximum*112)}px`}}/>
-            <span className="text-[10px] text-slate-600">{m.month.slice(5)}</span>
+            <div title={`${m.month}: ${m.kilograms} kg`} className="w-full max-w-14 rounded-t-md bg-[#3d6f5c] transition hover:bg-[#14523b]" style={{height:`${Math.max(2,Number(m.kilograms)/maximum*112)}px`}}/>
+            <span className="text-[10px] text-slate-600">{["jan","fev","mar","abr","mai","jun","jul","ago","set","out","nov","dez"][Number(m.month.slice(5,7))-1]??m.month}{period==="all"?`/${m.month.slice(2,4)}`:""}</span>
           </div>})}
         </div>:<p className="text-sm text-slate-500">Sem compras registradas no período.</p>}
       </div>
       <details className="rounded-xl border border-slate-200 bg-white"><summary className="cursor-pointer px-4 py-3 text-sm font-semibold">Ver evolução mensal em tabela</summary><div className="overflow-x-auto px-4 pb-4"><table className="w-full min-w-[440px] text-left text-sm"><thead><tr className="border-b"><th className="py-2">Mês</th><th>Pedidos</th><th>Kg</th><th>Valor</th></tr></thead><tbody>{months.map(m=><tr key={m.month} className="border-b"><td className="py-2">{m.month}</td><td>{m.orders}</td><td>{Number(m.kilograms).toLocaleString("pt-BR",{maximumFractionDigits:2})}</td><td>{currency.format(m.orderValue)}</td></tr>)}</tbody></table></div></details>
-      <div className="overflow-x-auto"><h4 className="mb-2 text-sm font-semibold">Produtos · histórico completo</h4><table className="w-full min-w-[560px] text-left text-sm"><thead><tr className="border-b"><th className="py-2">Produto</th><th>SKU</th><th>Unidades</th><th>Kg</th><th>Valor</th></tr></thead><tbody>{data.products.map(p=><tr key={p.sku} className="border-b"><td className="py-2">{p.product}</td><td>{p.sku}</td><td>{p.units}</td><td>{Number(p.kilograms).toLocaleString("pt-BR",{maximumFractionDigits:2})}</td><td>{currency.format(p.orderValue)}</td></tr>)}</tbody></table></div>
+      <div className="overflow-x-auto"><h4 className="mb-2 text-sm font-semibold">Produtos · histórico completo</h4><table className="w-full min-w-[560px] overflow-hidden rounded-xl border border-[#ececE7] text-left text-sm"><thead className="sticky top-0 bg-[#fafaf8] text-xs text-[#6b6b66] shadow-[0_1px_0_#ececE7]"><tr>{["Produto","SKU","Unidades","Kg","Valor"].map(h=><th key={h} className="px-3 py-2.5 font-medium">{h}</th>)}</tr></thead><tbody className="divide-y divide-[#f1f1ee]">{data.products.map(p=><tr key={p.sku}><td className="px-3 py-2.5 font-medium">{p.product}</td><td className="px-3 py-2.5 text-[#6b6b66]">{p.sku}</td><td className="px-3 py-2.5 tabular-nums">{p.units}</td><td className="px-3 py-2.5 tabular-nums">{Number(p.kilograms).toLocaleString("pt-BR",{maximumFractionDigits:2})}</td><td className="px-3 py-2.5 tabular-nums font-medium">{currency.format(p.orderValue)}</td></tr>)}</tbody></table></div>
       <div id="mapa-signa" className="scroll-mt-24">
         <SignaPurchasesMap states={signaStatePurchases(data.regions)} deliveryOnly={data.regions.some((r)=>r.deliveryOnly)}/>
       </div>
@@ -189,7 +189,7 @@ function SignaCustomerHistory() {
     {error&&<p role="alert" className="mt-3 text-sm text-red-700">{error}</p>}
     {notice&&<p role="status" className="mt-3 text-sm font-semibold text-emerald-800">{notice}</p>}
     <div className="mt-5 flex items-center justify-between gap-3"><h4 className="text-sm font-semibold">Carteira e histórico de clientes</h4><input type="search" aria-label="Pesquisar clientes" placeholder="Buscar cliente" value={search} onChange={e=>setSearch(e.target.value)} className="rounded-lg border border-slate-300 px-3 py-2 text-sm"/></div>
-    <div className="mt-3 overflow-x-auto"><table className="w-full min-w-[520px] text-left text-sm"><thead className="bg-[#EBEBEB]"><tr><th className="p-3">Cliente</th><th>Localidade</th><th>Pedidos</th><th>Valor dos pedidos</th><th>Último pedido</th></tr></thead><tbody className="divide-y">{visible.map(row=><tr key={row.id}><td className="p-3 font-semibold">{row.name}</td><td>{[row.city,row.state].filter(Boolean).join(" / ")||"—"}</td><td>{row.orderCount}</td><td>{currency.format(Number(row.totalOrders))}</td><td>{row.lastOrderAt?new Date(row.lastOrderAt).toLocaleDateString("pt-BR"):"—"}</td></tr>)}</tbody></table>{!visible.length&&!error&&<p className="p-3 text-sm text-slate-500">Nenhum cliente registrado neste filtro.</p>}</div>
+    <div className="mt-3 overflow-x-auto"><table className="w-full min-w-[520px] text-left text-sm"><thead className="sticky top-0 bg-[#fafaf8] text-xs text-[#6b6b66] shadow-[0_1px_0_#ececE7]"><tr>{["Cliente","Localidade","Pedidos","Valor dos pedidos","Último pedido"].map(h=><th key={h} className="px-3 py-2.5 font-medium">{h}</th>)}</tr></thead><tbody className="divide-y divide-[#f1f1ee]">{visible.map(row=><tr key={row.id}><td className="px-3 py-2.5 font-semibold">{row.name}</td><td className="px-3 py-2.5 text-[#3d3d39]">{[row.city,row.state].filter(Boolean).join(" / ")||"—"}</td><td className="px-3 py-2.5 tabular-nums">{row.orderCount}</td><td className="px-3 py-2.5 tabular-nums font-medium">{currency.format(Number(row.totalOrders))}</td><td className="px-3 py-2.5 tabular-nums text-[#3d3d39]">{row.lastOrderAt?new Date(row.lastOrderAt).toLocaleDateString("pt-BR"):"—"}</td></tr>)}</tbody></table>{!visible.length&&!error&&<p className="p-3 text-sm text-slate-500">Nenhum cliente registrado neste filtro.</p>}</div>
     <p className="mt-3 text-xs text-slate-500">Valores de pedidos, não de notas fiscais ou pagamentos recebidos.</p>
   </section>;
 }
@@ -220,7 +220,6 @@ const PIPELINE = [
 type OrderTimelineEvent = {id:string;orderId:string;title:string;detail:string;occurredAt:string;eventType?:string;invoiceNumber?:string|null};
 export function SignaEnterpriseDashboard({orders:receivedOrders,partnerName,events=[],onLogout}:{orders:SignaOrderSummary[];partnerName:string;events?:OrderTimelineEvent[];onLogout:()=>void}) {
   const orders = useMemo(() => receivedOrders.map(order => ({ ...order, status: signaDisplayStatus(order) })), [receivedOrders]);
-  const readyForShipping = orders.filter(order => order.status === "INVOICED" && order.invoiceStatus === "AUTHORIZED");
   const seenEvents = useRef<Set<string> | null>(null);
   useEffect(() => {
     if (!seenEvents.current) {
@@ -348,37 +347,21 @@ export function SignaEnterpriseDashboard({orders:receivedOrders,partnerName,even
       </div>
 
       {isSigna && <SignaMobileNotifications />}
-      <SignaOverview orders={orders} stages={PIPELINE} onFilter={setFilter}/>
+      <SignaCommand orders={orders} stages={PIPELINE} onFilter={(label)=>{setFilter(label);setShowAllOrders(false);}} onOpenOrder={setOpenOrderId}/>
 
       <section id="pedidos-signa" className="scroll-mt-20 overflow-hidden rounded-xl border border-[#e6e6e1] bg-white" aria-labelledby="pedidos-title">
         <div className="flex flex-wrap items-center justify-between gap-3 px-4 pt-4 sm:px-5">
           <h2 id="pedidos-title" className="text-lg font-semibold text-[#0A0A0A]">Pedidos</h2>
           <label className="flex h-10 items-center gap-2 rounded-lg border border-[#e2e2dd] px-3"><Search size={16} aria-hidden className="text-[#8a8a84]"/><span className="sr-only">Filtrar pedidos</span><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Filtrar por pedido ou cliente" className="w-48 bg-transparent text-sm outline-none sm:w-64"/></label>
         </div>
-        {isSigna && readyForShipping.length > 0 && (
-          <div className="space-y-2 px-4 pt-4 sm:px-5" aria-label="Pedidos prontos para envio">
-            {readyForShipping.map(order => (
-              <div key={order.id} role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#cfe4d8] bg-[#f2f8f4] px-4 py-3">
-                <div className="flex items-start gap-3">
-                  <Package size={20} aria-hidden className="mt-0.5 shrink-0 text-[#25734c]" />
-                  <div>
-                    <p className="text-sm font-semibold text-[#1d5c3a]">Seu pedido está pronto para envio</p>
-                    <p className="mt-1 text-xs text-[#3d3d39]">{order.code}{order.invoiceNumber ? ` · NF-e ${order.invoiceNumber} autorizada` : " · NF-e autorizada"} · Aguardando expedição.</p>
-                  </div>
-                </div>
-                <button type="button" onClick={() => setOpenOrderId(order.id)} aria-label={`Ver pedido ${order.code} e NF-e`} className="min-h-11 rounded-lg border border-[#bdd5c7] bg-white px-4 text-xs font-semibold text-[#1d5c3a] transition hover:bg-[#e8f2ec] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#25734c]">Ver pedido e NF-e</button>
-              </div>
-            ))}
-          </div>
-        )}
-        <div role="group" aria-label="Etapas dos pedidos" className="mt-3 flex gap-1 overflow-x-auto px-4 pb-3 sm:px-5" id="pedidos-em-andamento">
+        <div role="group" aria-label="Etapas dos pedidos" className="mt-3 flex flex-wrap gap-1 px-4 pb-3 sm:px-5" id="pedidos-em-andamento">
           {[{label:"Todos",count:orders.length},...PIPELINE.map(stage=>({label:stage.label,count:orders.filter(o=>stage.match(o.status)).length}))].map(item=>
             <button key={item.label} type="button" aria-pressed={filter===item.label} onClick={()=>{setFilter(item.label);setShowAllOrders(false);}}
               className={`flex min-h-10 shrink-0 items-center gap-2 rounded-lg px-3 text-sm transition ${filter===item.label?"bg-[#0A0A0A] font-semibold text-white":"text-[#3d3d39] hover:bg-[#f4f4f1]"}`}>
               {item.label}<span className={`rounded-md px-1.5 text-xs tabular-nums ${filter===item.label?"bg-white/20":"bg-[#f1f1ee] text-[#55554f]"}`}>{item.count}</span>
             </button>)}
         </div>
-        <ul className="divide-y divide-[#f1f1ee] border-t border-[#ececE7] md:hidden">
+        <ul className="divide-y divide-[#f1f1ee] border-t border-[#ececE7] lg:hidden">
           {visibleOrders.map(o=><li key={o.id}>
             <button type="button" onClick={()=>setOpenOrderId(o.id)} className="grid w-full grid-cols-[1fr_auto] gap-x-3 gap-y-0.5 px-4 py-3 text-left">
               <span className="font-semibold">{o.code}</span><span className="tabular-nums font-semibold">{currency.format(Number(o.totalAmount))}</span>
@@ -386,7 +369,7 @@ export function SignaEnterpriseDashboard({orders:receivedOrders,partnerName,even
             </button>
           </li>)}
         </ul>
-        <div className="hidden max-h-[34rem] overflow-auto border-t border-[#ececE7] md:block">
+        <div className="hidden max-h-[34rem] overflow-auto border-t border-[#ececE7] lg:block">
           <table className="w-full min-w-[760px] text-left text-sm">
             <thead className="sticky top-0 z-10 bg-[#fafaf8] text-xs text-[#6b6b66] shadow-[0_1px_0_#ececE7]">
               <tr>{columns.map(([label,key])=><th key={label} scope="col" aria-sort={key?ariaSort(key):undefined} className="px-4 py-2.5 font-medium">
