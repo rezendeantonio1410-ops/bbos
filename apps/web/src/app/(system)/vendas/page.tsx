@@ -1,9 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import Link from "next/link";
 import type { SalesSummaryData } from "@bbos/shared";
-import { ExportButton, KpiStrip, Panel, PERIOD_OPTIONS, Segmented, downloadCsv, periodNoun, type PanelPeriod } from "@/components/analytics-ui";
+import { AnalyticsHero, Band, ExportButton, HeroTabs, KpiCards, Panel, PanelLink, PERIOD_OPTIONS, Skeleton, downloadCsv, periodNoun, periodTag, type PanelPeriod } from "@/components/analytics-ui";
+import { RankList } from "@/components/analytics-charts";
 import { SalesRegionExplorer } from "@/components/sales-region-explorer";
 import type { SalesMetric } from "@/components/sales-geo-map";
 
@@ -45,62 +45,41 @@ export default function VendasPage() {
   const growth = summary?.growthPercent;
 
   return (
-    <div className="mx-auto w-full max-w-[1500px] space-y-4 pb-6">
-      <header className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <p className="text-[11px] font-bold uppercase tracking-[.12em] text-[var(--bbos-coffee-green)]">Análises</p>
-          <h1 className="text-2xl font-semibold tracking-tight">Vendas</h1>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Segmented label="Período" options={PERIOD_OPTIONS} value={period} onChange={setPeriod} />
-          <ExportButton onClick={exportRows} />
-        </div>
-      </header>
+    <div className="mx-auto w-full max-w-[1260px] pb-10 text-stone-900">
+      <AnalyticsHero title="Desempenho de vendas" question="Onde e para quem vendemos?" photo="/brand/story/bispo-parana-mundo.jpeg" position="center 45%">
+        <HeroTabs label="Período" options={PERIOD_OPTIONS} value={period} onChange={setPeriod} />
+        <ExportButton onClick={exportRows} />
+      </AnalyticsHero>
 
-      {error && <p role="alert" className="rounded-xl bg-[#fdecea] px-3 py-2 text-sm text-[var(--bbos-danger)]">{error}</p>}
+      {error && <p role="alert" className="mt-3 rounded-[14px] bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
 
-      <KpiStrip
-        items={[
-          { label: "Receita", value: summary ? money.format(summary.revenue) : "…", spark: summary?.cumulative.map((point) => point.current) },
-          {
-            label: "Comparado ao período anterior",
-            value: growth == null ? "—" : `${pct.format(growth)}%`,
-            note: summary ? (growth == null ? "sem vendas no período anterior" : `antes: ${money.format(summary.previousRevenue)}`) : undefined,
-            tone: growth == null ? "neutral" : growth >= 0 ? "ok" : "attention",
-          },
-          { label: "Pedidos", value: summary ? String(summary.orders) : "…", href: "/pedidos" },
-          { label: "Ticket médio", value: summary ? money.format(summary.averageTicket) : "…" },
-          { label: "Volume", value: summary ? `${kilos.format(summary.volumeKg)} kg` : "…" },
-          { label: "Cidades atendidas", value: summary ? String(summary.byCity.length) : "…", note: summary ? `${summary.byState.length} estado(s)` : undefined },
-        ]}
-      />
+      <Band color="#1f6b4f" name="Resultado" question="Quanto vendemos?" when={periodTag[period]}>
+        <KpiCards
+          items={[
+            {
+              label: "Receita",
+              value: summary ? money.format(summary.revenue) : "…",
+              spark: summary?.cumulative.map((point) => point.current),
+              note: summary ? (growth == null ? "sem vendas no período anterior" : <><b>{growth >= 0 ? "▲" : "▼"} {pct.format(Math.abs(growth)).replace("+", "")}%</b> contra antes ({money.format(summary.previousRevenue)})</>) : undefined,
+              tone: growth == null ? "neutral" : growth >= 0 ? "ok" : "attention",
+            },
+            { label: "Pedidos", value: summary ? String(summary.orders) : "…", note: summary ? `ticket médio ${money.format(summary.averageTicket)}` : undefined, href: "/pedidos" },
+            { label: "Volume", value: summary ? `${kilos.format(summary.volumeKg)} kg` : "…", note: summary && summary.orders ? `${kilos.format(summary.volumeKg / summary.orders)} kg por pedido` : undefined },
+            { label: "Cidades atendidas", value: summary ? String(summary.byCity.length) : "…", note: summary ? `em ${summary.byState.length} ${summary.byState.length === 1 ? "estado" : "estados"}` : undefined },
+          ]}
+        />
+      </Band>
 
-      {summary ? (
-        <SalesRegionExplorer summary={summary} metric={metric} onMetric={setMetric} period={period} />
-      ) : (
-        <div className="h-[420px] animate-pulse rounded-xl bg-[var(--bbos-surface-subtle)]" aria-hidden />
-      )}
-
-      <div className="grid gap-4 xl:grid-cols-2">
-        <div>
-          <Panel title="Quem mais comprou" action={<Link href="/clientes" className="text-xs font-semibold text-[var(--bbos-coffee-green)]">Clientes →</Link>}>
-            {summary?.topCustomers.length ? (
-              <ul className="space-y-2 text-sm">
-                {summary.topCustomers.map((customer) => (
-                  <li key={customer.id} className="flex items-center justify-between gap-3">
-                    <span className="min-w-0 truncate">{customer.name}</span>
-                    <span className="shrink-0 text-xs tabular-nums text-[var(--bbos-text-secondary)]">
-                      {customer.orders} ped. · <b className="text-[var(--bbos-text-primary)]">{money.format(customer.revenue)}</b>
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="text-sm text-[var(--bbos-text-secondary)]">{summary ? `Sem vendas ${periodNoun[period]}.` : "Carregando…"}</p>
-            )}
-          </Panel>
-        </div>
-      </div>
+      <Band color="#1f5f8b" name="Mercado" question="Onde vendemos?" when={periodTag[period]}>
+        {summary ? (
+          <SalesRegionExplorer summary={summary} metric={metric} onMetric={setMetric} period={period} />
+        ) : (
+          <Skeleton h={420} />
+        )}
+        <Panel className="mt-3" title="Quem mais comprou" subtitle={periodNoun[period]} action={<PanelLink href="/clientes">Clientes</PanelLink>}>
+          {summary ? <RankList columns rows={summary.topCustomers} total={summary.revenue} empty={`Sem vendas ${periodNoun[period]}.`} /> : <Skeleton h={140} />}
+        </Panel>
+      </Band>
     </div>
   );
 }

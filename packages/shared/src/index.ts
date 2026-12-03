@@ -130,6 +130,17 @@ export type ExecutiveDashboard = {
     approvedPurchases: number;
   };
   summary?: SalesSummaryData;
+  /** Todos os canais (pedidos + Mercado Livre), com a mesma conta da Central. */
+  channels?: {
+    unit: string;
+    revenue: number;
+    previousRevenue: number;
+    growthPercent: number | null;
+    orders: number;
+    averageTicket: number;
+    groups: Array<{ name: string; revenue: number; orders: number; previousRevenue: number }>;
+    cumulative: Array<{ day: number; current: number; previous: number }>;
+  };
 };
 
 export type SalesGeoTotals = { revenue: number; orders: number; customers: number; volumeKg: number };

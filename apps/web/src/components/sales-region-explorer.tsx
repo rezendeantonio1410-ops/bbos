@@ -91,7 +91,7 @@ export function SalesRegionExplorer({ summary, metric, onMetric, period }: { sum
     { label: "Cidades atendidas", value: String(summary.byCity.length), note: summary.unlocated.orders ? `${summary.unlocated.orders} pedido(s) sem cidade` : "todas com cidade" },
     { label: "Fora do Paraná", value: `${outsidePr}%`, note: `de ${metricLabel[metric].toLowerCase()}` },
     { label: "Maior praça", value: best ? best.city : "—", note: best ? `${formatMetric(metric, best[metric])} · ${total ? Math.round((best[metric] / total) * 100) : 0}%` : "" },
-    { label: "Concentração", value: `Top 3 = ${top3}%`, note: ranking.slice(0, 3).map((s) => s.state).join(", "), warn: top3 >= 70 },
+    { label: "Concentração", value: ranking.length < 3 ? `${top3}% em ${ranking.length === 1 ? "1 estado" : `${ranking.length} estados`}` : `Top 3 = ${top3}%`, note: ranking.slice(0, 3).map((s) => s.state).join(", "), warn: top3 >= 70 },
   ];
 
   return (
@@ -178,7 +178,7 @@ export function SalesRegionExplorer({ summary, metric, onMetric, period }: { sum
                   <span><b>{i + 1}.</b> {c.city} <span className="text-[#556b82]">{c.state}</span></span><b>{formatMetric(metric, c[metric])}</b>
                 </button>
               ))}
-              {top3 >= 70 && <p className="mt-3 rounded-lg border border-[#f5c48a] bg-[#fff8ef] px-3 py-2 text-[12px]"><b className="text-[#e76500]">Atenção: </b>{top3}% vem de 3 estados ({ranking.slice(0, 3).map((s) => s.state).join(", ")}). Crescer em estados vizinhos reduz o risco.</p>}
+              {top3 >= 70 && <p className="mt-3 rounded-lg border border-[#f5c48a] bg-[#fff8ef] px-3 py-2 text-[12px]"><b className="text-[#e76500]">Atenção: </b>{ranking.length === 1 ? `Todas as vendas vêm de 1 estado (${ranking[0]!.state}).` : `${top3}% vem de ${Math.min(3, ranking.length)} estados (${ranking.slice(0, 3).map((s) => s.state).join(", ")}).`} Crescer em estados vizinhos reduz o risco.</p>}
             </>
           ) : (
             <div>

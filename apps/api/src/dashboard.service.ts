@@ -9,6 +9,7 @@ import type {
 } from "@bbos/shared";
 import { buildSalesMap, previousPeriodWindow } from "./sales-map";
 import { buildSalesSummary } from "./sales-summary";
+import { buildChannels, channelWindows, saoPauloToday, type ChannelRow, type ExecutiveChannels } from "./executive-channels";
 import { buildGeoDetail, type GeoFact } from "./sales-geo-detail";
 import { salesGroup } from "./sales-group";
 import { NOT_INTERNAL } from "./bi-data";
@@ -979,12 +980,38 @@ export class DashboardService implements OnModuleDestroy {
         finishedUnits: toNumber(finished._sum.quantityOnHand),
         approvedPurchases: toNumber(purchases._sum.totalValue),
       },
-      summary: buildSalesSummary(salesOrders, previousSalesOrders, {
-        start,
-        now,
-        previousStart: previousWindow.start,
-      }),
+      // Mesmas vendas do Desempenho de vendas (pedidos + Mercado Livre) para o mapa e os clientes.
+      summary: await this.salesGeography(companyId, period),
+      // Todos os canais com a mesma conta da Central (dias de São Paulo).
+      channels: await this.executiveChannels(companyId, period),
     };
+  }
+
+  /** Vendas por dia e grupo (pedidos do BBOS + Mercado Livre), igual à Central. */
+  async executiveChannels(companyId: string, period: Period): Promise<ExecutiveChannels> {
+    const today = saoPauloToday();
+    const from = new Date(`${channelWindows(period, today).prevFrom}T03:00:00Z`);
+    const day = (column: string) => `to_char((${column} AT TIME ZONE 'UTC') AT TIME ZONE 'America/Sao_Paulo','YYYY-MM-DD')`;
+    const rows = await this.db.$queryRawUnsafe<ChannelRow[]>(
+      `SELECT ${day('o."orderedAt"')} AS day,c.segment,
+              (EXISTS (SELECT 1 FROM "StorefrontPartnerCustomer" l JOIN "User" pu ON pu."storefrontPartnerId"=l."partnerId"
+                        WHERE l."customerId"=o."customerId" AND pu.role::text='PARTNER')
+               OR EXISTS (SELECT 1 FROM "User" pu WHERE pu."storefrontPartnerId"=o."createdByStorefrontPartnerId" AND pu.role::text='PARTNER')) AS "partnerB2B",
+              (COALESCE(o."orderNumber",'') LIKE 'WEB-%') AS "webStore", false AS marketplace,
+              SUM(o."totalAmount")::float AS revenue,COUNT(*)::int AS orders
+         FROM "SalesOrder" o JOIN "Customer" c ON c.id=o."customerId"
+        WHERE o."companyId"=$1 AND o."orderType"='COMMERCIAL' AND o.status::text<>'CANCELLED' AND o."orderedAt">=$2 AND ${NOT_INTERNAL}
+        GROUP BY 1,2,3,4
+       UNION ALL
+       SELECT ${day('COALESCE(moi."orderedAt",moi."firstSeenAt")')},NULL,false,false,true,SUM(COALESCE(moi."grossAmount",0))::float,COUNT(*)::int
+         FROM "MarketplaceOrderInbox" moi
+        WHERE moi."companyId"=$1 AND moi."salesOrderId" IS NULL
+          AND LOWER(COALESCE(moi."externalStatus",'')) NOT IN ('cancelled','canceled','cancelado')
+          AND COALESCE(moi."orderedAt",moi."firstSeenAt")>=$2
+        GROUP BY 1`,
+      companyId, from,
+    );
+    return buildChannels(rows, period, today);
   }
 
   /** Sales by state and city for the sales map, scoped like the home panel. */

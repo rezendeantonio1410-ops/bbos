@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import Link from "next/link";
 import type { ExecutiveDashboard } from "@bbos/shared";
-import { ExportButton, KpiStrip, Panel, PendingDataNote, PERIOD_OPTIONS, Segmented, downloadCsv, periodNoun, type PanelPeriod } from "@/components/analytics-ui";
-import { SalesGeoMap } from "@/components/sales-geo-map";
+import { AnalyticsHero, Band, ExportButton, HeroTabs, KpiCards, Panel, PanelLink, PendingDataNote, PERIOD_OPTIONS, Skeleton, downloadCsv, periodNoun, periodTag, type PanelPeriod } from "@/components/analytics-ui";
+import { ChannelList, CumulativeChart, RankList } from "@/components/analytics-charts";
+import { SalesRegionExplorer } from "@/components/sales-region-explorer";
+import type { SalesMetric } from "@/components/sales-geo-map";
 
 const money = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
 const kilos = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 0 });
@@ -27,6 +28,7 @@ export default function ExecutiveDashboardPage() {
   const [data, setData] = useState<ExecutiveDashboard | null>(null);
   const [home, setHome] = useState<HomeFigures | null>(null);
   const [error, setError] = useState("");
+  const [metric, setMetric] = useState<SalesMetric>("revenue");
 
   useEffect(() => {
     const controller = new AbortController();
@@ -74,133 +76,97 @@ export default function ExecutiveDashboardPage() {
     ]);
   };
 
+  const overdueNote = numbers
+    ? numbers.overdueReceivables > 0 ? `${money.format(numbers.overdueReceivables)} vencidos · ${pct.format(overdueShare)}% do total` : "nada vencido"
+    : undefined;
+  const channels = data?.channels;
+  const growth = channels ? channels.growthPercent : summary?.growthPercent;
+  const revenue = channels?.revenue ?? summary?.revenue;
+  const orders = channels?.orders ?? summary?.orders;
+  const ticket = channels?.averageTicket ?? summary?.averageTicket;
+
   return (
-    <div className="mx-auto w-full max-w-[1500px] space-y-4 pb-6">
-      <header className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <p className="text-[11px] font-bold uppercase tracking-[.12em] text-[var(--bbos-coffee-green)]">Análises</p>
-          <h1 className="text-2xl font-semibold tracking-tight">Painel executivo</h1>
+    <div className="mx-auto w-full max-w-[1260px] pb-10 text-stone-900">
+      <AnalyticsHero title="Painel executivo" question="Como está o negócio?" photo="/brand/story/parana-solo-basalto.webp" position="center 40%">
+        <HeroTabs label="Período" options={PERIOD_OPTIONS} value={period} onChange={setPeriod} />
+        <ExportButton onClick={exportAll} />
+      </AnalyticsHero>
+
+      {error && <p role="alert" className="mt-3 rounded-[14px] bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
+
+      <Band color="#1f6b4f" name="Resultado" question="Quanto vendemos e quanto entra?" when={periodTag[period]}>
+        <KpiCards
+          items={[
+            {
+              label: "Receita",
+              value: revenue != null ? money.format(revenue) : "…",
+              spark: (channels?.cumulative ?? summary?.cumulative)?.map((point) => point.current),
+              note: growth != null ? <><b>{growth >= 0 ? "▲" : "▼"} {pct.format(Math.abs(growth))}%</b> contra o mesmo período antes</> : data ? "sem período anterior para comparar" : undefined,
+              tone: growth != null ? (growth >= 0 ? "ok" : "attention") : "neutral",
+              href: "/vendas",
+            },
+            { label: "Vendas", value: orders != null ? String(orders) : "…", note: ticket != null ? `ticket médio ${money.format(ticket)} · todos os canais` : undefined, href: "/pedidos" },
+            {
+              label: "A receber",
+              value: numbers ? money.format(numbers.openReceivables) : "…",
+              note: overdueNote,
+              tone: numbers && numbers.overdueReceivables > 0 ? (overdueShare > 20 ? "critical" : "attention") : "ok",
+              href: "/financeiro/receber",
+            },
+            { label: "A pagar", value: numbers ? money.format(numbers.openPayables) : "…", note: "em aberto", href: "/financeiro/pagar" },
+          ]}
+        />
+        {!hasMargin && (
+          <PendingDataNote href="/custos" cta="Fazer o fechamento">
+            Lucro, margem e ROI aparecem aqui assim que o primeiro fechamento de custos for concluído.
+          </PendingDataNote>
+        )}
+        <div className="mt-3 grid gap-3 xl:grid-cols-[1.55fr_1fr]">
+          <Panel title="Receita acumulada" subtitle={`todos os canais · agora × mesmo período antes, ${periodNoun[period]}`}>
+            {data ? <CumulativeChart points={channels?.cumulative ?? summary?.cumulative ?? []} unit={channels?.unit ?? "dia"} /> : <Skeleton h={230} />}
+          </Panel>
+          <Panel title="De onde vem o faturamento" subtitle={`por grupo de venda, ${periodNoun[period]}`} action={<PanelLink href="/vendas/visao-geral">Vendas</PanelLink>}>
+            {channels ? <ChannelList groups={channels.groups} total={channels.revenue} empty={`Sem vendas ${periodNoun[period]}.`} /> : <Skeleton h={220} />}
+          </Panel>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Segmented label="Período" options={PERIOD_OPTIONS} value={period} onChange={setPeriod} />
-          <ExportButton onClick={exportAll} />
-        </div>
-      </header>
+      </Band>
 
-      {error && <p role="alert" className="rounded-xl bg-[#fdecea] px-3 py-2 text-sm text-[var(--bbos-danger)]">{error}</p>}
+      <Band color="#d9a91a" name="Operação" question="Onde a operação precisa de atenção?" when="agora">
+        <KpiCards
+          items={[
+            {
+              label: "Torra do mês",
+              value: home ? `${kilos.format(home.productionActualKg)} kg` : "…",
+              note: home && home.productionPlannedKg > 0 ? `${pct.format(roastShare ?? 0)}% de ${kilos.format(home.productionPlannedKg)} kg planejados` : "sem plano no mês",
+              tone: roastShare != null && roastShare < 50 ? "attention" : "neutral",
+              bar: roastShare != null ? { percent: roastShare, tone: roastShare < 80 ? "attention" : "ok" } : undefined,
+              href: "/dashboard-industrial",
+            },
+            { label: "Estoque de café", value: numbers ? `${kilos.format(coffeeStock)} kg` : "…", note: numbers ? `${kilos.format(numbers.greenCoffeeKg)} kg verde · ${kilos.format(home?.roastedStock?.physicalKg ?? 0)} kg torrado` : undefined, href: "/estoque" },
+            {
+              label: "Pedidos atrasados",
+              value: home ? String(home.overdueOrders) : "…",
+              note: home ? (home.overdueOrders ? "com prazo de entrega vencido" : "nenhum atrasado") : undefined,
+              tone: home?.overdueOrders ? "critical" : "ok",
+              href: "/pedidos?filtro=atrasados",
+            },
+            {
+              label: "Qualidade",
+              value: home ? String(home.pendingLab) : "…",
+              note: home ? (home.pendingLab ? "lotes aguardando análise" : "nenhum lote esperando") : undefined,
+              tone: home?.pendingLab ? "attention" : "ok",
+              href: "/laboratorio",
+            },
+          ]}
+        />
+      </Band>
 
-      <KpiStrip
-        items={[
-          {
-            label: "Receita",
-            value: summary ? money.format(summary.revenue) : "…",
-            spark: summary?.cumulative.map((point) => point.current),
-            note: summary?.growthPercent != null ? `${summary.growthPercent >= 0 ? "+" : ""}${pct.format(summary.growthPercent)}% vs período anterior` : undefined,
-            tone: summary?.growthPercent != null ? (summary.growthPercent >= 0 ? "ok" : "attention") : "neutral",
-            href: "/vendas",
-          },
-          { label: "Pedidos", value: summary ? String(summary.orders) : "…", note: summary ? `ticket ${money.format(summary.averageTicket)}` : undefined, href: "/pedidos" },
-          {
-            label: "A receber",
-            value: numbers ? money.format(numbers.openReceivables) : "…",
-            note: numbers ? (numbers.overdueReceivables > 0 ? `${money.format(numbers.overdueReceivables)} vencidos` : "nada vencido") : undefined,
-            tone: numbers && numbers.overdueReceivables > 0 ? "critical" : "ok",
-            href: "/financeiro/receber",
-          },
-          { label: "A pagar", value: numbers ? money.format(numbers.openPayables) : "…", note: "em aberto", href: "/financeiro/pagar" },
-          { label: "Estoque de café", value: numbers ? `${kilos.format(coffeeStock)} kg` : "…", note: "verde + torrado", href: "/estoque" },
-          {
-            label: "Torra do mês",
-            value: home ? `${kilos.format(home.productionActualKg)} kg` : "…",
-            note: home && home.productionPlannedKg > 0 ? `de ${kilos.format(home.productionPlannedKg)} kg planejados` : "sem plano no mês",
-            tone: roastShare != null && roastShare < 50 ? "attention" : "neutral",
-            href: "/dashboard-industrial",
-          },
-        ]}
-      />
-
-      {!hasMargin && (
-        <PendingDataNote href="/custos" cta="Fazer o fechamento">
-          Lucro, margem e ROI aparecem aqui assim que o primeiro fechamento de custos for concluído.
-        </PendingDataNote>
-      )}
-
-      <div className="grid gap-4 xl:grid-cols-[1.4fr_1fr]">
-        <Panel title="Receita acumulada × período anterior" action={<span className="text-xs text-[var(--bbos-text-secondary)]">{periodNoun[period]}</span>}>
-          {summary ? <CumulativeChart points={summary.cumulative} /> : <div className="h-[200px] animate-pulse rounded-xl bg-[var(--bbos-surface-subtle)]" aria-hidden />}
+      <Band color="#1f5f8b" name="Mercado" question="Onde e para quem vendemos?" when={periodTag[period]}>
+        {summary ? <SalesRegionExplorer summary={summary} metric={metric} onMetric={setMetric} period={period} /> : <Skeleton h={420} />}
+        <Panel className="mt-3" title="Quem mais comprou" subtitle={periodNoun[period]} action={<PanelLink href="/clientes">Clientes</PanelLink>}>
+          {summary ? <RankList columns rows={summary.topCustomers} total={summary.revenue} empty={`Sem vendas ${periodNoun[period]}.`} /> : <Skeleton h={140} />}
         </Panel>
-        <Panel title="Quem mais comprou" action={<Link href="/vendas" className="text-xs font-semibold text-[var(--bbos-coffee-green)]">Vendas →</Link>}>
-          {summary?.topCustomers.length ? (
-            <ol className="space-y-2.5">
-              {summary.topCustomers.map((customer) => (
-                <li key={customer.id} className="grid grid-cols-[minmax(0,140px)_1fr_auto] items-center gap-3 text-sm">
-                  <span className="truncate">{customer.name}</span>
-                  <span className="h-2.5 rounded-full bg-[#eef1ed]">
-                    <span className="block h-full rounded-full bg-[var(--bbos-coffee-green)]" style={{ width: `${(customer.revenue / (summary.topCustomers[0]?.revenue || 1)) * 100}%` }} />
-                  </span>
-                  <b className="text-right text-xs tabular-nums">{money.format(customer.revenue)}</b>
-                </li>
-              ))}
-            </ol>
-          ) : (
-            <p className="text-sm text-[var(--bbos-text-secondary)]">{summary ? `Sem vendas ${periodNoun[period]}.` : "Carregando…"}</p>
-          )}
-        </Panel>
-      </div>
-
-      <div className="grid gap-4 xl:grid-cols-[1.4fr_1fr]">
-        <Panel title="Onde vendemos" action={<Link href="/vendas" className="text-xs font-semibold text-[var(--bbos-coffee-green)]">Mapa completo →</Link>}>
-          {summary ? <SalesGeoMap summary={summary} metric="revenue" compact /> : <div className="h-[300px] animate-pulse rounded-xl bg-[var(--bbos-surface-subtle)]" aria-hidden />}
-        </Panel>
-        <Panel title="Saúde da operação">
-          <div className="grid grid-cols-2 gap-3">
-            <HealthTile href="/financeiro/receber" label="Inadimplência" value={numbers ? `${pct.format(overdueShare)}%` : "…"} note="do a receber está vencido" tone={overdueShare > 20 ? "attention" : "ok"} />
-            <HealthTile href="/producao" label="Torra × plano" value={roastShare == null ? "—" : `${pct.format(roastShare)}%`} note="no mês" tone={roastShare != null && roastShare < 50 ? "attention" : "ok"} />
-            <HealthTile href="/pedidos?filtro=atrasados" label="Expedição" value={home ? String(home.overdueOrders) : "…"} note="pedidos com prazo vencido" tone={home?.overdueOrders ? "critical" : "ok"} />
-            <HealthTile href="/laboratorio" label="Qualidade" value={home ? String(home.pendingLab) : "…"} note="lotes aguardando análise" tone={home?.pendingLab ? "attention" : "ok"} />
-          </div>
-        </Panel>
-      </div>
+      </Band>
     </div>
-  );
-}
-
-function HealthTile({ href, label, value, note, tone }: { href: string; label: string; value: string; note: string; tone: "ok" | "attention" | "critical" }) {
-  const color = tone === "critical" ? "text-[var(--bbos-danger)]" : tone === "attention" ? "text-[var(--bbos-warning)]" : "text-[var(--bbos-success)]";
-  return (
-    <Link href={href} className="rounded-xl bg-[var(--bbos-surface-subtle)] p-3 text-center transition hover:bg-[#eef3ee]">
-      <span className="block text-xs text-[var(--bbos-text-secondary)]">{label}</span>
-      <span className={`mt-1 block text-2xl font-semibold tabular-nums ${color}`}>{value}</span>
-      <span className="block text-[11px] text-[var(--bbos-text-secondary)]">{note}</span>
-    </Link>
-  );
-}
-
-/** Cumulative revenue now (solid) against the previous period (dashed). */
-function CumulativeChart({ points }: { points: Array<{ day: number; current: number; previous: number }> }) {
-  const width = 620;
-  const height = 210;
-  const pad = { left: 8, right: 12, top: 16, bottom: 26 };
-  const max = Math.max(1, ...points.map((point) => Math.max(point.current, point.previous)));
-  const x = (index: number) => pad.left + (points.length <= 1 ? 0 : (index / (points.length - 1)) * (width - pad.left - pad.right));
-  const y = (value: number) => height - pad.bottom - (value / max) * (height - pad.top - pad.bottom);
-  const line = (key: "current" | "previous") => points.map((point, index) => `${x(index).toFixed(1)},${y(point[key]).toFixed(1)}`).join(" ");
-  const last = points[points.length - 1];
-  if (!last) return <p className="text-sm text-[var(--bbos-text-secondary)]">Sem dados no período.</p>;
-  return (
-    <figure>
-      <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={`Receita acumulada ${money.format(last.current)}; no mesmo ponto do período anterior ${money.format(last.previous)}`} className="h-auto w-full">
-        <line x1={pad.left} x2={width - pad.right} y1={height - pad.bottom} y2={height - pad.bottom} stroke="#DDE2DC" />
-        <polyline points={line("previous")} fill="none" stroke="#9CC8B1" strokeWidth={2} strokeDasharray="6 5" />
-        <polyline points={line("current")} fill="none" stroke="#2F6B57" strokeWidth={3} strokeLinejoin="round" />
-        <circle cx={x(points.length - 1)} cy={y(last.current)} r={5} fill="#2F6B57" />
-        <text x={x(0)} y={height - 8} fontSize={11} fill="#56615C">dia 1</text>
-        <text x={width - pad.right} y={height - 8} fontSize={11} fill="#56615C" textAnchor="end">dia {last.day}</text>
-      </svg>
-      <figcaption className="mt-1 flex flex-wrap gap-4 text-xs text-[var(--bbos-text-secondary)]">
-        <span><i className="mr-1 inline-block h-0.5 w-5 bg-[#2F6B57] align-middle" />Agora: <b className="text-[var(--bbos-text-primary)]">{money.format(last.current)}</b></span>
-        <span><i className="mr-1 inline-block h-0.5 w-5 border-t-2 border-dashed border-[#9CC8B1] align-middle" />Período anterior até o mesmo dia: <b className="text-[var(--bbos-text-primary)]">{money.format(last.previous)}</b></span>
-      </figcaption>
-    </figure>
   );
 }
