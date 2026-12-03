@@ -1218,22 +1218,26 @@ export function PartnerOrderWorkspace({
               invalidateQuote();
             }}
           />
-          {isDistributor && (
-            <>
-              <span className="text-right text-xs text-stone-600 sm:text-sm" aria-label={`Preço unitário do produto ${index + 1}`}>
-                <span className="mr-1 text-[10px] text-stone-500 sm:hidden">Unitário:</span>
-                {quote?.items.find(item => item.productVariantId === line.productVariantId)?.unitPrice != null
-                  ? money.format(quote.items.find(item => item.productVariantId === line.productVariantId)!.unitPrice)
-                  : "—"}
-              </span>
-              <span className="text-right text-xs font-semibold text-[#14201d] sm:text-sm" aria-label={`Subtotal do produto ${index + 1}`}>
-                <span className="mr-1 text-[10px] text-stone-500 sm:hidden">Subtotal:</span>
-                {quote?.items.find(item => item.productVariantId === line.productVariantId)?.totalAmount != null
-                  ? money.format(quote.items.find(item => item.productVariantId === line.productVariantId)!.totalAmount)
-                  : "—"}
-              </span>
-            </>
-          )}
+          {isDistributor && (() => {
+            // Preço da tabela da conta aparece assim que o produto é escolhido;
+            // depois de "Conferir", vale o valor calculado pela Bispo.
+            const quoted = quote?.items.find(item => item.productVariantId === line.productVariantId);
+            const catalog = variants.find(variant => variant.productVariantId === line.productVariantId)?.catalogPrice;
+            const unit = quoted?.unitPrice ?? (catalog != null ? Number(catalog) : null);
+            const subtotal = quoted?.totalAmount ?? (unit != null && line.quantity > 0 ? unit * line.quantity : null);
+            return (
+              <>
+                <span className="text-right text-xs text-stone-600 sm:text-sm" aria-label={`Preço unitário do produto ${index + 1}`}>
+                  <span className="mr-1 text-[10px] text-stone-500 sm:hidden">Unitário:</span>
+                  {unit != null ? money.format(unit) : "—"}
+                </span>
+                <span className="text-right text-xs font-semibold text-[#14201d] sm:text-sm" aria-label={`Subtotal do produto ${index + 1}`}>
+                  <span className="mr-1 text-[10px] text-stone-500 sm:hidden">Subtotal:</span>
+                  {subtotal != null ? money.format(subtotal) : "—"}
+                </span>
+              </>
+            );
+          })()}
           <button
             type="button"
             aria-label={`Remover produto ${index + 1}`}
