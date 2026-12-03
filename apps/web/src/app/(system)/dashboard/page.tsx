@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import type { ExecutiveDashboard } from "@bbos/shared";
 import { AnalyticsHero, Band, ExportButton, HeroTabs, KpiCards, Panel, PanelLink, PendingDataNote, PERIOD_OPTIONS, Skeleton, downloadCsv, periodNoun, periodTag, type PanelPeriod } from "@/components/analytics-ui";
-import { CumulativeChart, RankList } from "@/components/analytics-charts";
+import { ChannelList, CumulativeChart, RankList } from "@/components/analytics-charts";
 import { SalesRegionExplorer } from "@/components/sales-region-explorer";
 import type { SalesMetric } from "@/components/sales-geo-map";
 
@@ -79,7 +79,11 @@ export default function ExecutiveDashboardPage() {
   const overdueNote = numbers
     ? numbers.overdueReceivables > 0 ? `${money.format(numbers.overdueReceivables)} vencidos · ${pct.format(overdueShare)}% do total` : "nada vencido"
     : undefined;
-  const growth = summary?.growthPercent;
+  const channels = data?.channels;
+  const growth = channels ? channels.growthPercent : summary?.growthPercent;
+  const revenue = channels?.revenue ?? summary?.revenue;
+  const orders = channels?.orders ?? summary?.orders;
+  const ticket = channels?.averageTicket ?? summary?.averageTicket;
 
   return (
     <div className="mx-auto w-full max-w-[1260px] pb-10 text-stone-900">
@@ -95,13 +99,13 @@ export default function ExecutiveDashboardPage() {
           items={[
             {
               label: "Receita",
-              value: summary ? money.format(summary.revenue) : "…",
-              spark: summary?.cumulative.map((point) => point.current),
-              note: growth != null ? <><b>{growth >= 0 ? "▲" : "▼"} {pct.format(Math.abs(growth))}%</b> contra o período anterior</> : summary ? "sem período anterior para comparar" : undefined,
+              value: revenue != null ? money.format(revenue) : "…",
+              spark: (channels?.cumulative ?? summary?.cumulative)?.map((point) => point.current),
+              note: growth != null ? <><b>{growth >= 0 ? "▲" : "▼"} {pct.format(Math.abs(growth))}%</b> contra o mesmo período antes</> : data ? "sem período anterior para comparar" : undefined,
               tone: growth != null ? (growth >= 0 ? "ok" : "attention") : "neutral",
               href: "/vendas",
             },
-            { label: "Pedidos", value: summary ? String(summary.orders) : "…", note: summary ? `ticket médio ${money.format(summary.averageTicket)}` : undefined, href: "/pedidos" },
+            { label: "Vendas", value: orders != null ? String(orders) : "…", note: ticket != null ? `ticket médio ${money.format(ticket)} · todos os canais` : undefined, href: "/pedidos" },
             {
               label: "A receber",
               value: numbers ? money.format(numbers.openReceivables) : "…",
@@ -118,11 +122,11 @@ export default function ExecutiveDashboardPage() {
           </PendingDataNote>
         )}
         <div className="mt-3 grid gap-3 xl:grid-cols-[1.55fr_1fr]">
-          <Panel title="Receita acumulada" subtitle={`agora × período anterior, ${periodNoun[period]}`}>
-            {summary ? <CumulativeChart points={summary.cumulative} /> : <Skeleton h={230} />}
+          <Panel title="Receita acumulada" subtitle={`todos os canais · agora × mesmo período antes, ${periodNoun[period]}`}>
+            {data ? <CumulativeChart points={channels?.cumulative ?? summary?.cumulative ?? []} unit={channels?.unit ?? "dia"} /> : <Skeleton h={230} />}
           </Panel>
-          <Panel title="Quem mais comprou" subtitle={periodNoun[period]} action={<PanelLink href="/clientes">Clientes</PanelLink>}>
-            {summary ? <RankList rows={summary.topCustomers} total={summary.revenue} empty={`Sem vendas ${periodNoun[period]}.`} /> : <Skeleton h={200} />}
+          <Panel title="De onde vem o faturamento" subtitle={`por grupo de venda, ${periodNoun[period]}`} action={<PanelLink href="/vendas/visao-geral">Vendas</PanelLink>}>
+            {channels ? <ChannelList groups={channels.groups} total={channels.revenue} empty={`Sem vendas ${periodNoun[period]}.`} /> : <Skeleton h={220} />}
           </Panel>
         </div>
       </Band>
@@ -157,8 +161,11 @@ export default function ExecutiveDashboardPage() {
         />
       </Band>
 
-      <Band color="#1f5f8b" name="Mercado" question="Onde vendemos?" when={periodTag[period]}>
+      <Band color="#1f5f8b" name="Mercado" question="Onde e para quem vendemos?" when={periodTag[period]}>
         {summary ? <SalesRegionExplorer summary={summary} metric={metric} onMetric={setMetric} period={period} /> : <Skeleton h={420} />}
+        <Panel className="mt-3" title="Quem mais comprou" subtitle={periodNoun[period]} action={<PanelLink href="/clientes">Clientes</PanelLink>}>
+          {summary ? <RankList columns rows={summary.topCustomers} total={summary.revenue} empty={`Sem vendas ${periodNoun[period]}.`} /> : <Skeleton h={140} />}
+        </Panel>
       </Band>
     </div>
   );

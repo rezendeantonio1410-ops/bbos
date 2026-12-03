@@ -1,6 +1,8 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
+import { GROUP_SHORT } from "@/lib/central-clean";
 
 const money = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
 const short = (v: number) => (Math.abs(v) >= 1000 ? `${(v / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} mil` : String(Math.round(v)));
@@ -75,11 +77,11 @@ export function CumulativeChart({ points, unit = "dia" }: { points: Array<{ day:
 }
 
 /** Ranking com barra proporcional, % do total e pedidos. */
-export function RankList({ rows, total, empty }: { rows: Array<{ id: string; name: string; revenue: number; orders: number }>; total: number; empty: string }) {
+export function RankList({ rows, total, empty, columns = false }: { rows: Array<{ id: string; name: string; revenue: number; orders: number }>; total: number; empty: string; columns?: boolean }) {
   if (!rows.length) return <p className="py-8 text-center text-sm text-stone-500">{empty}</p>;
   const top = rows[0]!.revenue || 1;
   return (
-    <ol className="space-y-2.5">
+    <ol className={columns ? "grid gap-x-8 gap-y-2.5 md:grid-cols-2" : "space-y-2.5"}>
       {rows.map((row, i) => (
         <li key={row.id} className="grid grid-cols-[22px_minmax(0,1fr)_auto] items-center gap-x-2.5 gap-y-1 text-[13.5px]">
           <span className="grid size-[22px] place-items-center rounded-full bg-stone-100 text-[11px] font-extrabold text-stone-600">{i + 1}</span>
@@ -91,6 +93,34 @@ export function RankList({ rows, total, empty }: { rows: Array<{ id: string; nam
         </li>
       ))}
     </ol>
+  );
+}
+
+/** De onde vem o faturamento: cada grupo de venda com valor, % do total e comparação com o período anterior. */
+export function ChannelList({ groups, total, empty }: { groups: Array<{ name: string; revenue: number; orders: number; previousRevenue: number }>; total: number; empty: string }) {
+  if (!groups.length) return <p className="py-8 text-center text-sm text-stone-500">{empty}</p>;
+  const top = groups[0]!.revenue || 1;
+  const delta = (now: number, before: number) => {
+    if (!(before > 0)) return <span className="rounded-full bg-[#e5f2eb] px-1.5 text-[11px] font-extrabold text-[#1f6b4f]">novo</span>;
+    const r = now / before;
+    return r >= 2
+      ? <b className="text-[#1f6b4f]">{r.toLocaleString("pt-BR", { maximumFractionDigits: r >= 10 ? 0 : 1 })}×</b>
+      : <b className={r >= 1 ? "text-[#1f6b4f]" : "text-amber-700"}>{r >= 1 ? "▲" : "▼"} {Math.round(Math.abs(r - 1) * 100)}%</b>;
+  };
+  return (
+    <div>
+      <div className="grid grid-cols-[minmax(0,1fr)_92px_66px] gap-2.5 border-b border-stone-200 pb-1 text-[11px] font-extrabold uppercase tracking-[.06em] text-stone-500"><span>grupo</span><span className="text-right">valor</span><span className="text-right">vs antes</span></div>
+      {groups.map((g, i) => {
+        const pct = total > 0 ? (g.revenue / total) * 100 : 0;
+        return (
+          <Link key={g.name} href={`/vendas/visao-geral?grupo=${encodeURIComponent(g.name)}`} className="grid grid-cols-[minmax(0,1fr)_92px_66px] items-center gap-2.5 border-b border-stone-100 py-2 hover:bg-stone-50">
+            <div className="min-w-0"><p className="truncate text-[13.5px] font-semibold">{GROUP_SHORT[g.name] ?? g.name}<span className="ml-1.5 text-[11.5px] font-normal text-stone-500">{g.orders} {g.orders === 1 ? "venda" : "vendas"}</span></p><div className="mt-1 h-[5px] rounded-full bg-stone-100"><i className="block h-full rounded-full" style={{ width: `${(g.revenue / top) * 100}%`, background: i === 0 ? "#1f6b4f" : "#6b716e" }} /></div></div>
+            <div className="text-right text-[13.5px] font-extrabold tabular-nums">{money.format(g.revenue)}<small className="block text-[11.5px] font-medium text-stone-500">{pct < 1 ? pct.toLocaleString("pt-BR", { maximumFractionDigits: 1 }) : Math.round(pct)}%</small></div>
+            <div className="text-right text-[12.5px]">{delta(g.revenue, g.previousRevenue)}</div>
+          </Link>
+        );
+      })}
+    </div>
   );
 }
 
