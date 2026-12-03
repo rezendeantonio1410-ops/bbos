@@ -18,6 +18,9 @@ export type PackagingItemRow = {
   lineCode?: string;
   lineAvailableKg?: number;
   lineReservedForItemKg?: number;
+  /** Linha original do café quando a diretoria trocou a linha só neste item. */
+  originalLineName?: string | null;
+  substitutedByName?: string | null;
 };
 
 export type PackagingOpRow = {
@@ -41,6 +44,8 @@ export type PackagingPlanItem = {
   coffeeProductId: string;
   coffeeName: string;
   lineName: string;
+  originalLineName: string | null;
+  substitutedByName: string | null;
   packages: number;
   packageWeightG: number;
   requiredKg: number;
@@ -70,7 +75,8 @@ export function buildPackagingPlan(items: PackagingItemRow[], ops: PackagingOpRo
     const lineAvailableKg = kg(freeKg + ownReservedKg);
     const lineReady = hasLineStock && lineAvailableKg + 0.001 >= requiredKg;
     if (hasLineStock) freeByLine.set(lineKey, Math.max(0, freeKg - Math.max(0, requiredKg - ownReservedKg)));
-    const sameCoffee = ops.filter((op) => op.coffeeProductId === item.coffeeProductId);
+    // Com troca de linha, as torras do café original não atendem este item.
+    const sameCoffee = item.originalLineName ? [] : ops.filter((op) => op.coffeeProductId === item.coffeeProductId);
     const available = sameCoffee
       .map((op) => {
         if (["ROASTED", "PACKAGING"].includes(op.status) && op.greenInputKg > 0 && Math.abs(op.reservedGreenKg - op.greenInputKg) <= 0.001 && op.packedKg <= 0.001)
@@ -103,6 +109,8 @@ export function buildPackagingPlan(items: PackagingItemRow[], ops: PackagingOpRo
       coffeeProductId: item.coffeeProductId,
       coffeeName: item.coffeeName,
       lineName: item.lineName,
+      originalLineName: item.originalLineName ?? null,
+      substitutedByName: item.substitutedByName ?? null,
       packages,
       packageWeightG: item.packageWeightG,
       requiredKg,

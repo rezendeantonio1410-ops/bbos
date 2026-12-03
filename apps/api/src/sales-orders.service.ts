@@ -199,13 +199,15 @@ export class SalesOrdersService implements OnModuleInit, OnModuleDestroy {
           JOIN "Product" source_product ON source_product.id=source_variant."productId"
           JOIN "Product" target_product ON target_product.id=$2
           WHERE w."companyId"=$1
-            AND source_product."productLineId"=target_product."productLineId"
+            -- Linha escolhida pela diretoria só para este item, senão a do café-base.
+            AND source_product."productLineId"=COALESCE($3::text,target_product."productLineId")
             AND w.status IN ('AVAILABLE','PARTIALLY_PACKED')
             AND w."availableKg"-w."reservedKg">0.0005
           ORDER BY w."producedAt",w.id
           FOR UPDATE OF w`,
         companyId,
         item.stockProductId,
+        reservation.sourceProductLineId ?? null,
       );
       let allocatedKg = 0;
       for (const lot of lots) {
