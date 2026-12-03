@@ -4,12 +4,13 @@ import { useEffect, useRef, useState } from "react";
 import { FileText, X } from "lucide-react";
 import { SignaPixButton } from "@/components/signa-pix-dialog";
 import { SignaDirectShipment } from "@/components/signa-direct-shipment";
+import { SignaOrderJourney } from "@/components/signa-journey";
 
 export type PanelOrder = {
   id: string; code: string; status: string; totalAmount: number | string; orderedAt: string;
   customerName: string; billingRecipientName?: string | null; endCustomerName?: string | null;
   volumeKg?: number | string | null; receivableStatus?: string | null; openAmount?: number | string | null;
-  dueDate?: string | null; paymentDate?: string | null; invoiceStatus?: string | null;
+  dueDate?: string | null; paymentDate?: string | null; expectedDeliveryDate?: string | null; invoiceStatus?: string | null;
   invoicePdfAvailable?: boolean; invoiceNumber?: string | null; billingAvailable?: boolean; pixAvailable?: boolean;
 };
 type Detail = {
@@ -19,10 +20,6 @@ type Detail = {
 type TimelineEvent = { id: string; title: string; detail: string; occurredAt: string };
 
 const currency = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
-const STEPS = [
-  { key: 1, label: "Aguardando aceite" }, { key: 2, label: "Aceito" }, { key: 3, label: "Produção" },
-  { key: 4, label: "Embalado" }, { key: 5, label: "Pronto para NF-e" }, { key: 6, label: "Faturado" }, { key: 7, label: "Enviado" }, { key: 8, label: "Entregue" },
-];
 export const ORDER_STEP: Record<string, number> = { DRAFT: 1, AWAITING_ACCEPTANCE: 1, CONFIRMED: 2, SIGNA_ACCEPTED: 2, RESERVED: 2, IN_PRODUCTION: 3, SIGNA_PRODUCING: 3, PICKING: 4, SIGNA_PACKED: 4, READY_TO_SHIP: 5, SIGNA_READY_INVOICE: 5, INVOICED: 6, SHIPPED: 7, DELIVERED: 8 };
 
 export function paymentLabel(status?: string | null) {
@@ -73,14 +70,7 @@ export function SignaOrderPanel({ order, stageLabel, events, onClose }: { order:
             <div className="px-3 py-2.5"><dt className="text-[11px] text-[#6b6b66]">Pagamento</dt><dd className="mt-0.5 font-semibold">{paymentLabel(order.receivableStatus)}</dd></div>
           </dl>
 
-          {!cancelled && <ol className="grid grid-cols-4 gap-x-2 gap-y-3" aria-label={`Etapa ${step} de 8: ${stageLabel}`}>
-            {STEPS.map((item) => (
-              <li key={item.key} className="text-center">
-                <span className={`block h-1.5 rounded-full ${item.key <= step ? "bg-[#25734c]" : "bg-[#e6e6e1]"}`} />
-                <span className={`mt-1.5 block text-[10px] ${item.key === step ? "font-semibold text-[#0A0A0A]" : "text-[#8a8a84]"}`}>{item.label}</span>
-              </li>
-            ))}
-          </ol>}
+          {!cancelled && <SignaOrderJourney step={step} dates={{ 1: new Date(order.orderedAt).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" }) }} />}
 
           <section aria-label="Cliente e faturamento" className="grid grid-cols-2 gap-3 text-sm">
             <div><p className="text-[11px] text-[#6b6b66]">Cliente atendido</p><p className="font-medium">{order.endCustomerName || "Não informado"}</p></div>
