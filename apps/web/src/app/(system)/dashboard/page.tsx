@@ -3,8 +3,9 @@
 import { useEffect, useState } from "react";
 import type { ExecutiveDashboard } from "@bbos/shared";
 import { AnalyticsHero, Band, ExportButton, HeroTabs, KpiCards, Panel, PanelLink, PendingDataNote, PERIOD_OPTIONS, Skeleton, downloadCsv, periodNoun, periodTag, type PanelPeriod } from "@/components/analytics-ui";
-import { CumulativeChart, PlaceRank, RankList } from "@/components/analytics-charts";
-import { SalesGeoMap } from "@/components/sales-geo-map";
+import { CumulativeChart, RankList } from "@/components/analytics-charts";
+import { SalesRegionExplorer } from "@/components/sales-region-explorer";
+import type { SalesMetric } from "@/components/sales-geo-map";
 
 const money = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
 const kilos = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 0 });
@@ -27,6 +28,7 @@ export default function ExecutiveDashboardPage() {
   const [data, setData] = useState<ExecutiveDashboard | null>(null);
   const [home, setHome] = useState<HomeFigures | null>(null);
   const [error, setError] = useState("");
+  const [metric, setMetric] = useState<SalesMetric>("revenue");
 
   useEffect(() => {
     const controller = new AbortController();
@@ -156,14 +158,7 @@ export default function ExecutiveDashboardPage() {
       </Band>
 
       <Band color="#1f5f8b" name="Mercado" question="Onde vendemos?" when={periodTag[period]}>
-        <div className="grid gap-3 xl:grid-cols-[1.2fr_1fr]">
-          <Panel title="Vendas por estado" subtitle="toque num estado para ver as cidades">
-            {summary ? <SalesGeoMap summary={summary} metric="revenue" compact /> : <Skeleton h={300} />}
-          </Panel>
-          <Panel title="Onde mais vendemos" subtitle={periodNoun[period]} action={<PanelLink href="/vendas">Mapa completo</PanelLink>}>
-            {summary ? <PlaceRank summary={summary} /> : <Skeleton h={260} />}
-          </Panel>
-        </div>
+        {summary ? <SalesRegionExplorer summary={summary} metric={metric} onMetric={setMetric} period={period} /> : <Skeleton h={420} />}
       </Band>
     </div>
   );

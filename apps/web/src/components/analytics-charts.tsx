@@ -94,39 +94,6 @@ export function RankList({ rows, total, empty }: { rows: Array<{ id: string; nam
   );
 }
 
-/** Estados (barra e %) e as maiores cidades. */
-export function PlaceRank({ summary }: { summary: { revenue: number; byState: Array<{ state: string; name: string; revenue: number }>; byCity: Array<{ state: string; city: string; revenue: number }> } }) {
-  if (!summary.byState.length) return <p className="py-8 text-center text-sm text-stone-500">Sem vendas no período.</p>;
-  const states = [...summary.byState].sort((a, b) => b.revenue - a.revenue).slice(0, 6);
-  const cities = [...summary.byCity].sort((a, b) => b.revenue - a.revenue).slice(0, 5);
-  const top = states[0]!.revenue || 1;
-  const pctOf = (v: number) => (summary.revenue > 0 ? `${Math.round((v / summary.revenue) * 100)}%` : "");
-  return (
-    <div className="space-y-4">
-      <ul className="space-y-2">
-        {states.map((s) => (
-          <li key={s.state} className="grid grid-cols-[minmax(0,1fr)_auto_38px] items-center gap-x-2.5 text-[13.5px]">
-            <span className="truncate"><b>{s.state}</b> <span className="text-stone-500">{s.name}</span></span>
-            <b className="tabular-nums">{money.format(s.revenue)}</b>
-            <span className="text-right text-[12px] text-stone-500">{pctOf(s.revenue)}</span>
-            <span className="col-span-3 mt-1 block h-1.5 rounded-full bg-stone-100"><i className="block h-full rounded-full bg-[#1f5f8b]" style={{ width: `${(s.revenue / top) * 100}%` }} /></span>
-          </li>
-        ))}
-      </ul>
-      {cities.length > 0 && (
-        <div>
-          <p className="mb-1.5 text-[12px] font-extrabold uppercase tracking-[.07em] text-stone-500">Maiores cidades</p>
-          <ol className="divide-y divide-stone-100 text-[13.5px]">
-            {cities.map((c, i) => (
-              <li key={`${c.state}-${c.city}`} className="flex justify-between gap-3 py-1.5"><span className="truncate">{i + 1}. {c.city} <span className="text-stone-500">{c.state}</span></span><b className="tabular-nums">{money.format(c.revenue)}</b></li>
-            ))}
-          </ol>
-        </div>
-      )}
-    </div>
-  );
-}
-
 function niceMax(v: number) {
   const p = 10 ** Math.floor(Math.log10(v));
   const n = v / p;
