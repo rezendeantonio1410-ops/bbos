@@ -48,7 +48,8 @@ test("rota usa o mesmo café-base e não grava nada", () => {
   const source = readFileSync(join(__dirname, "production.controller.ts"), "utf8");
   const start = source.indexOf('@Get("sales-orders/:id/packaging-plan")');
   assert.ok(start > 0);
-  const body = source.slice(start, source.indexOf("@Get(", start + 10));
+  const ends = ["@Get(", "@Post("].map((marker) => source.indexOf(marker, start + 10)).filter((index) => index > 0);
+  const body = source.slice(start, Math.min(...ends));
   assert.match(body, /baseCoffeeProductId/);
   assert.doesNotMatch(body, /UPDATE|INSERT|\$executeRaw/);
 });
@@ -80,4 +81,25 @@ test("saldo insuficiente da linha continua pedindo reposição", () => {
   const [plan] = buildPackagingPlan([{ ...item, lineCode: "EPICOS", lineAvailableKg: 10 }], []);
   assert.equal(plan!.state, "NEEDS_ROAST");
   assert.equal(plan!.bestAvailableKg, 10);
+});
+
+test("troca de linha só neste item: usa o saldo da linha escolhida e ignora torras do café original", () => {
+  const swapped = { ...item, lineCode: "GOURMET", lineName: "Gourmet", originalLineName: "Clássicos", substitutedByName: "Diretoria", lineAvailableKg: 0, lineReservedForItemKg: 25 };
+  const [plan] = buildPackagingPlan([swapped], [op({ status: "ROASTED", roastedKg: 30 })]);
+  assert.equal(plan!.state, "LINE_STOCK");
+  assert.equal(plan!.lineName, "Gourmet");
+  assert.equal(plan!.originalLineName, "Clássicos");
+  assert.equal(plan!.readyOp, null);
+});
+
+test("troca de linha: só a diretoria, nunca depois de embalar, e a reserva automática respeita a linha escolhida", () => {
+  const controller = readFileSync(join(__dirname, "production.controller.ts"), "utf8");
+  const endpoint = controller.slice(controller.indexOf('@Post("sales-orders/:id/items/:itemId/roasted-line")'));
+  assert.match(endpoint, /\["ADMIN", "EXECUTIVE"\]\.includes\(String\(actor\.role\)\)/);
+  assert.match(endpoint, /"consumedKg">0/);
+  assert.match(endpoint, /\["CONFIRMED", "IN_PRODUCTION"\]/);
+  assert.match(endpoint, /"sourceProductLineId"=\$3/);
+  const service = readFileSync(join(__dirname, "sales-orders.service.ts"), "utf8");
+  assert.match(service, /COALESCE\(\$3::text,target_product\."productLineId"\)/);
+  assert.match(service, /reservation\.sourceProductLineId \?\? null/);
 });

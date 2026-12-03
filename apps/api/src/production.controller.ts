@@ -546,13 +546,16 @@ export class ProductionController {
       `SELECT soi.id AS "salesOrderItemId",soi."productVariantId",soi."productName",soi.sku,soi.quantity::int AS quantity,
               pv."netWeightGrams"::int AS "packageWeightG",
               COALESCE(product."baseCoffeeProductId",pv."productId") AS "coffeeProductId",
-              base.name AS "coffeeName",line.name AS "lineName",line.code::text AS "lineCode",
+              base.name AS "coffeeName",COALESCE(subline.name,line.name) AS "lineName",
+              COALESCE(subline.code::text,line.code::text) AS "lineCode",
+              CASE WHEN subline.id IS NOT NULL THEN line.name END AS "originalLineName",
+              sub."substitutedByName",
               COALESCE((SELECT SUM(GREATEST(w."availableKg"-w."reservedKg",0))
                 FROM "RoastedWipLot" w
                 JOIN "ProductionOrder" source_op ON source_op.id=w."productionOrderId"
                 JOIN "ProductVariant" source_variant ON source_variant.id=COALESCE(w."productVariantId",source_op."productVariantId")
                 JOIN "Product" source_product ON source_product.id=source_variant."productId"
-                WHERE w."companyId"=$1 AND source_product."productLineId"=base."productLineId"
+                WHERE w."companyId"=$1 AND source_product."productLineId"=COALESCE(sub."sourceProductLineId",base."productLineId")
                   AND w.status IN ('AVAILABLE','PARTIALLY_PACKED')),0)::float AS "lineAvailableKg",
               COALESCE((SELECT SUM(GREATEST(a."quantityKg"-a."consumedKg",0))
                 FROM "RoastedWipReservation" r
@@ -569,6 +572,8 @@ export class ProductionController {
          JOIN "Product" product ON product.id=pv."productId"
          JOIN "Product" base ON base.id=COALESCE(product."baseCoffeeProductId",pv."productId")
          JOIN "ProductLine" line ON line.id=base."productLineId"
+         LEFT JOIN "RoastedWipReservation" sub ON sub."salesOrderItemId"=soi.id
+         LEFT JOIN "ProductLine" subline ON subline.id=sub."sourceProductLineId"
         WHERE so.id=$2 AND so."companyId"=$1 AND line.code::text<>'GREEN_COFFEE'
         ORDER BY soi.id`,
       actor.companyId,
@@ -594,10 +599,162 @@ export class ProductionController {
       actor.companyId,
       [...new Set(items.map((item) => item.coffeeProductId))],
     );
+    // Café torrado livre por linha: opções para usar outra linha só neste pedido.
+    const lineOptions = await this.production.database.$queryRawUnsafe<Array<{ id: string; name: string; code: string; freeKg: number }>>(
+      `SELECT line.id,line.name,line.code::text AS code,
+              SUM(GREATEST(w."availableKg"-w."reservedKg",0))::float AS "freeKg"
+         FROM "RoastedWipLot" w
+         JOIN "ProductionOrder" source_op ON source_op.id=w."productionOrderId"
+         JOIN "ProductVariant" source_variant ON source_variant.id=COALESCE(w."productVariantId",source_op."productVariantId")
+         JOIN "Product" source_product ON source_product.id=source_variant."productId"
+         JOIN "ProductLine" line ON line.id=source_product."productLineId"
+        WHERE w."companyId"=$1 AND w.status IN ('AVAILABLE','PARTIALLY_PACKED') AND line.code::text<>'GREEN_COFFEE'
+        GROUP BY line.id,line.name,line.code
+       HAVING SUM(GREATEST(w."availableKg"-w."reservedKg",0))>0.0005
+        ORDER BY line.name`,
+      actor.companyId,
+    );
     return {
       items: buildPackagingPlan(items, ops),
+      lineOptions: lineOptions.map((option) => ({ ...option, freeKg: Math.round(Number(option.freeKg) * 1000) / 1000 })),
+      canSubstituteLine: ["ADMIN", "EXECUTIVE"].includes(String(actor.role)),
       customerSuppliesPackaging: await customerSuppliesPackaging(this.production.database, actor.companyId, items[0]?.salesOrderItemId),
     };
+  }
+
+  /**
+   * Usa café torrado de outra linha só neste item do pedido (ex.: Gourmet no
+   * lugar de Clássicos). Solta a reserva atual e reserva na linha escolhida,
+   * por ordem de torra. `productLineId: null` volta para a linha do produto.
+   * Só a diretoria (José e Suzi) decide; quem decidiu fica registrado.
+   */
+  @Post("sales-orders/:id/items/:itemId/roasted-line")
+  async substituteRoastedLine(
+    @Param("id") id: string,
+    @Param("itemId") itemId: string,
+    @Body() body: { productLineId?: string | null },
+    @Req() req: Request,
+  ) {
+    const actor = await requireSession(req, this.auth);
+    if (!["ADMIN", "EXECUTIVE"].includes(String(actor.role)))
+      throw new ForbiddenException("Só a diretoria (José e Suzi) pode usar café de outra linha.");
+    const requestedLineId = body?.productLineId ? String(body.productLineId) : null;
+    return this.production.database.$transaction(async (transaction) => {
+      const orders = await transaction.$queryRawUnsafe<Array<{ status: string }>>(
+        `SELECT status::text AS status FROM "SalesOrder" WHERE id=$1 AND "companyId"=$2 FOR UPDATE`,
+        id,
+        actor.companyId,
+      );
+      if (!orders[0]) throw new NotFoundException("Pedido não encontrado.");
+      if (!["CONFIRMED", "IN_PRODUCTION"].includes(orders[0].status))
+        throw new BadRequestException("A linha do café só pode ser trocada antes da embalagem.");
+      const rows = await transaction.$queryRawUnsafe<Array<{ id: string; requestedKg: number; status: string; baseLineId: string; baseLineName: string }>>(
+        `SELECT r.id,r."requestedKg"::float AS "requestedKg",r.status,line.id AS "baseLineId",line.name AS "baseLineName"
+           FROM "RoastedWipReservation" r
+           JOIN "SalesOrderItem" soi ON soi.id=r."salesOrderItemId"
+           JOIN "ProductVariant" pv ON pv.id=soi."productVariantId"
+           JOIN "Product" product ON product.id=pv."productId"
+           JOIN "Product" base ON base.id=COALESCE(product."baseCoffeeProductId",pv."productId")
+           JOIN "ProductLine" line ON line.id=base."productLineId"
+          WHERE r."salesOrderItemId"=$1 AND r."salesOrderId"=$2 AND r."companyId"=$3
+          FOR UPDATE OF r`,
+        itemId,
+        id,
+        actor.companyId,
+      );
+      const reservation = rows[0];
+      if (!reservation) throw new BadRequestException("Este item ainda não tem reserva de café torrado.");
+      if (!["PENDING", "PARTIAL", "RESERVED"].includes(reservation.status))
+        throw new BadRequestException("Este item já foi embalado; a linha do café não pode mais mudar.");
+      const consumed = await transaction.$queryRawUnsafe<Array<{ n: number }>>(
+        `SELECT COUNT(*)::int AS n FROM "RoastedWipReservationAllocation" WHERE "reservationId"=$1 AND "consumedKg">0`,
+        reservation.id,
+      );
+      if (Number(consumed[0]?.n ?? 0) > 0)
+        throw new BadRequestException("Parte do café deste item já foi embalada; a linha não pode mais mudar.");
+      const targetLineId = requestedLineId && requestedLineId !== reservation.baseLineId ? requestedLineId : null;
+      let targetLineName = reservation.baseLineName;
+      if (targetLineId) {
+        const lines = await transaction.$queryRawUnsafe<Array<{ name: string; code: string }>>(
+          `SELECT name,code::text AS code FROM "ProductLine" WHERE id=$1 AND "companyId"=$2`,
+          targetLineId,
+          actor.companyId,
+        );
+        if (!lines[0] || lines[0].code === "GREEN_COFFEE") throw new BadRequestException("Linha de café inválida.");
+        targetLineName = lines[0].name;
+      }
+      // Solta o que estava reservado para este item.
+      const allocations = await transaction.$queryRawUnsafe<Array<{ wipLotId: string; quantityKg: number }>>(
+        `SELECT "wipLotId","quantityKg"::float AS "quantityKg" FROM "RoastedWipReservationAllocation" WHERE "reservationId"=$1`,
+        reservation.id,
+      );
+      for (const allocation of allocations)
+        await transaction.$executeRawUnsafe(
+          `UPDATE "RoastedWipLot" SET "reservedKg"=GREATEST("reservedKg"-$2,0),"updatedAt"=NOW() WHERE id=$1`,
+          allocation.wipLotId,
+          allocation.quantityKg,
+        );
+      await transaction.$executeRawUnsafe(`DELETE FROM "RoastedWipReservationAllocation" WHERE "reservationId"=$1`, reservation.id);
+      // Reserva de novo, na linha escolhida, por ordem de torra.
+      const lots = await transaction.$queryRawUnsafe<Array<{ id: string; available: number }>>(
+        `SELECT w.id,(w."availableKg"-w."reservedKg")::float AS available
+           FROM "RoastedWipLot" w
+           JOIN "ProductionOrder" source_op ON source_op.id=w."productionOrderId"
+           JOIN "ProductVariant" source_variant ON source_variant.id=COALESCE(w."productVariantId",source_op."productVariantId")
+           JOIN "Product" source_product ON source_product.id=source_variant."productId"
+          WHERE w."companyId"=$1 AND source_product."productLineId"=$2
+            AND w.status IN ('AVAILABLE','PARTIALLY_PACKED')
+            AND w."availableKg"-w."reservedKg">0.0005
+          ORDER BY w."producedAt",w.id
+          FOR UPDATE OF w`,
+        actor.companyId,
+        targetLineId ?? reservation.baseLineId,
+      );
+      const freeKg = lots.reduce((sum, lot) => sum + Number(lot.available), 0);
+      if (targetLineId && freeKg + 0.0005 < reservation.requestedKg)
+        throw new BadRequestException(
+          `A linha ${targetLineName} tem só ${freeKg.toLocaleString("pt-BR", { maximumFractionDigits: 3 })} kg torrados livres; o item precisa de ${reservation.requestedKg.toLocaleString("pt-BR", { maximumFractionDigits: 3 })} kg.`,
+        );
+      let remainingKg = reservation.requestedKg;
+      for (const lot of lots) {
+        if (remainingKg <= 0.0005) break;
+        const takeKg = Number(Math.min(Number(lot.available), remainingKg).toFixed(3));
+        if (takeKg <= 0) continue;
+        await transaction.$executeRawUnsafe(
+          `UPDATE "RoastedWipLot" SET "reservedKg"="reservedKg"+$2,"updatedAt"=NOW() WHERE id=$1`,
+          lot.id,
+          takeKg,
+        );
+        await transaction.$executeRawUnsafe(
+          `INSERT INTO "RoastedWipReservationAllocation" (id,"companyId","reservationId","wipLotId","quantityKg","consumedKg","createdAt")
+           VALUES ($1,$2,$3,$4,$5,0,NOW())`,
+          randomUUID(),
+          actor.companyId,
+          reservation.id,
+          lot.id,
+          takeKg,
+        );
+        remainingKg = Number((remainingKg - takeKg).toFixed(3));
+      }
+      const reservedKg = Number((reservation.requestedKg - Math.max(0, remainingKg)).toFixed(3));
+      await transaction.$executeRawUnsafe(
+        `UPDATE "RoastedWipReservation"
+            SET "reservedKg"=$2,
+                status=CASE WHEN $2 >= "requestedKg"-0.0005 THEN 'RESERVED' WHEN $2 > 0 THEN 'PARTIAL' ELSE 'PENDING' END,
+                "sourceProductLineId"=$3,"substitutedById"=$4,"substitutedByName"=$5,"substitutedAt"=CASE WHEN $3::text IS NULL THEN NULL ELSE NOW() END,
+                "updatedAt"=NOW()
+          WHERE id=$1`,
+        reservation.id,
+        reservedKg,
+        targetLineId,
+        targetLineId ? actor.id : null,
+        targetLineId ? (actor.name ?? null) : null,
+      );
+      this.logger.warn(
+        `Café de outra linha no pedido ${id}, item ${itemId}: ${targetLineId ? `${targetLineName} no lugar de ${reservation.baseLineName}` : `voltou para ${reservation.baseLineName}`} por ${actor.name ?? actor.id}`,
+      );
+      return { lineName: targetLineName, reservedKg, requestedKg: reservation.requestedKg, substituted: Boolean(targetLineId) };
+    });
   }
 
   @Get("orders/:id")

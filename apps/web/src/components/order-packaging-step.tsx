@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
-import { CheckCircle2, Flame, PackageCheck, RefreshCw } from "lucide-react";
+import { Fragment, useCallback, useEffect, useState } from "react";
+import { ArrowLeftRight, CheckCircle2, Flame, PackageCheck, RefreshCw } from "lucide-react";
 import { getApiBaseUrl } from "@/lib/api-url";
 
 type PlanItem = {
@@ -13,6 +13,8 @@ type PlanItem = {
   coffeeProductId: string;
   coffeeName: string;
   lineName: string;
+  originalLineName?: string | null;
+  substitutedByName?: string | null;
   packages: number;
   packageWeightG: number;
   requiredKg: number;
@@ -23,6 +25,8 @@ type PlanItem = {
   bestAvailableKg: number;
   suggestedGreenKg: number;
 };
+
+type LineOption = { id: string; name: string; code: string; freeKg: number };
 
 const kg = (value: number) => `${value.toLocaleString("pt-BR", { maximumFractionDigits: 3 })} kg`;
 const brl = (value: string) => Number(value.replace(/\./g, "").replace(",", ".")) || 0;
@@ -44,13 +48,19 @@ export function OrderPackagingStep({ orderId, canOperate, onDone }: { orderId: s
   const [suppliedPackaging, setSuppliedPackaging] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+  const [lineOptions, setLineOptions] = useState<LineOption[]>([]);
+  const [canSubstituteLine, setCanSubstituteLine] = useState(false);
+  const [swapItem, setSwapItem] = useState("");
+  const [swapLineId, setSwapLineId] = useState("");
   const api = getApiBaseUrl();
 
   const load = useCallback(async () => {
     const response = await fetch(`${api}/production/sales-orders/${orderId}/packaging-plan`, { credentials: "include", cache: "no-store" }).catch(() => null);
     if (!response?.ok) return setItems([]);
-    const payload = (await response.json()) as { items: PlanItem[]; customerSuppliesPackaging?: boolean };
+    const payload = (await response.json()) as { items: PlanItem[]; customerSuppliesPackaging?: boolean; lineOptions?: LineOption[]; canSubstituteLine?: boolean };
     setItems(payload.items);
+    setLineOptions(payload.lineOptions ?? []);
+    setCanSubstituteLine(payload.canSubstituteLine === true);
     setSuppliedPackaging(payload.customerSuppliesPackaging === true);
   }, [api, orderId]);
 
@@ -106,12 +116,94 @@ export function OrderPackagingStep({ orderId, canOperate, onDone }: { orderId: s
     }
   };
 
+  // Diretoria: usar café torrado de outra linha só neste item do pedido.
+  const substituteLine = async (item: PlanItem, productLineId: string | null) => {
+    setBusy(true);
+    setMessage("");
+    try {
+      const response = await fetch(`${api}/production/sales-orders/${orderId}/items/${item.salesOrderItemId}/roasted-line`, {
+        method: "POST",
+        credentials: "include",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ productLineId }),
+      });
+      if (!response.ok) throw new Error(await errorOf(response, "Não foi possível trocar a linha do café."));
+      const result = (await response.json()) as { lineName: string; reservedKg: number; substituted: boolean };
+      setSwapItem("");
+      setSwapLineId("");
+      setMessage(result.substituted
+        ? `${item.productName}: ${kg(result.reservedKg)} de café da linha ${result.lineName} reservados para este pedido.`
+        : `${item.productName} voltou a usar café da linha ${result.lineName}.`);
+      await load();
+      await onDone();
+    } catch (cause) {
+      setMessage(cause instanceof Error ? cause.message : "Não foi possível trocar a linha do café.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const substitution = (item: PlanItem) => {
+    if (item.state === "PACKED" || item.state === "FROM_STOCK") return null;
+    if (item.originalLineName)
+      return (
+        <div className="-mt-1 flex flex-wrap items-center gap-2 rounded-b-xl border border-t-0 border-violet-200 bg-violet-50 px-3 py-2 text-[11px] text-violet-950">
+          <ArrowLeftRight size={13} aria-hidden />
+          <span>Só neste pedido: café da linha <strong>{item.lineName}</strong> no lugar de {item.originalLineName}{item.substitutedByName ? ` · decidido por ${item.substitutedByName}` : ""}.</span>
+          {canSubstituteLine && (
+            <button type="button" disabled={busy} onClick={() => void substituteLine(item, null)} className="ml-auto font-bold underline underline-offset-2 disabled:opacity-50">Voltar para {item.originalLineName}</button>
+          )}
+        </div>
+      );
+    if (!canSubstituteLine || item.state === "LINE_STOCK" || item.state === "READY") return null;
+    const options = lineOptions.filter((option) => option.name !== item.lineName && option.freeKg + 0.001 >= item.requiredKg);
+    const open = swapItem === item.salesOrderItemId;
+    const chosen = options.find((option) => option.id === swapLineId);
+    if (!open)
+      return (
+        <button type="button" disabled={busy || !options.length} title={options.length ? undefined : "Nenhuma outra linha tem café torrado livre suficiente."} onClick={() => { setMessage(""); setSwapItem(item.salesOrderItemId); setSwapLineId(options[0]?.id ?? ""); }} className="inline-flex items-center gap-2 rounded-xl border border-violet-200 bg-white px-4 py-2.5 text-[11px] font-bold text-violet-900 disabled:opacity-40">
+          <ArrowLeftRight size={14} /> Usar café de outra linha
+        </button>
+      );
+    return (
+      <div className="space-y-2 rounded-xl border border-violet-200 bg-violet-50/60 p-3">
+        <p className="text-[11px] font-semibold text-stone-800">Usar café torrado de outra linha em {item.packages.toLocaleString("pt-BR")} pacotes de {item.productName} (só neste pedido)</p>
+        <label className="block text-[10px] font-semibold text-stone-600">Linha do café
+          <select value={swapLineId} onChange={(event) => setSwapLineId(event.target.value)} className="mt-1 block w-full max-w-xs rounded-lg border border-stone-200 bg-white px-2 py-2 text-xs">
+            {options.map((option) => (
+              <option key={option.id} value={option.id}>{option.name} · {kg(option.freeKg)} livres</option>
+            ))}
+          </select>
+        </label>
+        <p className="text-[10px] leading-4 text-stone-500">
+          A reserva atual de {item.lineName} é solta e o BBOS reserva {kg(item.requiredKg)} de {chosen?.name ?? "outra linha"}, com rastreio dos lotes. O produto continua ligado à linha {item.lineName} nos próximos pedidos. O custo deste pedido passa a usar o café escolhido.
+        </p>
+        <div className="flex gap-2">
+          <button type="button" onClick={() => setSwapItem("")} className="rounded-xl border bg-white px-4 py-2.5 text-[11px] font-bold text-stone-600">Cancelar</button>
+          <button type="button" disabled={busy || !chosen} onClick={() => void substituteLine(item, swapLineId)} className="inline-flex items-center gap-2 rounded-xl bg-violet-800 px-4 py-2.5 text-[11px] font-bold text-white disabled:opacity-50">
+            {busy ? <RefreshCw size={14} className="animate-spin" /> : <ArrowLeftRight size={14} />} Usar {chosen?.name ?? "esta linha"}
+          </button>
+        </div>
+      </div>
+    );
+  };
+
   if (!items?.length) return null;
 
   return (
     <div className="mt-3 space-y-2">
       {suppliedPackaging && <p className="rounded-xl bg-emerald-50 px-3 py-2 text-xs text-emerald-900">Embalagens fornecidas pela Signa · custo de aquisição R$ 0,00 para a Bispo. Quantidades e origem continuam registradas.</p>}
-      {items.map((item) => {
+      {items.map((item) => (
+        <Fragment key={item.salesOrderItemId}>
+          {card(item)}
+          {substitution(item)}
+        </Fragment>
+      ))}
+      {message && <p role="status" className="text-[11px] font-semibold text-stone-700">{message}</p>}
+    </div>
+  );
+
+  function card(item: PlanItem) {
         const what = `${item.packages.toLocaleString("pt-BR")} pacotes de ${item.packageWeightG} g`;
         const coffee = `${item.coffeeName} (linha ${item.lineName})`;
         if (item.state === "PACKED" || item.state === "FROM_STOCK")
@@ -188,8 +280,5 @@ export function OrderPackagingStep({ orderId, canOperate, onDone }: { orderId: s
             )}
           </div>
         );
-      })}
-      {message && <p role="status" className="text-[11px] font-semibold text-stone-700">{message}</p>}
-    </div>
-  );
+  }
 }
