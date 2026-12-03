@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { AnalyticsHero, HeroTabs, card, cardLabel } from "@/components/analytics-ui";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { AlertTriangle, CheckCircle2, Flame, MessageCircle, Pencil, RefreshCw, Users, Wheat } from "lucide-react";
 import { BiPerformance } from "./bi-performance";
@@ -74,10 +75,10 @@ function Bar({ value, warn }: { value: number | null; warn?: boolean }) {
 
 function Kpi({ label, value, note, tone }: { label: string; value: string; note?: ReactNode; tone?: string }) {
   return (
-    <div className="rounded-2xl border border-stone-200 bg-white p-5">
-      <p className="text-[11px] font-bold uppercase tracking-[.12em] text-stone-500">{label}</p>
-      <p className={`mt-1.5 text-3xl font-extrabold ${tone ?? ""}`}>{value}</p>
-      {note && <p className="mt-1 text-xs text-stone-500">{note}</p>}
+    <div className={`${card} p-4`}>
+      <p className={cardLabel}>{label}</p>
+      <p className={`mt-1 text-[22px] font-extrabold leading-tight tracking-tight sm:text-[27px] ${tone ?? ""}`}>{value}</p>
+      {note && <p className="mt-0.5 text-[12.5px] text-stone-500">{note}</p>}
     </div>
   );
 }
@@ -158,18 +159,11 @@ export function BusinessIntelligence() {
 
   return (
     <div className="mx-auto max-w-[1280px]">
-      <header className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <p className="text-xs text-stone-500">Análises › <strong className="text-stone-800">Inteligência</strong></p>
-          <h1 className="mt-2 text-3xl font-bold">Inteligência</h1>
-          <p className="mt-1 text-sm text-stone-500">O que deu resultado, o que segurou e o que vem pela frente. Cada número mostra de onde vem.</p>
-        </div>
-        <div className={`flex gap-1 rounded-xl border border-stone-200 bg-white p-1 ${tab === "leitura" || tab === "performance" || tab === "plano" || tab === "assistente" ? "invisible" : ""}`} role="group" aria-label="Período">
-          {[30, 90, 365].map((d) => (
-            <button key={d} type="button" onClick={() => setDays(d)} className={`rounded-lg px-3 py-1.5 text-xs font-bold ${days === d ? "bg-stone-100 text-stone-900" : "text-stone-500"}`}>{d === 365 ? "Ano" : `${d} dias`}</button>
-          ))}
-        </div>
-      </header>
+      <AnalyticsHero title="Inteligência" question="O que deu resultado, o que segurou e o que vem pela frente?" photo="/brand/story/parana-solo-basalto.webp" position="center 70%">
+        {!(tab === "leitura" || tab === "performance" || tab === "plano" || tab === "assistente") && (
+          <HeroTabs label="Período" options={[{ value: 30, label: "30 dias" }, { value: 90, label: "90 dias" }, { value: 365, label: "Ano" }]} value={days} onChange={setDays} />
+        )}
+      </AnalyticsHero>
 
       <nav className="mt-5 flex flex-wrap gap-2" aria-label="Painéis">
         {TABS.map(([key, label]) => (

@@ -30,7 +30,7 @@ export function AnalyticsHero({ title, question, photo, position = "center", chi
   return (
     <header className="relative z-10 rounded-[22px] text-white">
       <div aria-hidden className="absolute inset-0 overflow-hidden rounded-[22px] bg-[#2a3a2f] bg-cover" style={{ backgroundImage: `url(${photo})`, backgroundPosition: position }}>
-        <div className="absolute inset-0 bg-gradient-to-r from-black/75 via-black/45 to-black/30" />
+        <div className="absolute inset-0 bg-gradient-to-r from-black/80 via-black/60 to-black/50" />
       </div>
       <div className="relative flex min-h-[112px] flex-wrap items-end justify-between gap-3 px-5 pb-4 pt-6 sm:px-7">
         <div>
@@ -201,6 +201,3 @@ export const periodTag: Record<PanelPeriod, string> = { day: "hoje", week: "7 di
 export function Skeleton({ h }: { h: number }) {
   return <div className="animate-pulse rounded-[14px] bg-stone-100" style={{ height: h }} aria-hidden />;
 }
-
-/** Nome antigo, usado pelas telas que ainda serão refeitas neste padrão. */
-export const KpiStrip = KpiCards;

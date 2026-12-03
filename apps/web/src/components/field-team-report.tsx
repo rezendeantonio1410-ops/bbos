@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { getApiBaseUrl } from "@/lib/api-url";
+import { Band, KpiCards, Segmented, card } from "@/components/analytics-ui";
 
 type Summary = { km: number; totalMinutes: number; customerMinutes: number; drivingMinutes: number; visits: number; visitsWithOrder: number; revenue: number; revenuePerKm: number | null; kmPerVisit: number | null };
 type Report = {
@@ -42,52 +43,52 @@ export function FieldTeamReport() {
   }, [userId, span, reload]);
 
   if (!data) return <p className="flex items-center gap-2 p-6 text-sm text-stone-500">{error || <><RefreshCw size={15} className="animate-spin" /> Carregando…</>}</p>;
-  if (!data.team.length) return <p className="rounded-2xl border border-stone-200 bg-white p-6 text-sm text-stone-600">Ainda não há dias registrados. O relatório aparece depois que um vendedor concordar com o texto e tocar em <b>Iniciar dia</b> em Visitas → Meu dia.</p>;
+  if (!data.team.length) return <p className="mt-4 rounded-[20px] border border-stone-200 bg-white p-6 text-sm text-stone-600">Ainda não há dias registrados. O relatório aparece depois que um vendedor concordar com o texto e tocar em <b>Iniciar dia</b> em Visitas → Meu dia.</p>;
 
   const t = data.totals;
   const share = t && t.totalMinutes ? Math.round((t.customerMinutes / t.totalMinutes) * 100) : null;
+  const withOrder = data.days.reduce((n, d) => n + d.summary.visitsWithOrder, 0);
   return (
-    <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <select value={data.selected?.userId ?? ""} onChange={(e) => setUserId(e.target.value)} className="min-h-11 rounded-xl border border-stone-200 bg-white px-3 text-sm font-semibold" aria-label="Vendedor">
+    <Band color="#1f6b4f" name="Em campo" question="Como foi o trabalho em campo?" when={span === 1 ? "hoje" : `${span} dias`}>
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <select value={data.selected?.userId ?? ""} onChange={(e) => setUserId(e.target.value)} className="min-h-10 rounded-[12px] border border-stone-200 bg-white px-3 text-sm font-bold" aria-label="Vendedor">
           {data.team.map((m) => <option key={m.userId} value={m.userId}>{m.name}</option>)}
         </select>
-        <div className="flex rounded-xl border border-stone-200 bg-white p-1" role="group" aria-label="Período">
-          {[[1, "Hoje"], [7, "7 dias"], [30, "30 dias"]].map(([v, l]) => (
-            <button key={v} type="button" onClick={() => setSpan(Number(v))} aria-pressed={span === v} className={`min-h-9 rounded-lg px-3 text-sm font-semibold ${span === v ? "bg-stone-950 text-white" : "text-stone-600"}`}>{l}</button>
-          ))}
-        </div>
+        <Segmented label="Período" options={[{ value: "1", label: "Hoje" }, { value: "7", label: "7 dias" }, { value: "30", label: "30 dias" }]} value={String(span)} onChange={(v) => setSpan(Number(v))} />
       </div>
       {t && (
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
-          {[[`${t.km.toLocaleString("pt-BR")} km`, "rodados"], [String(t.visits), "visitas"], [brl(t.revenue), "vendido nas visitas"], [t.revenuePerKm !== null ? brl(t.revenuePerKm) : "—", "vendido por km"], [share !== null ? `${share}%` : "—", "do tempo com clientes"]].map(([v, l]) => (
-            <div key={l} className="rounded-2xl border border-stone-200 bg-white p-4"><b className="block text-2xl tracking-tight">{v}</b><span className="text-xs text-stone-500">{l}</span></div>
-          ))}
-        </div>
+        <KpiCards
+          items={[
+            { label: "Km rodados", value: `${t.km.toLocaleString("pt-BR")} km`, note: t.kmPerVisit !== null ? `${t.kmPerVisit.toLocaleString("pt-BR", { maximumFractionDigits: 1 })} km por visita` : undefined },
+            { label: "Visitas", value: String(t.visits), note: `${withOrder} com pedido`, tone: t.visits && !withOrder ? "attention" : "neutral" },
+            { label: "Vendido nas visitas", value: brl(t.revenue), note: t.revenuePerKm !== null ? `${brl(t.revenuePerKm)} por km rodado` : undefined },
+            { label: "Tempo com clientes", value: share !== null ? `${share}%` : "—", note: `${hm(t.customerMinutes)} de ${hm(t.totalMinutes)} em campo`, bar: share !== null ? { percent: share, tone: share < 40 ? "attention" : "ok" } : undefined },
+          ]}
+        />
       )}
-      {error && <p role="alert" className="mb-2 rounded-xl bg-red-50 p-3 text-sm text-red-700">{error}</p>}
-      <div className="overflow-x-auto rounded-2xl border border-stone-200 bg-white">
-        <table className="w-full min-w-[620px] text-sm">
-          <thead className="bg-stone-50 text-left text-xs uppercase tracking-wide text-stone-500">
-            <tr><th className="px-4 py-2.5">Dia</th><th className="px-3">Km</th><th className="px-3">Em campo</th><th className="px-3">Com clientes</th><th className="px-3">Visitas</th><th className="px-3">Vendido</th><th className="px-3">Leitura</th><th className="px-3"><span className="sr-only">Ações</span></th></tr>
+      {error && <p role="alert" className="mt-3 rounded-[14px] bg-red-50 p-3 text-sm text-red-700">{error}</p>}
+      <div className={`${card} mt-3 overflow-x-auto`}>
+        <table className="w-full min-w-[720px] text-[13.5px]">
+          <thead className="border-b border-stone-200 text-left text-[11px] font-extrabold uppercase tracking-[.06em] text-stone-500">
+            <tr><th className="px-4 py-3">Dia</th><th className="px-3 text-right">Km</th><th className="px-3 text-right">Em campo</th><th className="px-3 text-right">Com clientes</th><th className="px-3 text-right">Visitas</th><th className="px-3 text-right">Vendido</th><th className="px-3">Leitura do dia</th><th className="px-3"><span className="sr-only">Ações</span></th></tr>
           </thead>
           <tbody className="divide-y divide-stone-100">
-            {data.days.length === 0 && <tr><td colSpan={8} className="px-4 py-4 text-stone-500">Nenhum dia neste período.</td></tr>}
+            {data.days.length === 0 && <tr><td colSpan={8} className="px-4 py-6 text-center text-stone-500">Nenhum dia neste período.</td></tr>}
             {[...data.days].reverse().map((d) => (
-              <tr key={d.id}>
-                <td className="px-4 py-3 font-semibold">{day(d.startedAt)}{d.status !== "ENDED" && <span className="ml-1.5 rounded-full bg-emerald-100 px-2 py-0.5 text-xs text-emerald-800">em andamento</span>}</td>
-                <td className="px-3">{d.summary.km.toLocaleString("pt-BR")}</td>
-                <td className="px-3">{hm(d.summary.totalMinutes)}</td>
-                <td className="px-3">{hm(d.summary.customerMinutes)}</td>
-                <td className="px-3">{d.summary.visits} · {d.summary.visitsWithOrder} c/ pedido</td>
-                <td className="px-3">{brl(d.summary.revenue)}</td>
-                <td className="px-3 text-stone-600">{d.insights[0] ?? "—"}</td>
-                <td className="px-3 text-right">{d.status === "ENDED" && <button type="button" onClick={() => void discard(d.id, day(d.startedAt))} className="rounded-lg px-2 py-1 text-xs font-bold text-stone-500 hover:bg-red-50 hover:text-red-700">Descartar teste</button>}</td>
+              <tr key={d.id} className="hover:bg-stone-50">
+                <td className="whitespace-nowrap px-4 py-3 font-bold">{day(d.startedAt)}{d.status !== "ENDED" && <span className="ml-1.5 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-extrabold text-emerald-800">em andamento</span>}</td>
+                <td className="px-3 text-right tabular-nums">{d.summary.km.toLocaleString("pt-BR")}</td>
+                <td className="px-3 text-right tabular-nums">{hm(d.summary.totalMinutes)}</td>
+                <td className="px-3 text-right tabular-nums">{hm(d.summary.customerMinutes)}</td>
+                <td className="whitespace-nowrap px-3 text-right tabular-nums">{d.summary.visits} <span className="text-stone-500">· {d.summary.visitsWithOrder} c/ pedido</span></td>
+                <td className="px-3 text-right font-bold tabular-nums">{brl(d.summary.revenue)}</td>
+                <td className="max-w-[340px] px-3 py-3 text-stone-600">{d.insights[0] ?? "—"}</td>
+                <td className="px-3 text-right">{d.status === "ENDED" && <button type="button" onClick={() => void discard(d.id, day(d.startedAt))} className="whitespace-nowrap rounded-[10px] px-2 py-1 text-[12px] font-bold text-stone-500 hover:bg-red-50 hover:text-red-700">Descartar teste</button>}</td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
-    </div>
+    </Band>
   );
 }

@@ -89,7 +89,7 @@ export function RankList({ rows, total, empty, columns = false }: { rows: Array<
           <b className="text-right tabular-nums">{money.format(row.revenue)}</b>
           <span />
           <span className="block h-1.5 rounded-full bg-stone-100"><i className="block h-full rounded-full bg-[#1f6b4f]" style={{ width: `${(row.revenue / top) * 100}%` }} /></span>
-          <span className="text-right text-[11.5px] text-stone-500">{total > 0 ? `${Math.round((row.revenue / total) * 100)}%` : ""} · {row.orders} {row.orders === 1 ? "pedido" : "pedidos"}</span>
+          <span className="text-right text-[11.5px] text-stone-500">{total > 0 ? (row.revenue / total < 0.005 ? "<1%" : `${Math.round((row.revenue / total) * 100)}%`) : ""} · {row.orders} {row.orders === 1 ? "pedido" : "pedidos"}</span>
         </li>
       ))}
     </ol>
