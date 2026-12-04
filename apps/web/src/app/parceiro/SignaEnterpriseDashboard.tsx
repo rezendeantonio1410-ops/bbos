@@ -2,15 +2,17 @@
 
 import { CitySelect, StateSelect } from "@/components/city-select";
 import { normalizeCnpj } from "@bbos/shared";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { BarChart3, CreditCard, LayoutDashboard, MapPinned, Package, Plus, Search, ShoppingCart, Users } from "lucide-react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { AlertCircle, BarChart3, CheckCircle2, ChevronRight, Clock3, CreditCard, Download, LayoutDashboard, MapPinned, Package, Plus, Search, ShoppingCart, Users } from "lucide-react";
 import { brazilianCepDigits, formatBrazilianCep } from "@/lib/brazil-address";
 import { SignaPurchasesMap } from "@/components/signa-purchases-map";
 import { signaStatePurchases } from "@/lib/signa-region-map";
 import { BispoSeal } from "@/components/bispo-seal";
 import { SignaPixButton } from "@/components/signa-pix-dialog";
 import { SignaShellBar } from "@/components/signa-shell-bar";
-import { SignaCommand } from "@/components/signa-command";
+import { SAP, SapAlert, SapBig, SapButton, SapCard, SapInsight, SapLegend, SapLine, SapLineTotals, SapNext, SapPageHeader, SapRadial, SapShareBars, SapStackedColumns, SapTile, kgLabel, sapTd, sapTh } from "@/components/signa-sap";
+import { brDay, daysBetween, deliverySpeed, monthName, monthlyTotals, nextOrderEstimate, nextSignaPage, paymentDelay, paymentSummary, purchasePace, reportInsights, reportLines, shortDay, totalsByLine, weeklyByLine, type DailyLineRow } from "@/lib/signa-portal-insights";
+import { useSignaPage } from "@/lib/use-signa-page";
 import { SignaOrderPanel, paymentLabel } from "@/components/signa-order-panel";
 import { PortalToaster, showToast } from "@/components/portal-toast";
 import { useCnpjRegistryAutofill } from "@/lib/use-cnpj-registry-autofill";
@@ -33,11 +35,15 @@ type CommercialReport = {
   monthly: Array<{month:string;orders:number;kilograms:number;orderValue:number}>;
   products: Array<{sku:string;product:string;units:number;kilograms:number;orderValue:number}>;
   regions: Array<{state:string|null;city:string|null;orders:number;kilograms:number;orderValue:number;customers?:number;deliveryOnly?:boolean}>;
+  daily?: DailyLineRow[];
   notice:string;
   availableYears:string[];
   selectedYear:number|null;
 };
-function SignaReports() {
+const brl0 = (value:number)=>value.toLocaleString("pt-BR",{style:"currency",currency:"BRL",maximumFractionDigits:0});
+const numberPt = (value:number,digits=0)=>value.toLocaleString("pt-BR",{maximumFractionDigits:digits});
+/** Relatórios e Mapa usam a mesma consulta; cada página mostra só a sua parte. */
+function SignaReports({view}:{view:"relatorios-signa"|"mapa-signa"}) {
   const [data,setData] = useState<CommercialReport|null>(null);
   const [error,setError] = useState("");
   const [period,setPeriod] = useState("all");
@@ -56,46 +62,95 @@ function SignaReports() {
   },[period]);
   const months = data?.monthly??[];
   const years = data?.availableYears??[];
-  const kg=months.reduce((sum,m)=>sum+Number(m.kilograms),0);
-  const amount=months.reduce((sum,m)=>sum+Number(m.orderValue),0);
+  const today = brDay(new Date());
+  const chartEnd = period==="all"||period===today.slice(0,4) ? today : `${period}-12-31`;
+  const daily = useMemo(()=>(data?.daily??[]).map(row=>({...row,kilograms:Number(row.kilograms),orderValue:Number(row.orderValue)})),[data]);
+  const lines = useMemo(()=>reportLines(daily),[daily]);
+  const weeks = useMemo(()=>weeklyByLine(daily,chartEnd).slice(-12),[daily,chartEnd]);
+  const monthTotals = useMemo(()=>monthlyTotals(daily),[daily]);
+  const insights = useMemo(()=>reportInsights(daily,chartEnd),[daily,chartEnd]);
+  const byLine = useMemo(()=>totalsByLine(daily),[daily]);
   const downloadCsv=()=>{
     if(!data)return;
-    const lines=[["Período","Pedidos","Quilos","Valor de pedidos (BRL)"],...months.map(m=>[m.month,m.orders,m.kilograms,m.orderValue])];
-    const csv="\uFEFF"+lines.map(line=>line.map(value=>`"${String(value).replace(/"/g,'""')}"`).join(";")).join("\r\n");
+    const rows=[["Período","Pedidos","Quilos","Valor de pedidos (BRL)"],...months.map(m=>[m.month,m.orders,m.kilograms,m.orderValue])];
+    const csv="﻿"+rows.map(line=>line.map(value=>`"${String(value).replace(/"/g,'""')}"`).join(";")).join("\r\n");
     const url=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"}));
     const link=document.createElement("a");link.href=url;link.download=`signa-relatorio-mensal-${period}.csv`;link.click();URL.revokeObjectURL(url);
   };
-  return <section id="relatorios-signa" className="rounded-xl border border-slate-200 bg-white p-5">
-    <div className="flex flex-wrap items-center justify-between gap-3"><div><h3 className="text-lg font-semibold text-[#0E191D]">Inteligência comercial</h3><p className="text-xs text-slate-500">Pedidos, produtos e regiões · valores de pedidos, não pagamentos</p></div>
-      <div className="flex items-center gap-2"><label htmlFor="signa-report-period" className="text-xs font-medium">Ano</label><select id="signa-report-period" value={period} onChange={e=>setPeriod(e.target.value)} className="rounded-lg border border-slate-300 px-2 py-2 text-sm"><option value="all">Todos</option>{years.map(year=><option key={year} value={year}>{year}</option>)}</select><button type="button" disabled={!data} onClick={downloadCsv} className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium disabled:opacity-40">Exportar CSV mensal</button></div>
-    </div>
-    {error&&<p role="alert" className="mt-4 text-sm text-red-700">{error}</p>}
-    {!data&&!error&&<p className="mt-4 text-sm text-slate-500">Carregando dados comerciais...</p>}
-    {data&&<div className="mt-4 space-y-5">
-      {!months.length&&<p role="status" className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm text-slate-600">Nenhum pedido encontrado neste período.</p>}
-      {period!=="all"&&<div className="grid gap-3 sm:grid-cols-3" aria-label={`Totais de ${period}`}>{[["Volume",`${kg.toLocaleString("pt-BR",{maximumFractionDigits:2})} kg`],["Valor de pedidos",currency.format(amount)],["Pedidos",String(months.reduce((s,m)=>s+Number(m.orders),0))]].map(([label,value])=><div key={label} className="rounded-lg border border-slate-200 bg-slate-50 p-3"><p className="text-xs text-slate-500">{label}</p><p className="mt-1 text-lg font-semibold">{value}</p></div>)}</div>}
-      <div className="rounded-xl border border-slate-200 bg-white p-4">
-        <h4 className="text-sm font-semibold text-[#0E191D]">Histórico de volume</h4>
-        <p className="mb-4 text-xs text-slate-500">kg por mês em todo o período escolhido · os últimos 6 meses estão na Central, no topo</p>
-        {months.length ? <div className="flex h-44 items-end gap-2 overflow-x-auto border-b border-slate-200 pb-2" role="img" aria-label="Gráfico de volume mensal de compras em quilogramas">
-          {months.map(m=>{const maximum=Math.max(1,...months.map(entry=>Number(entry.kilograms)));return <div key={m.month} className="flex h-full min-w-12 flex-1 flex-col items-center justify-end gap-1">
-            <span className="text-[10px] tabular-nums text-slate-600">{Number(m.kilograms).toLocaleString("pt-BR",{maximumFractionDigits:0})}</span>
-            <div title={`${m.month}: ${m.kilograms} kg`} className="w-full max-w-14 rounded-t-md bg-[#3d6f5c] transition hover:bg-[#14523b]" style={{height:`${Math.max(2,Number(m.kilograms)/maximum*112)}px`}}/>
-            <span className="text-[10px] text-slate-600">{["jan","fev","mar","abr","mai","jun","jul","ago","set","out","nov","dez"][Number(m.month.slice(5,7))-1]??m.month}{period==="all"?`/${m.month.slice(2,4)}`:""}</span>
-          </div>})}
-        </div>:<p className="text-sm text-slate-500">Sem compras registradas no período.</p>}
+  const status = <>
+    {error&&<p role="alert" className="text-[13px] text-[#bb0000]">{error}</p>}
+    {!data&&!error&&<p role="status" className="text-[13px] text-[#6a6d70]">Carregando dados comerciais...</p>}
+  </>;
+  if(view==="mapa-signa"){
+    const totalOrders=(data?.regions??[]).reduce((sum,r)=>sum+Number(r.orders),0);
+    const deliveryOnly=(data?.regions??[]).some(r=>r.deliveryOnly);
+    return <section id="mapa-signa" className="space-y-4">
+      <SapPageHeader title="Mapa" sub="Onde o seu café é entregue"/>
+      {status}
+      {data&&<>
+        <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
+          <SapCard title="Entregas por estado" sub="tamanho do círculo = quilos"><div className="p-2"><SignaPurchasesMap states={signaStatePurchases(data.regions)} deliveryOnly={deliveryOnly}/></div></SapCard>
+          <SapCard title="Cidades" count={data.regions.length}>
+            <div className="overflow-x-auto"><table className="w-full border-collapse text-[13px]">
+              <thead className="bg-[#f7f7f7] text-left text-[#6a6d70]"><tr className="border-b border-[#d9d9d9]"><th className={sapTh}>Cidade</th><th className={`${sapTh} text-right`}>Pedidos</th><th className={`${sapTh} text-right`}>Kg</th><th className={`${sapTh} text-right`}>Parte</th></tr></thead>
+              <tbody>{data.regions.map((r,i)=><tr key={i} className="border-b border-[#e5e5e5]"><td className={sapTd}>{r.city||"Não informada"}{r.state?`/${r.state}`:""}</td><td className={`${sapTd} text-right tabular-nums`}>{r.orders}</td><td className={`${sapTd} text-right tabular-nums`}>{numberPt(Number(r.kilograms),2)}</td><td className={`${sapTd} text-right tabular-nums`}>{totalOrders?Math.round(Number(r.orders)/totalOrders*100):0}%</td></tr>)}</tbody>
+            </table></div>
+            {!data.regions.length&&<p className="p-3 text-[13px] text-[#6a6d70]">Sem entregas no período.</p>}
+          </SapCard>
+        </div>
+        {deliveryOnly&&<SapInsight><b>Parte do mapa mostra só o endereço de entrega.</b> Quando o pedido informa o cliente atendido, o mapa passa a mostrar a cidade onde o café é vendido de fato.</SapInsight>}
+      </>}
+      <SapNext href="#catalogo-signa" label="Catálogo" why="o que pedir a seguir"/>
+    </section>;
+  }
+  return <section id="relatorios-signa" className="space-y-4">
+    <SapPageHeader title="Relatórios" sub="O que você compra e como isso muda" actions={<SapButton tone="black" icon={Download} onClick={downloadCsv} disabled={!months.length}>Baixar planilha</SapButton>}>
+      <div className="flex flex-wrap items-end gap-3 border-t border-[#d9d9d9] py-2.5">
+        <label htmlFor="signa-report-period" className="text-[12px] text-[#6a6d70]">Ano:
+          <select id="signa-report-period" value={period} onChange={e=>setPeriod(e.target.value)} className="mt-0.5 block h-[30px] w-[170px] rounded-[4px] border border-[#89919a] bg-white px-2 text-[13px] text-[#1d1d1b]"><option value="all">Todo o período</option>{years.map(year=><option key={year} value={year}>{year}</option>)}</select>
+        </label>
+        <span className="ml-auto text-[12px] text-[#6a6d70]">valores de pedidos, não de notas fiscais ou pagamentos</span>
       </div>
-      <details className="rounded-xl border border-slate-200 bg-white"><summary className="cursor-pointer px-4 py-3 text-sm font-semibold">Ver evolução mensal em tabela</summary><div className="overflow-x-auto px-4 pb-4"><table className="w-full min-w-[440px] text-left text-sm"><thead><tr className="border-b"><th className="py-2">Mês</th><th>Pedidos</th><th>Kg</th><th>Valor</th></tr></thead><tbody>{months.map(m=><tr key={m.month} className="border-b"><td className="py-2">{m.month}</td><td>{m.orders}</td><td>{Number(m.kilograms).toLocaleString("pt-BR",{maximumFractionDigits:2})}</td><td>{currency.format(m.orderValue)}</td></tr>)}</tbody></table></div></details>
-      <div className="overflow-x-auto"><h4 className="mb-2 text-sm font-semibold">Produtos · histórico completo</h4><table className="w-full min-w-[560px] overflow-hidden rounded-xl border border-[#ececE7] text-left text-sm"><thead className="sticky top-0 bg-[#fafaf8] text-xs text-[#6b6b66] shadow-[0_1px_0_#ececE7]"><tr>{["Produto","SKU","Unidades","Kg","Valor"].map(h=><th key={h} className="px-3 py-2.5 font-medium">{h}</th>)}</tr></thead><tbody className="divide-y divide-[#f1f1ee]">{data.products.map(p=><tr key={p.sku}><td className="px-3 py-2.5 font-medium">{p.product}</td><td className="px-3 py-2.5 text-[#6b6b66]">{p.sku}</td><td className="px-3 py-2.5 tabular-nums">{p.units}</td><td className="px-3 py-2.5 tabular-nums">{Number(p.kilograms).toLocaleString("pt-BR",{maximumFractionDigits:2})}</td><td className="px-3 py-2.5 tabular-nums font-medium">{currency.format(p.orderValue)}</td></tr>)}</tbody></table></div>
-      <div id="mapa-signa" className="scroll-mt-24">
-        <SignaPurchasesMap states={signaStatePurchases(data.regions)} deliveryOnly={data.regions.some((r)=>r.deliveryOnly)}/>
+    </SapPageHeader>
+    {status}
+    {data&&!months.length&&<p role="status" className="rounded-[4px] border border-[#d9d9d9] bg-white p-3 text-[13px] text-[#6a6d70]">Nenhum pedido encontrado neste período.</p>}
+    {data&&months.length>0&&<>
+      {insights.length>0&&<SapCard title="Leituras do período" sub="calculadas dos seus pedidos">
+        <ol className={`grid divide-y divide-[#eeeeee] text-[13px] lg:divide-x lg:divide-y-0 ${insights.length===3?"lg:grid-cols-3":insights.length===2?"lg:grid-cols-2":""}`}>
+          {insights.map((item,i)=><li key={item.title} className="flex gap-2.5 px-3 py-2.5"><span className="grid size-5 shrink-0 place-items-center rounded-full bg-[#1d1d1b] text-[11px] font-bold text-white">{i+1}</span><div><p className="font-bold text-[#1d1d1b]">{item.title}</p><p className="text-[#6a6d70]">{item.detail}</p></div></li>)}
+        </ol>
+      </SapCard>}
+      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
+        <SapCard title="Quilos por semana" sub={`empilhado por linha de café · ${weeks.length===12?"últimas 12 semanas":"semana começa na segunda"}`}>
+          {weeks.length?<div className="space-y-1 px-3 pb-3 pt-2"><SapStackedColumns unit="kg" series={lines} columns={weeks.map(w=>({label:shortDay(w.week),values:w.values}))}/><SapLegend names={lines}/></div>:<p className="p-3 text-[13px] text-[#6a6d70]">Sem compras no período.</p>}
+        </SapCard>
+        <SapCard title="R$ por kg" sub="preço médio dos pedidos, por mês">
+          <div className="px-3 pb-3 pt-2">
+            {monthTotals.filter(m=>m.pricePerKg).length?<SapLine format={v=>`R$ ${Math.round(v)}`} points={monthTotals.filter(m=>m.pricePerKg).slice(-6).map(m=>({label:monthName(m.month).slice(0,3),value:m.pricePerKg!}))}/>:<p className="text-[13px] text-[#6a6d70]">Sem dados.</p>}
+            <p className="text-[12px] text-[#6a6d70]">Muda com o preço e com o mix: mais cafés especiais deixam o quilo médio mais caro.</p>
+          </div>
+        </SapCard>
       </div>
-      <details className="rounded-xl border border-slate-200 bg-white"><summary className="cursor-pointer px-4 py-3 text-sm font-semibold">Ver dados do mapa em tabela</summary><div className="overflow-x-auto px-4 pb-4"><table className="w-full min-w-[440px] text-left text-sm"><thead><tr className="border-b"><th className="py-2">UF</th><th>Cidade</th><th>Kg</th><th>Valor</th></tr></thead><tbody>{data.regions.map((p,i)=><tr key={i} className="border-b"><td className="py-2">{p.state||"—"}</td><td>{p.city||"Não informada"}{p.deliveryOnly?" (entrega · sem cliente final)":""}</td><td>{Number(p.kilograms).toLocaleString("pt-BR",{maximumFractionDigits:2})}</td><td>{currency.format(p.orderValue)}</td></tr>)}</tbody></table></div></details>
-      <p className="text-xs text-slate-500">{data.notice}</p>
-    </div>}
+      <div className="grid gap-4 xl:grid-cols-2">
+        <SapCard title="Mix de quilos" sub="participação de cada linha no mês">
+          <div className="space-y-3 px-3 py-3"><SapShareBars series={lines} rows={monthTotals.slice(-3).map(m=>({label:monthName(m.month),values:m.lineKg}))}/><SapLegend names={lines}/></div>
+        </SapCard>
+        <SapCard title="Total por linha" sub="valor e quilos no período">
+          <div className="px-3 py-3"><SapLineTotals rows={byLine}/></div>
+        </SapCard>
+      </div>
+      <SapCard title="Produtos" count={data.products.length} sub="cada embalagem comprada no período">
+        <div className="overflow-x-auto"><table className="w-full min-w-[560px] border-collapse text-[13px]">
+          <thead className="bg-[#f7f7f7] text-left text-[#6a6d70]"><tr className="border-b border-[#d9d9d9]">{["Produto","SKU","Unidades","Kg","Valor"].map((h,i)=><th key={h} className={`${sapTh} ${i>1?"text-right":""}`}>{h}</th>)}</tr></thead>
+          <tbody>{data.products.map(p=><tr key={p.sku} className="border-b border-[#e5e5e5] hover:bg-[#f5f5f5]"><td className={`${sapTd} font-bold`}>{p.product}</td><td className={`${sapTd} text-[#6a6d70]`}>{p.sku}</td><td className={`${sapTd} text-right tabular-nums`}>{p.units}</td><td className={`${sapTd} text-right tabular-nums`}>{numberPt(Number(p.kilograms),2)}</td><td className={`${sapTd} text-right tabular-nums`}>{currency.format(p.orderValue)}</td></tr>)}</tbody>
+        </table></div>
+      </SapCard>
+      <p className="text-[12px] text-[#6a6d70]">{data.notice}</p>
+    </>}
+    <SapNext href="#mapa-signa" label="Mapa" why="onde o seu café é entregue"/>
   </section>;
 }
-function SignaCustomerHistory() {
+function SignaCustomerHistory({today}:{today:string}) {
   type CustomerRow = {id:string;name:string;city:string|null;state:string|null;orderCount:number;totalOrders:number;lastOrderAt:string|null};
   const [rows,setRows] = useState<CustomerRow[]>([]);
   const [error,setError] = useState("");
@@ -159,12 +214,16 @@ function SignaCustomerHistory() {
     }catch(cause){setError(cause instanceof Error?cause.message:"Erro ao cadastrar cliente.");}
     finally{setSaving(false);}
   };
-  return <section id="clientes-signa" className="scroll-mt-24 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-    <div className="flex flex-wrap items-center justify-between gap-3">
-      <div><h3 className="text-lg font-semibold text-[#0E191D]">Clientes da Signa</h3><p className="text-xs text-slate-500">Carteira comercial independente dos destinatários fiscais Signa e Rodrigo</p></div>
-      <button type="button" onClick={()=>setExpanded(value=>!value)} aria-expanded={expanded} className="rounded-lg bg-[#0E191D] px-4 py-2.5 text-sm font-semibold text-white">{expanded?"Fechar cadastro":"+ Cadastrar cliente"}</button>
-    </div>
-    {expanded&&<form onSubmit={saveCustomer} className="mt-4 space-y-3 rounded-xl border border-[#c7d8d3] bg-[#E0EAE9]/40 p-4">
+  const now=today||brDay(new Date());
+  const idle=(row:CustomerRow)=>row.lastOrderAt?daysBetween(brDay(row.lastOrderAt),now):null;
+  const quiet=rows.filter(row=>row.orderCount>0&&(idle(row)??0)>30).sort((a,b)=>(idle(b)??0)-(idle(a)??0));
+  const neverOrdered=rows.filter(row=>row.orderCount===0).length;
+  return <section id="clientes-signa" className="space-y-4">
+    <SapPageHeader title="Clientes" sub="Para quem o seu café vai" actions={<button type="button" onClick={()=>setExpanded(value=>!value)} aria-expanded={expanded} className="inline-flex h-8 items-center gap-1.5 rounded-[4px] bg-[#0a6ed1] px-3 text-[13px] font-bold text-white hover:bg-[#0854a0]"><Plus size={15} aria-hidden/>{expanded?"Fechar cadastro":"Cadastrar cliente"}</button>}/>
+    {!error&&rows.length===0&&<SapInsight><b>Nenhum cliente cadastrado ainda.</b> Ao informar o cliente atendido no pedido, esta página mostra quem compra mais e quem está há muito tempo sem pedir. O cadastro é só comercial: não muda a nota fiscal nem os preços.</SapInsight>}
+    {quiet.length>0&&<SapInsight><b>{quiet.length===1?"1 cliente está":`${quiet.length} clientes estão`} há mais de 30 dias sem pedir:</b> {quiet.slice(0,3).map(row=>`${row.name} (${idle(row)} dias)`).join(", ")}{quiet.length>3?" e outros":""}. Vale um contato.</SapInsight>}
+    {quiet.length===0&&neverOrdered>0&&rows.length>0&&<SapInsight><b>{neverOrdered===1?"1 cliente cadastrado ainda não tem":`${neverOrdered} clientes cadastrados ainda não têm`} pedido.</b> Informe o cliente atendido ao fazer o pedido para acompanhar cada um aqui.</SapInsight>}
+    {expanded&&<form onSubmit={saveCustomer} className="space-y-3 rounded-[4px] border border-[#d9d9d9] bg-white p-4">
       <p className="text-sm font-semibold text-[#0E191D]">Novo cliente atendido pela Signa</p>
       <p className="text-xs text-slate-600">Cadastro somente comercial. Não altera o cliente fiscal, a NF-e nem os preços dos pedidos.</p>
       <div className="grid gap-3 sm:grid-cols-6">
@@ -187,11 +246,16 @@ function SignaCustomerHistory() {
       </div>
       <button type="submit" disabled={saving||!form.name.trim()} className="rounded-lg bg-[#0E191D] px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-50">{saving?"Salvando...":"Salvar cliente comercial"}</button>
     </form>}
-    {error&&<p role="alert" className="mt-3 text-sm text-red-700">{error}</p>}
-    {notice&&<p role="status" className="mt-3 text-sm font-semibold text-emerald-800">{notice}</p>}
-    <div className="mt-5 flex items-center justify-between gap-3"><h4 className="text-sm font-semibold">Carteira e histórico de clientes</h4><input type="search" aria-label="Pesquisar clientes" placeholder="Buscar cliente" value={search} onChange={e=>setSearch(e.target.value)} className="rounded-lg border border-slate-300 px-3 py-2 text-sm"/></div>
-    <div className="mt-3 overflow-x-auto"><table className="w-full min-w-[520px] text-left text-sm"><thead className="sticky top-0 bg-[#fafaf8] text-xs text-[#6b6b66] shadow-[0_1px_0_#ececE7]"><tr>{["Cliente","Localidade","Pedidos","Valor dos pedidos","Último pedido"].map(h=><th key={h} className="px-3 py-2.5 font-medium">{h}</th>)}</tr></thead><tbody className="divide-y divide-[#f1f1ee]">{visible.map(row=><tr key={row.id}><td className="px-3 py-2.5 font-semibold">{row.name}</td><td className="px-3 py-2.5 text-[#3d3d39]">{[row.city,row.state].filter(Boolean).join(" / ")||"—"}</td><td className="px-3 py-2.5 tabular-nums">{row.orderCount}</td><td className="px-3 py-2.5 tabular-nums font-medium">{currency.format(Number(row.totalOrders))}</td><td className="px-3 py-2.5 tabular-nums text-[#3d3d39]">{row.lastOrderAt?new Date(row.lastOrderAt).toLocaleDateString("pt-BR"):"—"}</td></tr>)}</tbody></table>{!visible.length&&!error&&<p className="p-3 text-sm text-slate-500">Nenhum cliente registrado neste filtro.</p>}</div>
-    <p className="mt-3 text-xs text-slate-500">Valores de pedidos, não de notas fiscais ou pagamentos recebidos.</p>
+    {error&&<p role="alert" className="text-[13px] text-[#bb0000]">{error}</p>}
+    {notice&&<p role="status" className="text-[13px] font-bold text-[#107e3e]">{notice}</p>}
+    <SapCard title="Carteira" count={rows.length} actions={<input type="search" aria-label="Pesquisar clientes" placeholder="Buscar cliente" value={search} onChange={e=>setSearch(e.target.value)} className="h-[30px] rounded-[4px] border border-[#89919a] px-2 text-[13px]"/>}>
+      <div className="overflow-x-auto"><table className="w-full min-w-[640px] border-collapse text-left text-[13px]">
+        <thead className="bg-[#f7f7f7] text-[#6a6d70]"><tr className="border-b border-[#d9d9d9]">{["Cliente","Cidade","Pedidos","Valor dos pedidos","Último pedido","Dias sem pedir"].map((h,i)=><th key={h} className={`${sapTh} ${i===2||i===3||i===5?"text-right":""}`}>{h}</th>)}</tr></thead>
+        <tbody>{visible.map(row=>{const days=idle(row);return <tr key={row.id} className="border-b border-[#e5e5e5] hover:bg-[#f5f5f5]"><td className={`${sapTd} font-bold`}>{row.name}</td><td className={sapTd}>{[row.city,row.state].filter(Boolean).join(" / ")||"—"}</td><td className={`${sapTd} text-right tabular-nums`}>{row.orderCount}</td><td className={`${sapTd} text-right tabular-nums`}>{currency.format(Number(row.totalOrders))}</td><td className={`${sapTd} tabular-nums text-[#6a6d70]`}>{row.lastOrderAt?new Date(row.lastOrderAt).toLocaleDateString("pt-BR"):"—"}</td><td className={`${sapTd} text-right tabular-nums ${days!=null&&days>30?"font-bold text-[#e9730c]":""}`}>{days??"—"}</td></tr>;})}</tbody>
+      </table>{!visible.length&&!error&&<p className="p-3 text-[13px] text-[#6a6d70]">{rows.length?"Nenhum cliente neste filtro.":"Sem clientes cadastrados."}</p>}</div>
+    </SapCard>
+    <p className="text-[12px] text-[#6a6d70]">Valores de pedidos, não de notas fiscais ou pagamentos recebidos.</p>
+    <SapNext href="#relatorios-signa" label="Relatórios" why="o que você compra e como isso muda"/>
   </section>;
 }
 function greeting(){const hour=new Date().getHours();return hour<12?"Bom dia":hour<18?"Boa tarde":"Boa noite";}
@@ -248,50 +312,11 @@ export function SignaEnterpriseDashboard({orders:receivedOrders,partnerName,even
   }, [receivedOrders]);
   const [showAllOrders,setShowAllOrders] = useState(false);
   const [sort,setSort] = useState<{key:SortKey;dir:"asc"|"desc"}>({key:"orderedAt",dir:"desc"});
-  const [activeSection,setActiveSection] = useState("inicio");
+  const page = useSignaPage();
   const [hello,setHello] = useState("Olá");
+  const [today,setToday] = useState("");
   const isSigna = partnerName.trim().toLowerCase() === "signa coffee";
-  useEffect(()=>setHello(greeting()),[]);
-  // Returning to "#inicio" (back navigation, reload) must show the page top,
-  // not a position where the header is cut behind the fixed bar.
-  useEffect(()=>{
-    const toTop=()=>{if(window.location.hash===""||window.location.hash==="#inicio")window.scrollTo({top:0});};
-    toTop();
-    window.addEventListener("pageshow",toTop);
-    return ()=>window.removeEventListener("pageshow",toTop);
-  },[]);
-  // Highlights the section in view (SAP Fiori / Microsoft 365 style navigation).
-  // "#inicio" wraps the whole page and "#mapa-signa" sits inside the reports, so
-  // the active item is the last section whose top has passed the fixed bar.
-  useEffect(()=>{
-    const ids=menu.map(item=>item.href.slice(1)).filter(id=>id!=="inicio");
-    let frame=0;
-    let lockUntil=0;
-    const update=()=>{
-      frame=0;
-      if(Date.now()<lockUntil)return;
-      const line=140;
-      const atBottom=window.innerHeight+window.scrollY>=document.documentElement.scrollHeight-4;
-      const tops=ids.map(id=>[id,document.getElementById(id)?.getBoundingClientRect().top] as const)
-        .filter((entry):entry is readonly [string,number]=>typeof entry[1]==="number")
-        .sort((a,b)=>a[1]-b[1]);
-      const passed=tops.filter(([,top])=>top<=line);
-      const last=tops[tops.length-1];
-      setActiveSection(atBottom&&last&&last[1]<window.innerHeight?last[0]:passed.length?passed[passed.length-1]![0]:"inicio");
-    };
-    const onScroll=()=>{
-      // While a menu click is scrolling, keep the clicked item; release once scrolling settles.
-      if(Date.now()<lockUntil){lockUntil=Date.now()+180;return;}
-      if(!frame)frame=window.requestAnimationFrame(update);
-    };
-    const onHash=()=>{const id=window.location.hash.slice(1);if(menu.some(item=>item.href==="#"+id)){setActiveSection(id);lockUntil=Date.now()+700;}};
-    window.addEventListener("hashchange",onHash);
-    update();
-    window.addEventListener("scroll",onScroll,{passive:true});
-    window.addEventListener("resize",onScroll);
-    const retry=window.setTimeout(update,1500);
-    return ()=>{window.clearTimeout(retry);if(frame)window.cancelAnimationFrame(frame);window.removeEventListener("scroll",onScroll);window.removeEventListener("resize",onScroll);window.removeEventListener("hashchange",onHash);};
-  },[]);
+  useEffect(()=>{setHello(greeting());setToday(brDay(new Date()));},[]);
   const filtered = useMemo(()=>{
     const term=search.toLocaleLowerCase("pt-BR");
     const stage=PIPELINE.find(item=>item.label===filter);
@@ -302,7 +327,7 @@ export function SignaEnterpriseDashboard({orders:receivedOrders,partnerName,even
     const value=(o:SignaOrderSummary)=>sort.key==="totalAmount"?Number(o.totalAmount||0):sort.key==="status"?(stages[o.status]||o.status):String(o[sort.key]??"");
     return [...list].sort((a,b)=>{const x=value(a),y=value(b);const r=typeof x==="number"&&typeof y==="number"?x-y:String(x).localeCompare(String(y),"pt-BR");return sort.dir==="asc"?r:-r;});
   },[orders,search,filter,sort]);
-  const visibleOrders = showAllOrders||search ? filtered : filtered.slice(0,10);
+  const visibleOrders = showAllOrders||search ? filtered : filtered.slice(0,15);
   const receivableOrders = useMemo(()=>orders.filter(o=>Boolean(o.receivableStatus)),[orders]);
   const openOrder = orders.find(o=>o.id===openOrderId) ?? null;
   const orderEvents = useMemo(()=>getSignaOrderTimelineEvents(events,openOrderId),[events,openOrderId]);
@@ -310,131 +335,223 @@ export function SignaEnterpriseDashboard({orders:receivedOrders,partnerName,even
   const ariaSort=(key:SortKey)=>sort.key===key?(sort.dir==="asc"?"ascending":"descending"):"none";
   // A column that is empty on every row only adds noise; it comes back as soon as one order has it.
   const hasEndCustomer = orders.some(o=>Boolean(o.endCustomerName));
-  const columns:Array<[string,SortKey|null]>=[["Pedido","code"],["Data","orderedAt"],...(hasEndCustomer?[["Cliente atendido","endCustomerName"] as [string,SortKey]]:[]),["Faturar para",null],["Valor","totalAmount"],["Situação","status"],["Pagamento",null]];
-  const openReceivables = receivableOrders.filter(o=>o.receivableStatus!=="PAID");
-  const paidReceivables = receivableOrders.filter(o=>o.receivableStatus==="PAID");
+  const columns:Array<[string,SortKey|null,boolean?]>=[["Pedido","code"],["Data","orderedAt"],...(hasEndCustomer?[["Cliente atendido","endCustomerName"] as [string,SortKey]]:[]),["Faturar para",null],["Quilos",null,true],["Valor","totalAmount",true],["Situação","status"]];
+  // Títulos em ordem de urgência: vencidos e os que vencem primeiro no topo, pagos por último.
+  const titles = useMemo(()=>[...receivableOrders].sort((a,b)=>Number(a.receivableStatus==="PAID")-Number(b.receivableStatus==="PAID")||(a.receivableStatus==="PAID"?String(b.dueDate??"").localeCompare(String(a.dueDate??"")):String(a.dueDate??"").localeCompare(String(b.dueDate??"")))),[receivableOrders]);
+  const pay = useMemo(()=>today?paymentSummary(orders,today):null,[orders,today]);
+  const volume = useMemo(()=>orders.filter(o=>o.status!=="CANCELLED").map(o=>({day:brDay(o.orderedAt),kg:Number(o.volumeKg||0)})),[orders]);
+  const pace = useMemo(()=>today?purchasePace(volume,today):null,[volume,today]);
+  const estimate = useMemo(()=>today?nextOrderEstimate(volume,today):null,[volume,today]);
+  const delivery = useMemo(()=>deliverySpeed(orders),[orders]);
+  const active = orders.filter(o=>!["DELIVERED","CANCELLED"].includes(o.status));
+  const live = orders.filter(o=>o.status!=="CANCELLED");
+  const overdueTitles = titles.filter(o=>o.receivableStatus!=="PAID"&&today&&o.dueDate&&o.dueDate.slice(0,10)<today);
+  const todo = titles.filter(o=>o.receivableStatus!=="PAID").slice(0,5);
+  const newOrder = ()=>window.dispatchEvent(new Event("bbos:partner-order:new"));
+  const next = nextSignaPage(page);
+  const nextCard = next ? <SapNext href={`#${next.id}`} label={next.label} why={next.question}/> : null;
+  const dueLabel = (o:SignaOrderSummary)=>{
+    const d=today?paymentDelay(o,today):null;
+    if(!d)return <span className="text-[#6a6d70]">{paymentLabel(o.receivableStatus)}</span>;
+    if(d.kind==="overdue")return <span className="inline-flex items-center gap-1 font-bold text-[#bb0000]"><AlertCircle size={14} aria-hidden/>Vencido há {d.days} dia{d.days>1?"s":""}</span>;
+    if(d.kind==="due-today")return <span className="inline-flex items-center gap-1 text-[#e9730c]"><Clock3 size={14} aria-hidden/>Vence hoje</span>;
+    if(d.kind==="open")return <span className="inline-flex items-center gap-1 text-[#1d1d1b]"><Clock3 size={14} aria-hidden/>Vence em {d.days} dia{d.days>1?"s":""}</span>;
+    if(d.kind==="late-paid")return <span className="inline-flex items-center gap-1 text-[#107e3e]"><CheckCircle2 size={14} aria-hidden/>Pago · {d.days} dia{d.days>1?"s":""} depois</span>;
+    return <span className="inline-flex items-center gap-1 text-[#107e3e]"><CheckCircle2 size={14} aria-hidden/>Pago em dia</span>;
+  };
+  const day = (value?:string|null)=>value?new Date(value).toLocaleDateString("pt-BR",{timeZone:"UTC"}):"—";
   return (
-    <section id="inicio" className="relative scroll-mt-20 space-y-5 [&_h1]:font-display [&_h2]:font-display [&_h3]:font-display [&_h4]:font-display" aria-label="Painel comercial">
+    <section id="inicio" className="relative space-y-4 text-[14px] text-[#1d1d1b] [&_h1]:font-display" aria-label="Painel comercial">
       <SignaShellBar partnerName={partnerName} orders={orders} events={events} stages={stages} onOpenOrder={setOpenOrderId} onLogout={onLogout} onToggleMenu={()=>setMenuOpen(v=>!v)} menuOpen={menuOpen}/>
       <PortalToaster/>
-      <aside id="signa-portal-nav" className={`${menuOpen?"block":"hidden"} fixed inset-x-3 top-16 z-40 rounded-xl border border-[#e6e6e1] bg-white p-3 text-[#0A0A0A] shadow-xl lg:inset-x-auto lg:shadow-none lg:fixed lg:bottom-0 lg:left-0 lg:top-14 lg:z-30 lg:block lg:w-52 lg:rounded-none lg:border-y-0 lg:border-l-0 lg:pt-5`}>
-        <nav aria-label="Seções do portal" className="space-y-0.5">
-          {menu.map(({label,href,icon:Icon})=>{
-            const current=activeSection===href.slice(1);
-            return <a key={label} href={href} aria-current={current?"location":undefined} onClick={()=>setMenuOpen(false)} className={`relative flex min-h-10 items-center gap-3 rounded-lg px-3 text-sm transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#0A0A0A] ${current?"bg-[#f4f4f1] font-semibold text-[#0A0A0A] before:absolute before:inset-y-2 before:left-0 before:w-[3px] before:rounded-full before:bg-[#0A0A0A]":"font-medium text-[#55554f] hover:bg-[#f7f7f4] hover:text-[#0A0A0A]"}`}><Icon size={17} aria-hidden className={current?"text-[#0A0A0A]":"text-[#8a8a84]"}/>{label}</a>;
+      <aside id="signa-portal-nav" className={`${menuOpen?"block":"hidden"} fixed inset-x-3 top-16 z-40 rounded-[4px] border border-[#d9d9d9] bg-white py-2 text-[#1d1d1b] shadow-xl lg:inset-x-auto lg:shadow-none lg:fixed lg:bottom-0 lg:left-0 lg:top-14 lg:z-30 lg:block lg:w-52 lg:rounded-none lg:border-y-0 lg:border-l-0`}>
+        <nav aria-label="Páginas do portal">
+          {menu.map(({label,href,icon:Icon},index)=>{
+            const current=page===href.slice(1);
+            return <a key={label} href={href} aria-current={current?"page":undefined} onClick={()=>setMenuOpen(false)} className={`flex h-10 items-center gap-3 border-l-[3px] px-4 text-[14px] focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#0a6ed1] ${current?"border-[#0a6ed1] bg-[#ebf5fe] font-bold text-[#0a6ed1]":"border-transparent hover:bg-[#f5f5f5]"}`}><Icon size={16} aria-hidden/>{label}<span className="ml-auto text-[11px] tabular-nums text-[#6a6d70]">{index+1}</span></a>;
           })}
         </nav>
-        <div className="mt-6 border-t border-[#ececE7] px-3 pt-4">
+        <p className="mx-4 mt-3 border-t border-[#d9d9d9] pt-3 text-[11px] leading-snug text-[#6a6d70]">As páginas seguem uma ordem: do que fazer hoje até o que pedir a seguir.</p>
+        <div className="mx-4 mt-4 border-t border-[#d9d9d9] pt-3">
           {isSigna
             // eslint-disable-next-line @next/next/no-img-element
             ? <img src="/brand/partners/signa-coffee-logo.svg" alt="Signa Coffee" className="h-7 w-auto"/>
             : <p className="text-sm font-semibold">{partnerName}</p>}
-          <p className="mt-1 text-[11px] text-[#8a8a84]">Parceiro Bispo Coffees</p>
+          <p className="mt-1 text-[11px] text-[#6a6d70]">Parceiro Bispo Coffees</p>
         </div>
       </aside>
 
-      <div className="flex flex-wrap items-end justify-between gap-3 pt-1">
-        <div className="flex min-w-0 items-center gap-3">
-          {isSigna
-            // eslint-disable-next-line @next/next/no-img-element
-            ? <img src="/brand/partners/signa-coffee-mark.svg" alt="" aria-hidden="true" className="size-11 shrink-0"/>
-            : <BispoSeal className="size-11 shrink-0 text-[#0A0A0A]"/>}
-          <div className="min-w-0">
-            <p className="text-xs text-[#6b6b66]">{hello}! Este é o seu painel de pedidos.</p>
-            <h1 className="truncate text-2xl font-semibold tracking-tight text-[#0A0A0A]">{partnerName}</h1>
+      {page==="inicio"&&<>
+        <div className="flex flex-wrap items-end justify-between gap-3 border-b border-[#d9d9d9] pb-3 pt-1">
+          <div className="flex min-w-0 items-center gap-3">
+            {isSigna
+              // eslint-disable-next-line @next/next/no-img-element
+              ? <img src="/brand/partners/signa-coffee-mark.svg" alt="" aria-hidden="true" className="size-11 shrink-0"/>
+              : <BispoSeal className="size-11 shrink-0 text-[#0A0A0A]"/>}
+            <div className="min-w-0">
+              <p className="text-xs text-[#6b6b66]">{hello}! Este é o seu painel de pedidos.</p>
+              <h1 className="truncate text-2xl font-semibold tracking-tight text-[#0A0A0A]">{partnerName}</h1>
+            </div>
           </div>
+          <SapButton icon={Plus} onClick={newOrder}>Novo pedido</SapButton>
         </div>
-        <button type="button" onClick={()=>window.dispatchEvent(new Event("bbos:partner-order:new"))} className="hidden min-h-11 items-center gap-2 rounded-lg bg-[#0A0A0A] px-4 text-sm font-semibold text-white transition hover:bg-[#262626] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0A0A0A] sm:inline-flex"><Plus size={16} aria-hidden/> Novo pedido</button>
-      </div>
+        {isSigna && <SignaMobileNotifications />}
+        {overdueTitles.length>0&&<SapAlert action={overdueTitles[0]!.pixAvailable?<SignaPixButton orderId={overdueTitles[0]!.id} orderCode={overdueTitles[0]!.code}/>:<a href="#pagamentos-signa" className="font-bold text-[#0a6ed1]">Ver pagamento</a>}>
+          <AlertCircle size={15} aria-hidden className="text-[#bb0000]"/>
+          <span><b>{overdueTitles[0]!.code}</b> venceu em {day(overdueTitles[0]!.dueDate)} · {overdueTitles[0]!.openAmount!=null?currency.format(Number(overdueTitles[0]!.openAmount)):"—"}{overdueTitles.length>1?` · e mais ${overdueTitles.length-1} vencido${overdueTitles.length>2?"s":""}`:""}</span>
+        </SapAlert>}
+        <p className="text-[12px] font-bold uppercase tracking-[.08em] text-[#6a6d70]">Sua semana em 4 respostas</p>
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          <SapTile href="#pedidos-signa" title="Algum pedido parado?" sub="pedidos em andamento" foot="ver etapas em Pedidos">
+            {active.length===0
+              ? <><SapRadial pct={live.length?100:0} color={SAP.green}/><div><SapBig value="Não"/><p className="mt-1 text-[12px] text-[#6a6d70]">{live.length?"todos foram entregues":"nenhum pedido ainda"}</p></div></>
+              : <div><SapBig value={String(active.length)} unit={active.length===1?"pedido":"pedidos"}/><p className="mt-1 text-[12px] text-[#6a6d70]">em andamento agora</p></div>}
+          </SapTile>
+          <SapTile href="#pagamentos-signa" title="Quanto devo?" sub="títulos em aberto" foot="detalhe em Pagamentos">
+            {pay?.paidPct!=null&&<SapRadial pct={pay.paidPct}/>}
+            <div><SapBig value={pay?numberPt(pay.open):"—"} unit="R$"/><p className="mt-1 text-[12px] text-[#6a6d70]">{pay?.paidPct!=null?`${pay.paidPct}% do que comprou já está pago`:"sem títulos ainda"}</p></div>
+          </SapTile>
+          <SapTile href="#relatorios-signa" title="Estou comprando mais?" sub="kg por semana, últimas 3 semanas" foot="tendência em Relatórios">
+            <div><SapBig value={pace?numberPt(pace.recentWeeklyKg):"—"} unit={pace?"kg / semana":undefined}/><p className="mt-1 text-[12px] text-[#6a6d70]">{pace?`antes: ${numberPt(pace.previousWeeklyKg)} kg / semana`:"precisa de 4 semanas de compras"}</p></div>
+          </SapTile>
+          <SapTile href="#catalogo-signa" title="Quando pedir de novo?" sub="estimativa pelo seu ritmo" foot="ver no Catálogo">
+            <div><SapBig value={estimate?shortDay(estimate.day):"—"}/><p className="mt-1 text-[12px] text-[#6a6d70]">{!estimate?"precisa de 4 semanas de compras":estimate.daysFromToday>0?`daqui a ${estimate.daysFromToday} dia${estimate.daysFromToday>1?"s":""}`:estimate.daysFromToday===0?"hoje":`passou há ${-estimate.daysFromToday} dia${estimate.daysFromToday<-1?"s":""}`}</p></div>
+          </SapTile>
+        </div>
+        <SapCard title="Para fazer" count={todo.length}>
+          {todo.length===0?<p className="px-3 py-3 text-[13px] text-[#6a6d70]">Nada pendente. Nenhum título em aberto.</p>:
+          <ul>{todo.map(o=>{const d=today?paymentDelay(o,today):null;const color=d?.kind==="overdue"?SAP.red:d?.kind==="due-today"?SAP.orange:SAP.gray;return <li key={o.id} className="border-b border-[#eeeeee] last:border-0">
+            <a href="#pagamentos-signa" className="flex items-center gap-3 px-3 py-2 hover:bg-[#f5f5f5]">
+              <span aria-hidden className="size-2 shrink-0 rounded-full" style={{background:color}}/>
+              <span className="min-w-0 flex-1"><span className="block text-[13px] font-bold">Pagar {o.code}</span><span className="block text-[12px] text-[#6a6d70]">{d?.kind==="overdue"?`venceu em ${day(o.dueDate)}`:d?.kind==="due-today"?"vence hoje":`vence em ${day(o.dueDate)}`} · {o.openAmount!=null?currency.format(Number(o.openAmount)):"—"}</span></span>
+              <ChevronRight size={15} aria-hidden className="text-[#89919a]"/>
+            </a></li>;})}</ul>}
+        </SapCard>
+      </>}
 
-      {isSigna && <SignaMobileNotifications />}
-      <SignaCommand orders={orders} stages={PIPELINE} onFilter={(label)=>{setFilter(label);setShowAllOrders(false);}} onOpenOrder={setOpenOrderId}/>
+      {page==="pedidos-signa"&&<div id="pedidos-signa" className="space-y-4">
+        <SapPageHeader title="Pedidos" sub="Onde cada pedido está agora" actions={<SapButton icon={Plus} onClick={newOrder}>Novo pedido</SapButton>}/>
+        <SapCard title="Etapas" sub="toque numa etapa para filtrar a tabela" actions={filter!=="Todos"&&<button type="button" onClick={()=>setFilter("Todos")} className="text-[13px] font-bold text-[#0a6ed1]">Ver todos ({orders.length})</button>}>
+          <div className="overflow-x-auto px-3 py-4" id="pedidos-em-andamento">
+            <div role="group" aria-label="Etapas dos pedidos" className="flex min-w-[760px] items-start">
+              {PIPELINE.filter(stage=>stage.label!=="Cancelado").map((stage,i,list)=>{
+                const n=orders.filter(o=>stage.match(o.status)).length;
+                const selected=filter===stage.label;
+                return <Fragment key={stage.label}>
+                  <button type="button" aria-pressed={selected} onClick={()=>{setFilter(selected?"Todos":stage.label);setShowAllOrders(false);}} className="flex w-[84px] shrink-0 flex-col items-center rounded-[4px] py-1 text-center hover:bg-[#f5f5f5]">
+                    <span className={`grid size-[38px] place-items-center rounded-full border-2 text-[14px] font-bold tabular-nums ${selected?"border-[#0a6ed1] bg-[#ebf5fe] text-[#0a6ed1]":n?"border-[#1d1d1b] bg-white text-[#1d1d1b]":"border-[#d9d9d9] bg-white text-[#89919a]"}`}>{n}</span>
+                    <span className={`mt-1 text-[12px] leading-tight ${n||selected?"font-bold text-[#1d1d1b]":"text-[#6a6d70]"}`}>{stage.label}</span>
+                  </button>
+                  {i<list.length-1&&<span aria-hidden className="mt-[22px] h-px flex-1 bg-[#bfbfbf]"/>}
+                </Fragment>;
+              })}
+            </div>
+          </div>
+        </SapCard>
+        {delivery&&delivery.total>=3&&<SapInsight><b>Entrega:</b> {delivery.fast} de {delivery.total} pedidos com previsão saíram no mesmo dia ou no dia seguinte.{delivery.exceptions.length>0&&delivery.exceptions.length<=3?` Exceções: ${delivery.exceptions.map(e=>`${e.code} (${e.days} dias)`).join(", ")}.`:""}</SapInsight>}
+        <SapCard title={filter==="Todos"?"Todos os pedidos":filter} count={filtered.length} actions={<label className="flex h-[30px] items-center gap-2 rounded-[4px] border border-[#89919a] bg-white px-2 text-[13px]"><Search size={14} aria-hidden className="text-[#6a6d70]"/><span className="sr-only">Filtrar pedidos</span><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Buscar pedido ou cliente" className="w-44 bg-transparent outline-none sm:w-56"/></label>}>
+          <ul className="divide-y divide-[#eeeeee] lg:hidden">
+            {visibleOrders.map(o=><li key={o.id}>
+              <button type="button" onClick={()=>setOpenOrderId(o.id)} className="grid w-full grid-cols-[1fr_auto] gap-x-3 gap-y-0.5 px-3 py-2.5 text-left">
+                <span className="font-bold text-[#0a6ed1]">{o.code}</span><span className="tabular-nums font-bold">{currency.format(Number(o.totalAmount))}</span>
+                <span className="truncate text-[12px] text-[#6a6d70]">{o.endCustomerName||o.billingRecipientName||o.customerName} · {new Date(o.orderedAt).toLocaleDateString("pt-BR")}</span><span className="text-[12px] text-[#1d1d1b]">{stages[o.status]||o.status}</span>
+              </button>
+            </li>)}
+          </ul>
+          <div className="hidden max-h-[36rem] overflow-auto lg:block">
+            <table className="w-full min-w-[760px] border-collapse text-left text-[13px]">
+              <thead className="sticky top-0 z-10 bg-[#f7f7f7] text-[#6a6d70]">
+                <tr className="border-b border-[#d9d9d9]">{columns.map(([label,key,right])=><th key={label} scope="col" aria-sort={key?ariaSort(key):undefined} className={`${sapTh} ${right?"text-right":""}`}>
+                  {key?<button type="button" onClick={()=>sortBy(key)} className="inline-flex items-center gap-1 hover:text-[#1d1d1b]">{label}<span aria-hidden className="text-[10px]">{sort.key===key?(sort.dir==="asc"?"▲":"▼"):"↕"}</span></button>:label}
+                </th>)}<th className="w-8"/></tr>
+              </thead>
+              <tbody>
+                {visibleOrders.map(o=><tr key={o.id} onClick={()=>setOpenOrderId(o.id)} className="cursor-pointer border-b border-[#e5e5e5] hover:bg-[#f5f5f5]">
+                  <td className={sapTd}><button type="button" onClick={e=>{e.stopPropagation();setOpenOrderId(o.id);}} className="font-bold text-[#0a6ed1] hover:underline">{o.code}</button></td>
+                  <td className={`${sapTd} tabular-nums text-[#6a6d70]`}>{new Date(o.orderedAt).toLocaleDateString("pt-BR")}</td>
+                  {hasEndCustomer&&<td className={sapTd}>{o.endCustomerName||<span className="text-[#89919a]">Não informado</span>}</td>}
+                  <td className={sapTd}>{o.billingRecipientName||o.customerName}</td>
+                  <td className={`${sapTd} text-right tabular-nums`}>{o.volumeKg!=null?kgLabel(Number(o.volumeKg)):"—"}</td>
+                  <td className={`${sapTd} text-right tabular-nums`}>{currency.format(Number(o.totalAmount))}</td>
+                  <td className={sapTd}><StatusDot status={o.status}/>{stages[o.status]||o.status}{o.expectedDeliveryDate && o.status!=="DELIVERED" && <span className="mt-0.5 block text-[12px] text-[#6a6d70]">Previsão: {new Date(o.expectedDeliveryDate).toLocaleDateString("pt-BR", { timeZone: "UTC" })}</span>}</td>
+                  <td className="w-8 pr-2 text-[#89919a]"><ChevronRight size={15} aria-hidden/></td>
+                </tr>)}
+              </tbody>
+            </table>
+          </div>
+          {!filtered.length&&<p className="p-6 text-center text-[13px] text-[#6a6d70]">Nenhum pedido nesta etapa. <button type="button" className="font-bold text-[#0a6ed1]" onClick={()=>{setFilter("Todos");setSearch("");}}>Ver todos</button></p>}
+          {filtered.length>visibleOrders.length&&<div className="border-t border-[#d9d9d9] p-2 text-center"><button type="button" onClick={()=>setShowAllOrders(true)} className="h-8 rounded-[4px] px-4 text-[13px] font-bold text-[#0a6ed1] hover:bg-[#ebf5fe]">Ver todos os {filtered.length} pedidos</button></div>}
+        </SapCard>
+      </div>}
 
-      <section id="pedidos-signa" className="scroll-mt-20 overflow-hidden rounded-xl border border-[#e6e6e1] bg-white" aria-labelledby="pedidos-title">
-        <div className="flex flex-wrap items-center justify-between gap-3 px-4 pt-4 sm:px-5">
-          <h2 id="pedidos-title" className="text-lg font-semibold text-[#0A0A0A]">Pedidos</h2>
-          <label className="flex h-10 items-center gap-2 rounded-lg border border-[#e2e2dd] px-3"><Search size={16} aria-hidden className="text-[#8a8a84]"/><span className="sr-only">Filtrar pedidos</span><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Filtrar por pedido ou cliente" className="w-48 bg-transparent text-sm outline-none sm:w-64"/></label>
-        </div>
-        <div role="group" aria-label="Etapas dos pedidos" className="mt-3 flex flex-wrap gap-1 px-4 pb-3 sm:px-5" id="pedidos-em-andamento">
-          {[{label:"Todos",count:orders.length},...PIPELINE.map(stage=>({label:stage.label,count:orders.filter(o=>stage.match(o.status)).length}))].map(item=>
-            <button key={item.label} type="button" aria-pressed={filter===item.label} onClick={()=>{setFilter(item.label);setShowAllOrders(false);}}
-              className={`flex min-h-10 shrink-0 items-center gap-2 rounded-lg px-3 text-sm transition ${filter===item.label?"bg-[#0A0A0A] font-semibold text-white":"text-[#3d3d39] hover:bg-[#f4f4f1]"}`}>
-              {item.label}<span className={`rounded-md px-1.5 text-xs tabular-nums ${filter===item.label?"bg-white/20":"bg-[#f1f1ee] text-[#55554f]"}`}>{item.count}</span>
-            </button>)}
-        </div>
-        <ul className="divide-y divide-[#f1f1ee] border-t border-[#ececE7] lg:hidden">
-          {visibleOrders.map(o=><li key={o.id}>
-            <button type="button" onClick={()=>setOpenOrderId(o.id)} className="grid w-full grid-cols-[1fr_auto] gap-x-3 gap-y-0.5 px-4 py-3 text-left">
-              <span className="font-semibold">{o.code}</span><span className="tabular-nums font-semibold">{currency.format(Number(o.totalAmount))}</span>
-              <span className="truncate text-xs text-[#6b6b66]">{o.endCustomerName||o.billingRecipientName||o.customerName} · {new Date(o.orderedAt).toLocaleDateString("pt-BR")}</span><span className="text-xs text-[#55554f]">{stages[o.status]||o.status}</span>
-            </button>
-          </li>)}
-        </ul>
-        <div className="hidden max-h-[34rem] overflow-auto border-t border-[#ececE7] lg:block">
-          <table className="w-full min-w-[760px] text-left text-sm">
-            <thead className="sticky top-0 z-10 bg-[#fafaf8] text-xs text-[#6b6b66] shadow-[0_1px_0_#ececE7]">
-              <tr>{columns.map(([label,key])=><th key={label} scope="col" aria-sort={key?ariaSort(key):undefined} className="px-4 py-2.5 font-medium">
-                {key?<button type="button" onClick={()=>sortBy(key)} className="inline-flex items-center gap-1 rounded hover:text-[#0A0A0A]">{label}<span aria-hidden className="text-[10px]">{sort.key===key?(sort.dir==="asc"?"▲":"▼"):"↕"}</span></button>:label}
-              </th>)}</tr>
-            </thead>
-            <tbody className="divide-y divide-[#f1f1ee]">
-              {visibleOrders.map(o=><tr key={o.id} onClick={()=>setOpenOrderId(o.id)} className="cursor-pointer hover:bg-[#fafaf8]">
-                <td className="px-4 py-2.5"><button type="button" onClick={e=>{e.stopPropagation();setOpenOrderId(o.id);}} className="font-semibold text-[#0A0A0A] underline decoration-[#cfcfca] underline-offset-4 hover:decoration-[#0A0A0A]">{o.code}</button></td>
-                <td className="px-4 py-2.5 tabular-nums text-[#3d3d39]">{new Date(o.orderedAt).toLocaleDateString("pt-BR")}</td>
-                {hasEndCustomer&&<td className="px-4 py-2.5">{o.endCustomerName||<span className="text-[#8a8a84]">Não informado</span>}</td>}
-                <td className="px-4 py-2.5 text-[#3d3d39]">{o.billingRecipientName||o.customerName}</td>
-                <td className="px-4 py-2.5 tabular-nums font-medium">{currency.format(Number(o.totalAmount))}</td>
-                <td className="px-4 py-2.5"><StatusDot status={o.status}/>{stages[o.status]||o.status}{o.expectedDeliveryDate && <span className="mt-1 block text-xs text-[#6b6b66]">Previsão: {new Date(o.expectedDeliveryDate).toLocaleDateString("pt-BR", { timeZone: "UTC" })}</span>}</td>
-                <td className="px-4 py-2.5 text-[#3d3d39]">{paymentLabel(o.receivableStatus)}</td>
-              </tr>)}
-            </tbody>
-          </table>
-        </div>
-        {!filtered.length&&<p className="border-t border-[#ececE7] p-6 text-center text-sm text-[#6b6b66]">Nenhum pedido nesta etapa. <button type="button" className="font-semibold underline" onClick={()=>{setFilter("Todos");setSearch("");}}>Ver todos</button></p>}
-        {filtered.length>visibleOrders.length&&<div className="border-t border-[#ececE7] p-2 text-center"><button type="button" onClick={()=>setShowAllOrders(true)} className="min-h-10 rounded-lg px-4 text-sm font-semibold text-[#0A0A0A] hover:bg-[#f4f4f1]">Ver todos os {filtered.length} pedidos</button></div>}
-      </section>
-
-      <section id="pagamentos-signa" aria-labelledby="pagamentos-title" className="scroll-mt-20 rounded-xl border border-[#e6e6e1] bg-white">
-        <div className="flex flex-wrap items-end justify-between gap-2 px-4 pt-4 sm:px-5">
-          <div><h2 id="pagamentos-title" className="text-lg font-semibold text-[#0A0A0A]">Pagamentos</h2>
-          <p className="text-xs text-[#6b6b66]">Pague títulos em aberto com um clique pelo Pix da Bispo Coffees. A confirmação do recebimento continua com o financeiro da Bispo.</p></div>
-        </div>
-        {receivableOrders.length===0 ? <p role="status" className="px-5 py-5 text-sm text-[#6b6b66]">Nenhum título vinculado aos seus pedidos ainda. Isso não significa que algum pagamento tenha sido realizado.</p> :
+      {page==="pagamentos-signa"&&<section id="pagamentos-signa" aria-labelledby="pagamentos-title" className="space-y-4">
+        <SapPageHeader title="Pagamentos" sub="O que falta pagar e como você paga"/>
+        <h2 id="pagamentos-title" className="sr-only">Pagamentos</h2>
+        {receivableOrders.length===0 ? <p role="status" className="rounded-[4px] border border-[#d9d9d9] bg-white px-3 py-3 text-[13px] text-[#6a6d70]">Nenhum título vinculado aos seus pedidos ainda. Isso não significa que algum pagamento tenha sido realizado.</p> :
         <>
-        {openReceivables.length===0
-          ? <p role="status" className="mt-3 flex items-center gap-2 border-t border-[#ececE7] px-4 py-3 text-sm text-[#1d5c3a] sm:px-5"><span aria-hidden className="size-2 rounded-full bg-[#25734c]"/>Nenhum título em aberto no momento.</p>
-          : <ul aria-label="Títulos em aberto" className="mt-3 divide-y divide-[#f1f1ee] border-t border-[#ececE7]">{openReceivables.map(o=><li key={o.id} className="flex flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3 sm:px-5">
-            <button type="button" onClick={()=>setOpenOrderId(o.id)} className="min-w-24 text-left font-semibold underline decoration-[#cfcfca] underline-offset-4">{o.code}</button>
-            <span className={`rounded-md px-2 py-0.5 text-xs font-semibold ${o.receivableStatus==="PAID"?"bg-[#e3f2e8] text-[#1d5c3a]":o.receivableStatus==="OVERDUE"?"bg-[#fbe5e1] text-[#8f2d1f]":"bg-[#f1f1ee] text-[#3d3d39]"}`}>{paymentLabel(o.receivableStatus)}</span>
-            <span className="text-sm text-[#3d3d39]">Saldo <strong className="tabular-nums text-[#0A0A0A]">{o.openAmount!=null?currency.format(Number(o.openAmount)):"—"}</strong></span>
-            <span className="text-sm text-[#3d3d39]">Vence {o.dueDate?new Date(o.dueDate).toLocaleDateString("pt-BR",{timeZone:"UTC"}):"—"}</span>
-            {o.receivableStatus==="PAID"&&o.paymentDate&&<span className="text-sm text-[#3d3d39]">Pago em {new Date(o.paymentDate).toLocaleDateString("pt-BR",{timeZone:"UTC"})}</span>}
-            <span className="ml-auto flex items-center gap-3">
-              {o.billingAvailable&&<a href={`/api/partner-portal/orders/${o.id}/billing/pdf`} target="_blank" rel="noreferrer" className="text-sm font-medium underline underline-offset-4">Cobrança</a>}
-              {o.pixAvailable&&<SignaPixButton orderId={o.id} orderCode={o.code}/>}
-            </span>
-          </li>)}</ul>}
-        {paidReceivables.length>0&&<details className="group border-t border-[#ececE7]">
-          <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 px-4 text-sm font-medium text-[#3d3d39] hover:bg-[#fafaf8] sm:px-5 [&::-webkit-details-marker]:hidden"><span aria-hidden className="text-[10px] transition group-open:rotate-90">▶</span>Títulos pagos <span className="rounded-md bg-[#f1f1ee] px-1.5 text-xs tabular-nums text-[#55554f]">{paidReceivables.length}</span></summary>
-          <ul aria-label="Títulos pagos" className="divide-y divide-[#f1f1ee] border-t border-[#f1f1ee]">{paidReceivables.map(o=><li key={o.id} className="flex flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3 sm:px-5">
-            <button type="button" onClick={()=>setOpenOrderId(o.id)} className="min-w-24 text-left font-semibold underline decoration-[#cfcfca] underline-offset-4">{o.code}</button>
-            <span className={`rounded-md px-2 py-0.5 text-xs font-semibold ${o.receivableStatus==="PAID"?"bg-[#e3f2e8] text-[#1d5c3a]":o.receivableStatus==="OVERDUE"?"bg-[#fbe5e1] text-[#8f2d1f]":"bg-[#f1f1ee] text-[#3d3d39]"}`}>{paymentLabel(o.receivableStatus)}</span>
-            <span className="text-sm text-[#3d3d39]">Saldo <strong className="tabular-nums text-[#0A0A0A]">{o.openAmount!=null?currency.format(Number(o.openAmount)):"—"}</strong></span>
-            <span className="text-sm text-[#3d3d39]">Vence {o.dueDate?new Date(o.dueDate).toLocaleDateString("pt-BR",{timeZone:"UTC"}):"—"}</span>
-            {o.receivableStatus==="PAID"&&o.paymentDate&&<span className="text-sm text-[#3d3d39]">Pago em {new Date(o.paymentDate).toLocaleDateString("pt-BR",{timeZone:"UTC"})}</span>}
-            <span className="ml-auto flex items-center gap-3">
-              {o.billingAvailable&&<a href={`/api/partner-portal/orders/${o.id}/billing/pdf`} target="_blank" rel="noreferrer" className="text-sm font-medium underline underline-offset-4">Cobrança</a>}
-              {o.pixAvailable&&<SignaPixButton orderId={o.id} orderCode={o.code}/>}
-            </span>
-          </li>)}</ul>
-        </details>}
+        {pay&&<div className="grid gap-3 lg:grid-cols-3">
+          <SapCard title="Em aberto por prazo">
+            <div className="space-y-2 px-3 py-3">
+              {([["Vencido",pay.overdue,SAP.red],["Vence hoje",pay.dueToday,SAP.orange],["A vencer",pay.upcoming,SAP.gray]] as const).map(([label,value,color])=><div key={label} className="grid grid-cols-[84px_1fr_92px] items-center gap-2 text-[12px]">
+                <span className="text-[#6a6d70]">{label}</span>
+                <span className="h-[10px] bg-[#f2f2f2]"><span className="block h-full" style={{width:`${pay.open>0?value/pay.open*100:0}%`,background:color}}/></span>
+                <span className={`text-right tabular-nums ${label==="Vencido"&&value>0?"font-bold text-[#bb0000]":""}`}>{brl0(value)}</span>
+              </div>)}
+            </div>
+          </SapCard>
+          <SapCard title="Já pago" sub="sobre tudo o que comprou">
+            <div className="flex items-center gap-3 px-3 py-3">{pay.paidPct!=null&&<SapRadial pct={pay.paidPct}/>}<div><SapBig value={numberPt(pay.paid)} unit="R$"/><p className="text-[12px] text-[#6a6d70]">{pay.settled} título{pay.settled===1?"":"s"} quitado{pay.settled===1?"":"s"}</p></div></div>
+          </SapCard>
+          <SapCard title="Pontualidade" sub="títulos quitados">
+            <div className="px-3 py-3">
+              {pay.settled>0?<>
+                <div className="flex h-[22px] gap-[2px] text-[11px] font-bold text-white">
+                  {pay.onTime>0&&<div className="grid min-w-0 place-items-center overflow-hidden bg-[#107e3e]" style={{width:`${pay.onTime/pay.settled*100}%`}}>{pay.onTime} em dia</div>}
+                  {pay.late>0&&<div className="grid min-w-0 place-items-center overflow-hidden bg-[#e9730c]" style={{width:`${pay.late/pay.settled*100}%`}}>{pay.late} com atraso</div>}
+                </div>
+                <p className="mt-2 text-[12px] text-[#6a6d70]">{pay.late?`atrasos de até ${pay.maxLateDays} dia${pay.maxLateDays>1?"s":""}`:"todos pagos até o vencimento"}</p>
+              </>:<p className="text-[12px] text-[#6a6d70]">Nenhum título quitado ainda.</p>}
+            </div>
+          </SapCard>
+        </div>}
+        {pay?.lateAllOnWeekend&&<SapInsight><b>Dica:</b> todos os atrasos foram de pedidos feitos em sábado ou domingo. Pagar pelo Pix no dia do pedido mantém a conta em dia sem depender do expediente.</SapInsight>}
+        <SapCard title="Títulos" count={titles.length}>
+          <div className="overflow-x-auto">
+            <table aria-label="Títulos" className="w-full min-w-[760px] border-collapse text-left text-[13px]">
+              <thead className="bg-[#f7f7f7] text-[#6a6d70]"><tr className="border-b border-[#d9d9d9]">{["Pedido","Vencimento","Saldo","Pago em","Situação","Documentos"].map(h=><th key={h} className={`${sapTh} ${h==="Saldo"?"text-right":""}`}>{h}</th>)}</tr></thead>
+              <tbody>{titles.map(o=><tr key={o.id} className={`border-b border-[#e5e5e5] hover:bg-[#f5f5f5] ${today&&o.receivableStatus!=="PAID"&&o.dueDate&&o.dueDate.slice(0,10)<today?"shadow-[inset_3px_0_0_#bb0000]":""}`}>
+                <td className={sapTd}><button type="button" onClick={()=>setOpenOrderId(o.id)} className="font-bold text-[#0a6ed1] hover:underline">{o.code}</button></td>
+                <td className={`${sapTd} tabular-nums text-[#6a6d70]`}>{day(o.dueDate)}</td>
+                <td className={`${sapTd} text-right tabular-nums`}>{o.openAmount!=null?currency.format(Number(o.openAmount)):"—"}</td>
+                <td className={`${sapTd} tabular-nums text-[#6a6d70]`}>{o.receivableStatus==="PAID"&&o.paymentDate?day(o.paymentDate):"—"}</td>
+                <td className={sapTd}>{dueLabel(o)}</td>
+                <td className={sapTd}><span className="flex items-center gap-3">
+                  {o.billingAvailable&&<a href={`/api/partner-portal/orders/${o.id}/billing/pdf`} target="_blank" rel="noreferrer" className="text-[#0a6ed1] hover:underline">Cobrança</a>}
+                  {o.pixAvailable&&o.receivableStatus!=="PAID"&&<SignaPixButton orderId={o.id} orderCode={o.code}/>}
+                </span></td>
+              </tr>)}</tbody>
+            </table>
+          </div>
+        </SapCard>
         </>}
-        <p className="border-t border-[#ececE7] px-5 py-2.5 text-[11px] text-[#8a8a84]">Consulta dos títulos do contas a receber da Bispo; não substitui extrato bancário ou conciliação do financeiro da Bispo.</p>
-      </section>
+        <p className="text-[11px] text-[#6a6d70]">Consulta dos títulos do contas a receber da Bispo; não substitui extrato bancário ou conciliação do financeiro da Bispo.</p>
+      </section>}
 
+      {page==="clientes-signa"&&<SignaCustomerHistory today={today}/>}
+      {(page==="relatorios-signa"||page==="mapa-signa")&&<SignaReports view={page}/>}
+      {page==="catalogo-signa"&&<div id="catalogo-signa-topo" className="space-y-4">
+        <SapPageHeader title="Catálogo" sub="O que pedir a seguir" actions={<SapButton icon={Plus} onClick={newOrder}>Novo pedido</SapButton>}/>
+        <SapCard title="Próximo pedido" sub={estimate?`estimativa pelo seu ritmo recente (${numberPt(estimate.weeklyKg)} kg por semana)`:"estimativa pelo seu ritmo de compra"}>
+          <div className="flex flex-wrap items-center gap-3 px-3 py-3">
+            {estimate?<p className="text-[13px]">Pelo seu ritmo, o último pedido dura até <b>{shortDay(estimate.day)}</b>{estimate.daysFromToday>0?` (daqui a ${estimate.daysFromToday} dia${estimate.daysFromToday>1?"s":""})`:estimate.daysFromToday===0?" (hoje)":` (passou há ${-estimate.daysFromToday} dia${estimate.daysFromToday<-1?"s":""})`}. Para não faltar café, peça cerca de <b>{numberPt(estimate.weeklyKg)} kg por semana</b> de reposição.</p>
+              :<p className="text-[13px] text-[#6a6d70]">Com 4 semanas de compras, aparece aqui a data estimada para o próximo pedido.</p>}
+            <span className="ml-auto"><SapButton icon={Plus} onClick={newOrder}>Fazer pedido</SapButton></span>
+          </div>
+        </SapCard>
+      </div>}
+
+      {nextCard&&!["inicio","pedidos-signa","pagamentos-signa"].includes(page)?null:nextCard}
       {openOrder&&<SignaOrderPanel order={openOrder} stageLabel={stages[openOrder.status]||openOrder.status} events={orderEvents} onClose={()=>setOpenOrderId(null)}/>}
-      <SignaCustomerHistory/>
-      <SignaReports/>
     </section>
   );
 }
