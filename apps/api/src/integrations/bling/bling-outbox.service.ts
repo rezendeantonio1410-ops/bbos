@@ -1505,9 +1505,11 @@ export class BlingOutboxService {
     let fiscalDraft = fiscalDraftDetail?.data ?? fiscalDraftDetail ?? {};
     // A nota reaproveitada do pedido no Bling pode já ter sido emitida (por exemplo, à mão no
     // Bling). Nota autorizada não aceita edição nem novo envio: só vinculamos ao pedido.
+    // O Bling às vezes devolve a nota já existente no gerar-nfe, então não depende de onde o id veio.
+    // O aviso (webhook) do Bling de nota autorizada também vale como prova.
     const reusedNoteAuthorized =
-      Boolean(nfeResult.recoveredFromSalesOrder) &&
-      blingNoteLooksAuthorized(fiscalDraft);
+      blingNoteLooksAuthorized(fiscalDraft) ||
+      (await this.blingWebhookSaysAuthorized(row.companyId, blingNfeId));
     if (exportFiscalRoute && !reusedNoteAuthorized) {
       fiscalDraft = await this.repairExportInvoice(
         row.companyId,
@@ -2258,6 +2260,21 @@ export class BlingOutboxService {
         !Number.isFinite(lastAttempt) || Date.now() - lastAttempt >= waitMs,
       count,
     };
+  }
+
+  /** Último aviso do Bling sobre esta NF-e diz que ela foi autorizada (situação 6 ou 7). */
+  private async blingWebhookSaysAuthorized(companyId: string, blingNfeId: string) {
+    const rows = await this.database.$queryRawUnsafe<any[]>(
+      `SELECT payload->'data'->'situacao' AS situacao
+         FROM "IntegrationWebhookEvent"
+        WHERE "companyId"=$1 AND provider='BLING'
+          AND "eventName" LIKE 'invoice.%'
+          AND payload->'data'->>'id'=$2
+        ORDER BY "receivedAt" DESC LIMIT 1`,
+      companyId,
+      String(blingNfeId),
+    );
+    return blingNoteLooksAuthorized({ situacao: rows[0]?.situacao });
   }
 
   private sefazAuthorization(response: any) {
