@@ -2,6 +2,7 @@
 
 import { FormEvent, Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
+import Link from "next/link";
 import { ArrowRight, Check, LoaderCircle, LockKeyhole, Mail } from "lucide-react";
 import { getApiBaseUrl } from "@/lib/api-url";
 import { BispoSeal } from "@/components/bispo-seal";
@@ -88,7 +89,7 @@ function SetPassword({ token }: { token: string }) {
         <span className="grid size-10 place-items-center rounded-full bg-[#e6f2ea] text-[#107e3e]"><Check size={20} strokeWidth={3} /></span>
         <h1 className="mt-4 text-[22px] font-semibold">Senha criada.</h1>
         <p className="mt-2 text-[14px] text-[#6a6d70]">Entre com <b className="text-[#1d1d1b]">{done}</b> e a senha que você acabou de criar.</p>
-        <a href={`/login?email=${encodeURIComponent(done)}`} className={`${primary} mt-6`}>Entrar no BBOS <ArrowRight size={16} /></a>
+        <Link href={`/login?email=${encodeURIComponent(done)}`} className={`${primary} mt-6`}>Entrar no BBOS <ArrowRight size={16} /></Link>
       </Shell>
     );
 
@@ -97,7 +98,7 @@ function SetPassword({ token }: { token: string }) {
       <Shell>
         <h1 className="text-[22px] font-semibold">Link expirado ou já usado</h1>
         <p className="mt-2 text-[14px] text-[#6a6d70]">{error}</p>
-        <a href="/definir-senha" className={`${primary} mt-6`}>Receber um novo link</a>
+        <Link href="/definir-senha" className={`${primary} mt-6`}>Receber um novo link</Link>
       </Shell>
     );
 
@@ -160,7 +161,7 @@ function Forgot({ initialEmail }: { initialEmail: string }) {
       {sent ? (
         <>
           <p className="mt-3 text-[14px] text-[#6a6d70]">Se <b className="text-[#1d1d1b]">{email.trim()}</b> tiver acesso ao BBOS, o link chega em alguns minutos. Ele vale por 1 hora. Olhe também a caixa de spam.</p>
-          <a href="/login" className={`${primary} mt-6`}>Voltar para o login</a>
+          <Link href="/login" className={`${primary} mt-6`}>Voltar para o login</Link>
         </>
       ) : (
         <form onSubmit={submit} className="mt-6 space-y-4">
@@ -171,7 +172,7 @@ function Forgot({ initialEmail }: { initialEmail: string }) {
           <button type="submit" disabled={busy} className={primary}>
             {busy ? <LoaderCircle size={16} className="animate-spin" /> : null} Enviar link
           </button>
-          <a href="/login" className="block text-center text-[13px] font-semibold text-[#0a6ed1]">Voltar para o login</a>
+          <Link href="/login" className="block text-center text-[13px] font-semibold text-[#0a6ed1]">Voltar para o login</Link>
         </form>
       )}
     </Shell>
