@@ -210,7 +210,7 @@ export function toCsv(header: string[], rows: Array<Array<unknown>>) {
     const text = typeof value === "number" ? String(round2(value)).replace(".", ",") : String(value);
     return /[;"\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
   };
-  return `﻿${[header, ...rows].map((row) => row.map(cell).join(";")).join("\r\n")}\r\n`;
+  return `\uFEFF${[header, ...rows].map((row) => row.map(cell).join(";")).join("\r\n")}\r\n`;
 }
 
 const CRC_TABLE = (() => {

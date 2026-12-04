@@ -35,7 +35,8 @@ export class AccountingController {
   async close(@Req() request: Request, @Query("month") month?: string) {
     const actor = await requireSession(request, this.auth);
     const data = await this.collect(actor.companyId, month);
-    const { xmlByInbound: _xml, ...publicData } = data;
+    const publicData: Partial<typeof data> = { ...data };
+    delete publicData.xmlByInbound;
     return publicData;
   }
 
