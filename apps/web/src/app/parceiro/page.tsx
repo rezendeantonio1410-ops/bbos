@@ -19,6 +19,7 @@ import { Logo } from "@/components/logo";
 import type { SessionIdentity } from "@/lib/auth-session";
 import { PartnerOrderWorkspace } from "./PartnerOrderWorkspace";
 import { SignaEnterpriseDashboard } from "./SignaEnterpriseDashboard";
+import { useSignaPage } from "@/lib/use-signa-page";
 import { BisuFloating, useBisuStatus } from "@/components/bisu-chat";
 
 type PortalData = {
@@ -165,6 +166,7 @@ export default function PartnerPortalPage() {
   const [error, setError] = useState("");
   const [accessIssue, setAccessIssue] = useState<AccessIssue | null>(null);
   const refreshing = useRef(false);
+  const signaPage = useSignaPage();
 
   const load = useCallback(async (background = false) => {
     if (refreshing.current) return;
@@ -241,7 +243,7 @@ export default function PartnerPortalPage() {
 
   const isDistributorPortal = data?.partner.portalAccessLevel === "DISTRIBUTOR";
   return (
-    <main className={`min-h-screen bg-[var(--bbos-surface-page)] text-[var(--bbos-text-primary)] ${data?.partner.portalAccessLevel === "DISTRIBUTOR" ? "signa-portal lg:pl-52" : ""}`}>
+    <main className={`min-h-screen text-[var(--bbos-text-primary)] ${data?.partner.portalAccessLevel === "DISTRIBUTOR" ? "signa-portal bg-[#f7f7f7] lg:pl-52" : "bg-[var(--bbos-surface-page)]"}`}>
       {!isDistributorPortal && <header className={`sticky top-0 z-40 border-b border-[var(--bbos-surface-border)] backdrop-blur ${data?.partner.portalAccessLevel === "DISTRIBUTOR" ? "bg-white/95 text-[#102338] shadow-sm" : "bg-[var(--bbos-surface)]/95 sm:static"}`}>
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-3 sm:px-8 sm:py-3">
           <div className="flex min-w-0 items-center gap-3 sm:gap-5">
@@ -496,13 +498,7 @@ export default function PartnerPortalPage() {
                 accessLevel={data.partner.portalAccessLevel}
                 orders={data.partnerOrders}
                 onOrderCreated={load}
-              />
-            )}
-
-            {data.partner.portalAccessLevel === "DISTRIBUTOR" && (
-              <DistributorOrderHistory
-                orders={data.partnerOrders}
-                items={data.notifications ?? []}
+                catalogPage={signaPage === "catalogo-signa"}
               />
             )}
 

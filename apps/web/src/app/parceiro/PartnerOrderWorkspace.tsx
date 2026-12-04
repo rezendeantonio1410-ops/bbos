@@ -4,6 +4,7 @@ import { CitySelect, StateSelect } from "@/components/city-select";
 import { normalizeCnpj } from "@bbos/shared";
 
 import { showToast } from "@/components/portal-toast";
+import { lineColor } from "@/components/signa-sap";
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   CalendarDays,
@@ -13,6 +14,7 @@ import {
   Minus,
   CreditCard,
   History,
+  Lightbulb,
   Plus,
   RefreshCw,
   Send,
@@ -179,12 +181,6 @@ const receivableStatusLabels: Record<string, string> = {
   PAID: "Pago",
   CANCELLED: "Cancelado",
 };
-const distributorCatalogTones = [
-  "border-[var(--bbos-surface-border)] bg-[var(--bbos-surface)]",
-  "border-[var(--bbos-surface-border)] bg-[var(--bbos-surface-subtle)]",
-  "border-[var(--bbos-surface-border)] bg-[var(--bbos-surface)]",
-  "border-[var(--bbos-surface-border)] bg-[var(--bbos-surface-subtle)]",
-];
 const orderStatusTone = (order: Order) => {
   if (order.receivableStatus === "OVERDUE") {
     return {
@@ -251,10 +247,13 @@ export function PartnerOrderWorkspace({
   accessLevel,
   orders,
   onOrderCreated,
+  catalogPage = true,
 }: {
   accessLevel: AccessLevel;
   orders: Order[];
   onOrderCreated: () => Promise<void>;
+  /** Portal Signa: a tabela de preços só aparece na página Catálogo. */
+  catalogPage?: boolean;
 }) {
   const isDistributor = accessLevel === "DISTRIBUTOR";
   const [customers, setCustomers] = useState<Customer[]>([]);
@@ -1379,13 +1378,13 @@ export function PartnerOrderWorkspace({
 
   return (
     <section
-      className={`border ${
+      className={
         isDistributor
-          ? "rounded-2xl border-[var(--bbos-surface-border)] bg-[var(--bbos-surface-subtle)] p-3 pb-24 sm:p-4 sm:pb-4"
-          : "rounded-3xl border-[var(--bbos-surface-border)] bg-[var(--bbos-surface-subtle)] p-5 sm:p-7"
-      }`}
+          ? "pb-24 sm:pb-0"
+          : "rounded-3xl border border-[var(--bbos-surface-border)] bg-[var(--bbos-surface-subtle)] p-5 sm:p-7"
+      }
     >
-      <div className="flex flex-wrap items-start justify-between gap-4">
+      {!isDistributor && <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           {!isDistributor && (
             <p className="text-xs font-bold uppercase tracking-[.16em] text-[var(--bbos-coffee-green)]">
@@ -1428,9 +1427,9 @@ export function PartnerOrderWorkspace({
             <ShoppingCart size={15} /> Novo pedido
           </button>
         </div>
-      </div>
+      </div>}
 
-      {loading && (
+      {loading && (!isDistributor || catalogPage) && (
         <p className="mt-5 text-xs text-stone-500">
           Carregando clientes e catálogo…
         </p>
@@ -1449,54 +1448,67 @@ export function PartnerOrderWorkspace({
         </p>
       )}
 
-      {isDistributor && availableProductsByLine.length > 0 && (
-        <section
-          id="catalogo-signa"
-          className="mt-3 scroll-mt-4 rounded-2xl border border-emerald-900/10 bg-white p-3 sm:p-4"
-        >
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <p className="text-xs font-bold uppercase tracking-[.14em] text-[var(--bbos-coffee-green)]">
-                Catálogo Signa
-              </p>
-            </div>
-            <span className="rounded-full bg-[var(--bbos-nav-active)] px-3 py-1 text-xs font-bold text-[var(--bbos-coffee-green)]">
-              {variants.length} apresentações
-            </span>
-          </div>
-          <div className="mt-3 grid grid-cols-2 gap-2 lg:grid-cols-4">
-            {availableProductsByLine.map((group, groupIndex) => (
-              <div
-                key={group.line}
-                className={`rounded-xl border p-3 ${distributorCatalogTones[groupIndex % distributorCatalogTones.length]}`}
-              >
-                <p className="text-sm font-bold text-[var(--bbos-text-primary)]">
-                  {group.line}
-                </p>
-                <div className="mt-2 space-y-1.5">
-                  {group.items.map((variant) => (
-                    <p
-                      key={variant.productVariantId}
-                      className="flex items-center justify-between gap-3 text-xs text-stone-600"
-                    >
-                      <span className="font-medium">
-                        {variant.presentationGrams >= 1000
-                          ? `${variant.presentationGrams / 1000} kg`
-                          : `${variant.presentationGrams} g`}
-                      </span>
-                      <span className="whitespace-nowrap font-bold text-stone-700">
-                        {variant.catalogPrice != null
-                          ? money.format(variant.catalogPrice)
-                          : "Consultar"}
-                      </span>
-                    </p>
-                  ))}
-                </div>
+      {isDistributor && catalogPage && availableProductsByLine.length > 0 && (() => {
+        const sizes = [...new Set(variants.map((variant) => variant.presentationGrams))].sort((a, b) => a - b);
+        const sizeLabel = (grams: number) => (grams >= 1000 ? `${grams / 1000} kg` : `${grams} g`);
+        const perKg = (variant: Variant) => variant.catalogPrice != null && variant.presentationGrams > 0 ? Number(variant.catalogPrice) / (variant.presentationGrams / 1000) : null;
+        // Maior economia por quilo entre a menor e a maior embalagem da mesma linha.
+        const saving = availableProductsByLine
+          .map((group) => {
+            const priced = group.items.filter((item) => perKg(item) != null);
+            if (priced.length < 2) return null;
+            const small = priced[0]!, big = priced[priced.length - 1]!;
+            const pct = Math.round((1 - perKg(big)! / perKg(small)!) * 100);
+            return pct > 0 ? { line: group.line, small: sizeLabel(small.presentationGrams), big: sizeLabel(big.presentationGrams), pct } : null;
+          })
+          .filter((item): item is NonNullable<typeof item> => Boolean(item))
+          .sort((a, b) => b.pct - a.pct)[0];
+        return (
+          <>
+            <section id="catalogo-signa" className="mt-4 min-w-0 rounded-[4px] border border-[#d9d9d9] bg-white">
+              <div className="border-b border-[#d9d9d9] px-3 py-2">
+                <h2 className="text-[14px] font-bold text-[#1d1d1b]">Tabela de preços <span className="font-normal text-[#6a6d70]">({variants.length})</span></h2>
+                <p className="text-[12px] text-[#6a6d70]">preço do pacote e, embaixo, quanto sai o quilo</p>
               </div>
-            ))}
-          </div>
-        </section>
-      )}
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[560px] border-collapse text-left text-[13px]">
+                  <thead className="bg-[#f7f7f7] text-[#6a6d70]">
+                    <tr className="border-b border-[#d9d9d9]">
+                      <th className="px-3 py-2 font-normal">Linha</th>
+                      {sizes.map((grams) => <th key={grams} className="border-l border-[#d9d9d9] px-3 py-2 text-right font-normal">{sizeLabel(grams)}</th>)}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {availableProductsByLine.map((group) => (
+                      <tr key={group.line} className="border-b border-[#e5e5e5] hover:bg-[#f5f5f5]">
+                        <td className="px-3 py-2"><span aria-hidden className="mr-2 inline-block size-[10px] align-middle" style={{ background: lineColor(group.line) }} /><b>{group.line}</b></td>
+                        {sizes.map((grams) => {
+                          const variant = group.items.find((item) => item.presentationGrams === grams);
+                          const kg = variant ? perKg(variant) : null;
+                          return (
+                            <td key={grams} className="border-l border-[#eeeeee] px-3 py-2 text-right tabular-nums">
+                              {!variant ? <span className="text-[#89919a]">—</span> : variant.catalogPrice == null ? <span className="text-[#6a6d70]">Consultar</span> : <>
+                                <span className="font-bold">{money.format(Number(variant.catalogPrice))}</span>
+                                {kg != null && <span className="block text-[11px] text-[#6a6d70]">{money.format(kg)}/kg</span>}
+                              </>}
+                            </td>
+                          );
+                        })}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+            {saving && (
+              <div className="mt-4 flex items-start gap-2 rounded-[4px] border border-[#d9d9d9] border-l-4 border-l-[#1d1d1b] bg-white px-3 py-2 text-[13px] text-[#1d1d1b]">
+                <Lightbulb size={15} aria-hidden className="mt-0.5 shrink-0" />
+                <p><b>Quilo mais barato:</b> em {saving.line}, o pacote de {saving.big} sai {saving.pct}% mais barato por quilo que o de {saving.small}.</p>
+              </div>
+            )}
+          </>
+        );
+      })()}
 
       {showCustomer && !isDistributor && (
         <form

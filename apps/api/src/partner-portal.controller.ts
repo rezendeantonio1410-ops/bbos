@@ -1403,7 +1403,7 @@ export class PartnerPortalController {
     const { start, end } = signaReportYearBounds(year);
     // Values are order totals, not tax invoices or settled receipts.
     // Every aggregate is restricted by company AND the authenticated partner.
-    const [monthly, products, regions, years] = await Promise.all([
+    const [monthly, products, regions, years, daily] = await Promise.all([
       this.database.$queryRawUnsafe<any[]>(
         `SELECT to_char(date_trunc('month', so."createdAt"),'YYYY-MM') AS month,
                 count(DISTINCT so.id)::int AS orders,
@@ -1487,9 +1487,43 @@ export class PartnerPortalController {
           ORDER BY year DESC LIMIT 30`,
         actor.companyId, partner.id,
       ),
+      // Dia (horário de Brasília) × linha de café: base dos gráficos semanais e do mix.
+      this.database.$queryRawUnsafe<any[]>(
+        `SELECT to_char((so."createdAt" - interval '3 hours')::date,'YYYY-MM-DD') AS day,
+                COALESCE(NULLIF(TRIM(catalog."displayProductName"),''),
+                  CASE
+                    WHEN product.code IN ('WHITE_LABEL_ESSENCIAL','WHITE_LABEL_CLASSICO_500GR') THEN 'Clássicos'
+                    WHEN product.code='WHITE_LABEL_CLASSICO' THEN 'Caramelo'
+                    WHEN product.code='WHITE_LABEL_FRUTADO' THEN 'Frutado'
+                    WHEN product.code='WHITE_LABEL_RARO' THEN 'Reserva'
+                    ELSE item."productName"
+                  END) AS line,
+                COALESCE(sum(item.quantity * variant."netWeightGrams") / 1000.0,0)::float AS kilograms,
+                COALESCE(sum(item."totalAmount"),0)::float AS "orderValue"
+           FROM "SalesOrder" so
+           JOIN "SalesOrderItem" item ON item."salesOrderId"=so.id AND item."companyId"=so."companyId"
+           JOIN "ProductVariant" variant ON variant.id=item."productVariantId"
+           JOIN "Product" product ON product.id=variant."productId"
+           LEFT JOIN LATERAL (
+             SELECT cp."displayProductName"
+               FROM "CustomerCatalogProduct" cp
+               JOIN "Customer" customer ON customer.id=cp."customerId"
+              WHERE cp."companyId"=so."companyId"
+                AND cp."productVariantId"=variant.id
+                AND cp.active=true
+                AND LOWER(TRIM(customer.name))='signa coffee'
+              ORDER BY cp."updatedAt" DESC LIMIT 1
+           ) catalog ON TRUE
+          WHERE so."companyId"=$1 AND (so."createdByStorefrontPartnerId"=$2 OR ${this.signaHistoricalOrderScope()})
+            AND so.status::text NOT IN ('CANCELLED')
+            AND ($3::timestamp IS NULL OR so."createdAt" >= $3::timestamp)
+            AND ($4::timestamp IS NULL OR so."createdAt" < $4::timestamp)
+          GROUP BY 1,2 ORDER BY 1 ASC LIMIT 3000`,
+        actor.companyId, partner.id, start, end,
+      ),
     ]);
     return {
-      monthly, products, regions,
+      monthly, products, regions, daily,
       availableYears: years.map((row) => String(row.year)),
       selectedYear: year,
       basis: "ORDER_VALUE", currency: "BRL",

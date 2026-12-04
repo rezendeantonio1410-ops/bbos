@@ -76,17 +76,17 @@ export function SignaShellBar({
   };
 
   return (
-    <header className="fixed inset-x-0 top-0 z-40 h-14 border-b border-[#e6e6e1] bg-[#ffffff]/95 backdrop-blur">
+    <header className="fixed inset-x-0 top-0 z-40 h-14 bg-[#1d1d1b] text-white">
       <div className="flex h-full items-center gap-3 px-3 sm:px-5">
         <div className="flex shrink-0 items-center gap-2 sm:gap-3 lg:w-[11.5rem]">
-          {onToggleMenu && <button type="button" onClick={onToggleMenu} aria-label="Menu do portal" aria-expanded={menuOpen} aria-controls="signa-portal-nav" className="grid size-10 place-items-center rounded-lg text-[#3d3d39] hover:bg-[#f4f4f1] lg:hidden"><Menu size={20} aria-hidden /></button>}
-          <Logo compact />
-          <span className="hidden h-6 w-px bg-[#e6e6e1] sm:block" aria-hidden />
-          <span className="hidden text-[11px] font-semibold uppercase tracking-[.14em] text-[#6b6b66] sm:block">Portal</span>
+          {onToggleMenu && <button type="button" onClick={onToggleMenu} aria-label="Menu do portal" aria-expanded={menuOpen} aria-controls="signa-portal-nav" className="grid size-10 place-items-center rounded-[4px] text-white hover:bg-white/10 lg:hidden"><Menu size={20} aria-hidden /></button>}
+          <span className="[&_img]:brightness-0 [&_img]:invert"><Logo compact /></span>
+          <span className="hidden h-6 w-px bg-[#55554f] sm:block" aria-hidden />
+          <span className="hidden text-[13px] text-[#d9d9d9] sm:block">Portal</span>
         </div>
 
         <div className="relative mx-auto w-full max-w-xl">
-          <label className="flex h-10 items-center gap-2 rounded-lg border border-[#e2e2dd] bg-[#f6f6f3] px-3 text-sm focus-within:border-[#0A0A0A] focus-within:bg-white">
+          <label className="flex h-9 items-center gap-2 rounded-[4px] border border-transparent bg-[#3a3a37] px-3 text-sm text-white focus-within:border-[#0a6ed1] focus-within:bg-white focus-within:text-[#1d1d1b]">
             <Search size={16} className="shrink-0 text-[#8a8a84]" aria-hidden />
             <span className="sr-only">Buscar pedidos</span>
             <input
@@ -105,9 +105,9 @@ export function SignaShellBar({
                 if (event.key === "Enter" && results[highlight]) { event.preventDefault(); open(results[highlight].id); }
               }}
               placeholder="Buscar pedido, cliente ou situação"
-              className="w-full bg-transparent text-[#0A0A0A] outline-none placeholder:text-[#8a8a84]"
+              className="w-full bg-transparent outline-none placeholder:text-[#b5b5b0]"
             />
-            <kbd aria-hidden="true" className="hidden rounded border border-[#e2e2dd] bg-white px-1.5 text-[10px] text-[#8a8a84] md:inline">/</kbd>
+            <kbd aria-hidden="true" className="hidden rounded border border-[#55554f] px-1.5 text-[10px] text-[#b5b5b0] md:inline">/</kbd>
           </label>
           {focused && query && (
             <ul id="shell-search-results" role="listbox" className="absolute inset-x-0 top-12 max-h-80 overflow-auto rounded-xl border border-[#e6e6e1] bg-white p-1 shadow-xl">
@@ -130,13 +130,13 @@ export function SignaShellBar({
         <div className="relative flex shrink-0 items-center gap-1">
           <button type="button" aria-label={`Notificações${recent.length ? ` (${recent.length})` : ""}`} aria-expanded={panel === "notifications"}
             onClick={() => setPanel((value) => (value === "notifications" ? "none" : "notifications"))}
-            className="relative grid size-10 place-items-center rounded-lg text-[#3d3d39] hover:bg-[#f4f4f1]">
+            className="relative grid size-10 place-items-center rounded-[4px] text-white hover:bg-white/10">
             <Bell size={18} aria-hidden />
             {recent.length > 0 && <span className="absolute right-2 top-2 size-2 rounded-full bg-[#c8792f]" aria-hidden />}
           </button>
           <button type="button" aria-label="Menu do usuário" aria-expanded={panel === "user"}
             onClick={() => setPanel((value) => (value === "user" ? "none" : "user"))}
-            className="grid size-9 place-items-center rounded-full bg-[#0A0A0A] text-xs font-semibold text-white">
+            className="grid size-8 place-items-center rounded-full bg-[#0a6ed1] text-xs font-bold text-white">
             {initials}
           </button>
           {panel === "notifications" && (
