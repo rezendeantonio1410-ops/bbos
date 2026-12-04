@@ -30,6 +30,7 @@ import {
   Truck,
   UsersRound,
   Warehouse,
+  FileSpreadsheet,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 
@@ -418,6 +419,14 @@ export const bbosNavigation: BbosNavGroup[] = [
         keywords: ["caixa", "receber", "pagar"],
       },
       {
+        href: "/contabilidade",
+        label: "Contabilidade",
+        description: "Fechamento do mês, ICMS e pacote do contador",
+        icon: FileSpreadsheet,
+        roles: ACCOUNTING,
+        keywords: ["contador", "fechamento", "icms", "sped", "xml", "lucro real"],
+      },
+      {
         href: "/custos",
         label: "Custos e margens",
         description: "Custo real, margem e retorno",
@@ -494,7 +503,7 @@ const mobileRoutePriority: Partial<Record<BbosRole, string[]>> = {
   EXECUTIVE: ["/home", "/por-perto", "/pedidos", "/dashboard"],
   INDUSTRIAL: ["/home", "/por-perto", "/producao", "/estoque"],
   FINANCE: ["/home", "/por-perto", "/pedidos", "/financeiro"],
-  ACCOUNTANT: ["/financeiro", "/notas-entrada", "/custos", "/clientes"],
+  ACCOUNTANT: ["/contabilidade", "/financeiro", "/notas-entrada", "/custos"],
   SALES: ["/home", "/campo", "/pedidos", "/clientes", "/minha-bi"],
   MARKETPLACE_OPERATOR: ["/commerce/marketplaces"],
   EXPORT_OPERATOR: ["/exportacoes", "/exportacoes/amostras", "/exportacoes/clientes", "/exportacoes/contratos"],

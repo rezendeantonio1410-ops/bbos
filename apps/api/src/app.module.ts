@@ -46,6 +46,9 @@ import { CnpjRegistryController } from "./cnpj-registry.controller";
 import { RoleAccessGuard } from "./role-access.guard";
 import { AdminCoffeeReferenceController } from "./admin-coffee-reference.controller";
 import { AdminUsersController } from "./admin-users.controller";
+import { StaffPasswordController } from "./staff-password.controller";
+import { AccountingController } from "./accounting.controller";
+import { StaffAccessService } from "./staff-access.service";
 import { IntegrationsController } from "./integrations.controller";
 import { BlingService } from "./integrations/bling/bling.service";
 import { BlingOutboxService } from "./integrations/bling/bling-outbox.service";
@@ -156,6 +159,8 @@ import { BillingEmailService } from "./billing-email.service";
     AuthController,
     AdminCoffeeReferenceController,
     AdminUsersController,
+    StaffPasswordController,
+    AccountingController,
     IntegrationsController,
     BlingWebhookController,
     OperationsFlowController,
@@ -211,6 +216,7 @@ import { BillingEmailService } from "./billing-email.service";
     StorefrontShippingService,
     StorefrontLifecycleService,
     CustomerNotificationService,
+    StaffAccessService,
     MobileNotificationService,
     SalesReceivableAlertService,
     BillingEmailService,

@@ -19,6 +19,7 @@ export const protectedSystemPrefixes = [
   "/estoque",
   "/producao",
   "/financeiro",
+  "/contabilidade",
   "/custos",
   "/pedidos",
   "/vendas",

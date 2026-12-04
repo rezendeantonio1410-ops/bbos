@@ -13,11 +13,15 @@ import { prisma, UserRole } from "@bbos/database";
 import { AuthService, hashPassword } from "./auth.service";
 import { passwordPolicyError } from "./auth-security";
 import { randomUUID } from "node:crypto";
+import { StaffAccessService } from "./staff-access.service";
 
 @Controller("admin/users")
 export class AdminUsersController {
   private readonly db = prisma;
-  constructor(private readonly auth: AuthService) {}
+  constructor(
+    private readonly auth: AuthService,
+    private readonly access: StaffAccessService,
+  ) {}
 
   private async admin(request: any) {
     const actor = await this.auth.resolve(this.auth.readToken(request));
@@ -55,12 +59,16 @@ export class AdminUsersController {
       .trim()
       .toLowerCase();
     const password = String(body.password ?? "");
+    // Convite por e-mail: a pessoa cria a própria senha pelo link (ninguém mais a conhece).
+    const invite = body.invite === true;
     const role = String(body.role ?? "ADMIN").toUpperCase();
     if (!name) throw new BadRequestException("Nome é obrigatório.");
     if (!/^\S+@\S+\.\S+$/.test(email))
       throw new BadRequestException("E-mail inválido.");
-    const passwordError = passwordPolicyError(password);
-    if (passwordError) throw new BadRequestException(passwordError);
+    if (!invite) {
+      const passwordError = passwordPolicyError(password);
+      if (passwordError) throw new BadRequestException(passwordError);
+    }
     if (!(role in UserRole))
       throw new BadRequestException("Perfil de acesso inválido.");
     if (role === UserRole.PARTNER)
@@ -70,7 +78,7 @@ export class AdminUsersController {
     const existing = await this.db.user.findUnique({ where: { email } });
     if (existing)
       throw new BadRequestException("Já existe um usuário com este e-mail.");
-    return this.db.$transaction(async (transaction) => {
+    const created = await this.db.$transaction(async (transaction) => {
       let storefrontPartnerId: string | null = null;
       if (role === UserRole.SALES) {
         storefrontPartnerId = randomUUID();
@@ -105,7 +113,9 @@ export class AdminUsersController {
           companyId: actor.companyId,
           name,
           email,
-          passwordHash: hashPassword(password),
+          passwordHash: invite
+            ? this.access.unusablePasswordHash()
+            : hashPassword(password),
           role: role as UserRole,
           active: true,
           storefrontPartnerId,
@@ -122,6 +132,34 @@ export class AdminUsersController {
         },
       });
     });
+    if (!invite) return created;
+    try {
+      const sent = await this.access.sendLink(created.id, "INVITE");
+      return { ...created, invite: sent };
+    } catch (error) {
+      return {
+        ...created,
+        invite: {
+          sent: false,
+          error:
+            error instanceof Error
+              ? error.message
+              : "Não foi possível enviar o convite.",
+        },
+      };
+    }
+  }
+
+  /** Reenvia o convite (ou um link de troca de senha) para o e-mail do usuário. */
+  @Post(":id/invite")
+  async resendInvite(@Req() request: any, @Param("id") id: string) {
+    const actor = await this.admin(request);
+    const target = await this.db.user.findFirst({
+      where: { id, companyId: actor.companyId, role: { not: UserRole.PARTNER } },
+      select: { id: true },
+    });
+    if (!target) throw new BadRequestException("Usuário não encontrado.");
+    return this.access.sendLink(target.id, "INVITE");
   }
 
   @Patch(":id/avatar")
