@@ -22,6 +22,7 @@ import { internationalSampleFiscalValues } from "../../international-sample-poli
 import { ensureSalesOrderReceivable } from "../../sales-order-receivable";
 import { MobileNotificationService } from "../../mobile-notification.service";
 import { reexpeditionCfopMatches } from "../../reexpedition-fiscal-route";
+import { blingNoteLooksAuthorized } from "../../bling-nfe-status";
 
 function stableId(value: string) {
   return createHash("sha256").update(value).digest("hex").slice(0, 32);
@@ -1502,7 +1503,12 @@ export class BlingOutboxService {
       { method: "GET" },
     );
     let fiscalDraft = fiscalDraftDetail?.data ?? fiscalDraftDetail ?? {};
-    if (exportFiscalRoute) {
+    // A nota reaproveitada do pedido no Bling pode já ter sido emitida (por exemplo, à mão no
+    // Bling). Nota autorizada não aceita edição nem novo envio: só vinculamos ao pedido.
+    const reusedNoteAuthorized =
+      Boolean(nfeResult.recoveredFromSalesOrder) &&
+      blingNoteLooksAuthorized(fiscalDraft);
+    if (exportFiscalRoute && !reusedNoteAuthorized) {
       fiscalDraft = await this.repairExportInvoice(
         row.companyId,
         blingNfeId,
@@ -1513,6 +1519,7 @@ export class BlingOutboxService {
       invoiceDraftRepairApplied = true;
     }
     if (
+      !reusedNoteAuthorized &&
       sampleFiscalRoute &&
       !sampleCfopIsApplied(fiscalDraft?.itens, sampleFiscalRoute.cfop)
     ) {
@@ -1546,6 +1553,7 @@ export class BlingOutboxService {
       (expectedStateRegistrationType === "EXEMPT" &&
         draftStateRegistration.toUpperCase() !== "ISENTO");
     if (
+      !reusedNoteAuthorized &&
       !isExport &&
       (repairInvoiceDraftConsumerFinal || recipientNeedsRepair)
     ) {
@@ -1672,14 +1680,18 @@ export class BlingOutboxService {
     );
 
     const authorizationRequestedAt = new Date().toISOString();
-    const sendResult = await this.bling.request(
-      row.companyId,
-      `/nfe/${encodeURIComponent(blingNfeId)}/enviar?enviarEmail=false`,
-      { method: "POST" },
-    );
-    const sefaz = this.sefazAuthorization(sendResult);
-    let authorizedNote: any = null;
-    if (sefaz.status === "AUTHORIZED") {
+    const sendResult = reusedNoteAuthorized
+      ? { alreadyAuthorizedInBling: true }
+      : await this.bling.request(
+          row.companyId,
+          `/nfe/${encodeURIComponent(blingNfeId)}/enviar?enviarEmail=false`,
+          { method: "POST" },
+        );
+    const sefaz = reusedNoteAuthorized
+      ? { status: "AUTHORIZED" as const, code: null, message: null }
+      : this.sefazAuthorization(sendResult);
+    let authorizedNote: any = reusedNoteAuthorized ? fiscalDraft : null;
+    if (sefaz.status === "AUTHORIZED" && !authorizedNote) {
       authorizedNote = await this.bling
         .request(row.companyId, `/nfe/${encodeURIComponent(blingNfeId)}`, {
           method: "GET",
@@ -1746,8 +1758,14 @@ export class BlingOutboxService {
         "BLING",
         `sales-order:invoice-authorized:${order.id}`,
         { fiscalId, externalId: blingNfeId, accessKey, number, series },
+        // Nota já emitida fora do BBOS: o cliente já recebeu; não manda aviso atrasado.
+        !reusedNoteAuthorized,
       );
-      if (order.shippingProvider === "MELHOR_ENVIO" && order.shippingQuoteId) {
+      if (
+        !reusedNoteAuthorized &&
+        order.shippingProvider === "MELHOR_ENVIO" &&
+        order.shippingQuoteId
+      ) {
         try {
           fulfillment = await this.shipment.createLabelForSalesOrder(order.id);
         } catch (error) {
