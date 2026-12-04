@@ -22,7 +22,10 @@ test("rascunho, cancelada, rejeitada ou sem chave não contam como autorizada", 
 
 test("emissão reaproveita a nota já autorizada sem editar nem reenviar", () => {
   const source = readFileSync(join(__dirname, "integrations/bling/bling-outbox.service.ts"), "utf8");
-  assert.match(source, /reusedNoteAuthorized =\s*Boolean\(nfeResult\.recoveredFromSalesOrder\) &&\s*blingNoteLooksAuthorized\(fiscalDraft\)/);
+  // Vale tanto a nota lida agora quanto o último aviso do Bling, venha o id de onde vier.
+  assert.match(source, /reusedNoteAuthorized =\s*blingNoteLooksAuthorized\(fiscalDraft\) \|\|\s*\(await this\.blingWebhookSaysAuthorized\(row\.companyId, blingNfeId\)\)/);
+  assert.doesNotMatch(source, /recoveredFromSalesOrder\) &&\s*blingNoteLooksAuthorized/);
+  assert.match(source, /"eventName" LIKE 'invoice\.%'[\s\S]*payload->'data'->>'id'=\$2[\s\S]*ORDER BY "receivedAt" DESC LIMIT 1/);
   assert.match(source, /!reusedNoteAuthorized &&\s*!isExport &&\s*\(repairInvoiceDraftConsumerFinal \|\| recipientNeedsRepair\)/);
   assert.match(source, /const sendResult = reusedNoteAuthorized\s*\?\s*\{ alreadyAuthorizedInBling: true \}/);
   assert.match(source, /!reusedNoteAuthorized &&\s*order\.shippingProvider === "MELHOR_ENVIO"/);
