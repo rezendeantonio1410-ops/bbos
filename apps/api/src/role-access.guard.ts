@@ -235,6 +235,7 @@ const HANDLER_ROLE_POLICY: Readonly<
     preflight: [...OPERATIONS_FINANCE, "ACCOUNTANT"],
     createCostEvent: OPERATIONS_FINANCE,
     createTariff: OPERATIONS_FINANCE,
+    createResource: OPERATIONS_FINANCE,
     updateResource: OPERATIONS_FINANCE,
     createRule: OPERATIONS_FINANCE,
     createPeriod: OPERATIONS_FINANCE,

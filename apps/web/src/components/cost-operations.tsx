@@ -116,7 +116,12 @@ export function CostOperations({ mode }: { mode: Mode }) {
           )}{" "}
           {mode === "centers" && <Centers items={items} />}{" "}
           {mode === "machines" && (
-            <Machines items={items} reload={reload} notify={notify} />
+            <Machines
+              options={options}
+              items={items}
+              reload={reload}
+              notify={notify}
+            />
           )}{" "}
           {mode === "tariffs" && (
             <Tariffs
@@ -357,11 +362,20 @@ function Centers({ items }: { items: any[] }) {
   );
 }
 
+const newMachine = {
+  id: "",
+  isNew: true,
+  name: "",
+  input: { usefulLifeMonths: 120, expectedProductiveHoursPerMonth: 40 },
+};
+
 function Machines({
+  options,
   items,
   reload,
   notify,
 }: {
+  options: Options | null;
   items: any[];
   reload: () => Promise<void>;
   notify: (s: string) => void;
@@ -384,20 +398,43 @@ function Machines({
         "gasRatePerUnit",
         "otherHourlyCost",
       ].map((k) => [k, Number(f.get(k))]),
+    ) as Record<string, unknown>;
+    if (selected.isNew) {
+      body.name = String(f.get("name") ?? "").trim();
+      body.code = String(f.get("code") ?? "").trim();
+      body.costCenterId = f.get("center");
+    }
+    const r = await costFetch(
+      selected.isNew ? `${API}/resources` : `${API}/resources/${selected.id}`,
+      {
+        method: selected.isNew ? "POST" : "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      },
     );
-    const r = await costFetch(`${API}/resources/${selected.id}`, {
-      method: "PATCH",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(body),
-    });
-    if (!r.ok) return notify("Revise os parâmetros informados.");
+    if (!r.ok) {
+      const problem = await r.json().catch(() => null);
+      return notify(problem?.message ?? "Revise os parâmetros informados.");
+    }
     setSelected(null);
-    notify("Parâmetros salvos; custo/hora recalculado.");
+    notify(
+      selected.isNew
+        ? "Máquina cadastrada; custo/hora calculado."
+        : "Parâmetros salvos; custo/hora recalculado.",
+    );
     await reload();
   };
   return (
     <>
-      <div className="mt-6 grid gap-4 xl:grid-cols-2">
+      <div className="mt-6 flex justify-end">
+        <button
+          onClick={() => setSelected({ ...newMachine })}
+          className="inline-flex items-center gap-2 rounded-xl bg-forest-900 px-4 py-2.5 text-sm font-bold text-white"
+        >
+          <Plus size={16} /> Cadastrar máquina
+        </button>
+      </div>
+      <div className="mt-4 grid gap-4 xl:grid-cols-2">
         {items.map((i) => (
           <Card key={i.id} className="p-5">
             <div className="flex justify-between">
@@ -435,10 +472,44 @@ function Machines({
       {selected && (
         <Card className="mt-4 p-5">
           <Section
-            title={`Parâmetros · ${selected.name}`}
-            subtitle="Depreciação e manutenção permanecem separadas."
+            title={
+              selected.isNew
+                ? "Nova máquina ou equipamento"
+                : `Parâmetros · ${selected.name}`
+            }
+            subtitle={
+              selected.isNew
+                ? "Use o valor da nota fiscal. Depreciação e manutenção permanecem separadas."
+                : "Depreciação e manutenção permanecem separadas."
+            }
           />
-          <form onSubmit={submit} className="mt-4 grid gap-3 md:grid-cols-3">
+          <form
+            key={selected.id || "new"}
+            onSubmit={submit}
+            className="mt-4 grid gap-3 md:grid-cols-3"
+          >
+            {selected.isNew && (
+              <>
+                <Input
+                  name="name"
+                  label="Nome"
+                  required
+                  minLength={2}
+                  placeholder="Ex.: Dosadora e seladora"
+                />
+                <SelectOptions
+                  name="center"
+                  label="Centro de custo"
+                  items={options?.centers ?? []}
+                  required
+                />
+                <Input
+                  name="code"
+                  label="Código (opcional)"
+                  placeholder="Gerado sozinho se vazio"
+                />
+              </>
+            )}
             {(
               [
                 ["purchaseValue", "purchaseValue", "Aquisição"],
@@ -474,9 +545,18 @@ function Machines({
                 defaultValue={selected.input[inputKey] ?? 0}
               />
             ))}
-            <button className="rounded-xl bg-forest-900 px-4 py-2.5 text-sm font-bold text-white">
-              Salvar e recalcular
-            </button>
+            <div className="flex gap-2">
+              <button className="flex-1 rounded-xl bg-forest-900 px-4 py-2.5 text-sm font-bold text-white">
+                {selected.isNew ? "Cadastrar e calcular" : "Salvar e recalcular"}
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelected(null)}
+                className="rounded-xl border border-stone-300 px-4 py-2.5 text-sm font-bold"
+              >
+                Cancelar
+              </button>
+            </div>
           </form>
         </Card>
       )}
