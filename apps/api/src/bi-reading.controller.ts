@@ -8,6 +8,7 @@ import { loadMarginWindow } from "./margin-data";
 import { distributeAnnual, planProgress, validatePlanMonth, yearMonths } from "./annual-plan";
 import { groupSales, salesGroup } from "./sales-group";
 import { applyFilters, facets, monthBottleneck, planActualForecast, priceVolumeMix, unitEconomics, type Filters, type GroupSales, type SaleFact } from "./bi-performance";
+import { monthlyFixedCosts } from "./fixed-costs";
 import { titleKg } from "./command-center-insights";
 import { shortItem } from "./performance-overview";
 import { customerInsights, itemPackagingCost, marginBreakdown, type CoffeeCost } from "./business-intelligence";
@@ -162,6 +163,11 @@ export class BiReadingController {
       loadSaleItems(db, companyId, since90, new Date(now.getTime() + day)),
       loadSaleItems(db, companyId, new Date(now.getTime() - 180 * day), since90),
     ]);
+    // Despesas fixas cadastradas (as mesmas da previsão do caixa).
+    const recurring = await db.$queryRawUnsafe<Array<{ label: string; category: string; amount: number }>>(
+      `SELECT label,category,amount::float AS amount FROM "RecurringExpense" WHERE "companyId"=$1 AND active ORDER BY amount DESC`,
+      companyId,
+    ).catch(() => []);
     const ctx = await loadCostContext(db, companyId, new Date(now.getTime() - 365 * day));
     const goal = new Map(goals.map((g) => [g.month, g]));
     const rows = months.map((m) => {
@@ -184,10 +190,9 @@ export class BiReadingController {
       };
     });
     const progress = planProgress(rows.map((r) => ({ month: r.month, target: r.salesTarget, executed: r.executedRevenue })), currentMonth);
-    // Despesas fixas: média por mês dos últimos ~3 meses, em grupos editáveis na tela.
+    // Despesas fixas: cadastro de despesas fixas + média de 90 dias das categorias sem cadastro.
     const group = (c: string) => /aluguel/i.test(c) ? "rent" : /marketing|consultoria|publicidade/i.test(c) ? "marketing" : /sal[aá]rio|folha|pr[oó]-?labore|encargo/i.test(c) ? "payroll" : "other";
-    const fixed = { rent: 0, marketing: 0, payroll: 0, other: 0 };
-    for (const r of fixedRows) fixed[group(r.category)] += r.total / 3;
+    const { fixed, items: fixedItems } = monthlyFixedCosts(recurring, fixedRows, group);
     // Por linha: receita, kg, margem do café + embalagem (90 dias) e crescimento vs 90 dias anteriores.
     const lineOf = (coffeeId: string | null) => (coffeeId ? ctx.costs.get(coffeeId)?.line ?? null : null);
     const byLine = new Map<string, { revenue: number; kg: number; cost: number; previous: number }>();
@@ -226,6 +231,7 @@ export class BiReadingController {
         ticket: orders90 > 0 ? Math.round(margin.totals.revenue / orders90) : null,
         monthlyRevenue: Math.round(revenue90 / 3),
         fixed: { rent: Math.round(fixed.rent), marketing: Math.round(fixed.marketing), payroll: Math.round(fixed.payroll), other: Math.round(fixed.other) },
+        fixedItems,
       },
       lines,
     };
@@ -446,6 +452,7 @@ export class BiReadingController {
         marginPercent: base.stress.marginPercent,
         marginParts: base.stress.marginParts,
         fixed: base.stress.fixed,
+        fixedItems: base.stress.fixedItems,
         monthlyRevenue90: base.stress.monthlyRevenue,
         lines: base.lines,
         previousYear: base.months.map((m) => m.previousRevenue),

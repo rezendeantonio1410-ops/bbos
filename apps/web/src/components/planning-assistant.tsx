@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Plus, Save, Send, Trash2 } from "lucide-react";
+import { Plus, Save, Send, SlidersHorizontal, Trash2 } from "lucide-react";
 import { computePlan, type PlanningAssumptions, type PlanningResult } from "@bbos/shared";
 import { getApiBaseUrl } from "@/lib/api-url";
 
@@ -25,6 +25,7 @@ type PlanningData = {
     channels: Channel[];
     marginPercent: number | null;
     fixed: { rent: number; marketing: number; payroll: number; other: number };
+    fixedItems?: Array<{ label: string; category: string; group: "rent" | "marketing" | "payroll" | "other"; monthly: number; source: "cadastro" | "media-90-dias" }>;
     monthlyRevenue90: number;
     lines: Line[];
     previousYear: Array<number | null>;
@@ -58,10 +59,13 @@ function defaultsFrom(data: PlanningData): PlanningAssumptions {
     contributionMarginPercent: h.marginPercent ?? 40,
     proLaboreMonthly: 0,
     people: [],
-    expenses: [
-      ...(h.fixed.rent ? [{ id: "rent", label: "Aluguel", monthly: h.fixed.rent }] : []),
-      ...(h.fixed.other ? [{ id: "other", label: "Outras despesas fixas", monthly: h.fixed.other }] : []),
-    ],
+    // Uma linha por despesa fixa cadastrada (ou média de 90 dias); marketing vai no campo próprio.
+    expenses: h.fixedItems?.length
+      ? h.fixedItems.filter((f) => f.group !== "marketing").map((f, i) => ({ id: `fx-${i}`, label: f.category, monthly: Math.round(f.monthly) }))
+      : [
+          ...(h.fixed.rent ? [{ id: "rent", label: "Aluguel", monthly: h.fixed.rent }] : []),
+          ...(h.fixed.other ? [{ id: "other", label: "Outras despesas fixas", monthly: h.fixed.other }] : []),
+        ],
     marketingMonthly: h.fixed.marketing || 0,
     marketingPercentOfRevenue: 0,
     seasonality: h.seasonality,
@@ -72,7 +76,8 @@ function defaultsFrom(data: PlanningData): PlanningAssumptions {
   };
 }
 
-export function PlanningAssistant() {
+/** focus="result": aba só de leitura do resultado projetado (DRE), sem as abas de premissas. */
+export function PlanningAssistant({ focus }: { focus?: "result" } = {}) {
   const nowYear = new Date(Date.now() - 3 * 3_600_000).getUTCFullYear();
   const [year, setYear] = React.useState(nowYear + 1);
   const [data, setData] = React.useState<PlanningData | null>(null);
@@ -161,17 +166,21 @@ export function PlanningAssistant() {
           <div>
             <p className="text-[11.5px] text-[#556b82]">Inteligência › Planejamento</p>
             <h2 className="mt-0.5 flex flex-wrap items-center gap-2 text-[21px] font-bold">
-              Assistente de planejamento
+              {focus === "result" ? "Resultado projetado" : "Assistente de planejamento"}
               <select value={year} onChange={(e) => setYear(Number(e.target.value))} className="rounded-lg border border-[#d9e1e8] bg-white px-2 py-0.5 text-[16px] font-bold" aria-label="Ano">
                 {[nowYear, nowYear + 1, nowYear + 2].map((y) => <option key={y}>{y}</option>)}
               </select>
             </h2>
-            <p className="text-[12px] text-[#556b82]">Muda um número e tudo recalcula na hora. Histórico: {data.history.window}.</p>
+            <p className="text-[12px] text-[#556b82]">{focus === "result" ? `DRE do ano mês a mês, pela versão "${name}". Histórico: ${data.history.window}.` : `Muda um número e tudo recalcula na hora. Histórico: ${data.history.window}.`}</p>
           </div>
+          {focus === "result" ? (
+            <a href="/bi?aba=assistente" className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[#d9e1e8] bg-white px-3 text-[12px] font-bold text-[#0a6ed1]"><SlidersHorizontal size={13} />Ajustar premissas</a>
+          ) : (
           <div className="flex flex-wrap gap-2">
             <button type="button" disabled={!!busy} onClick={() => void save()} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[#d9e1e8] bg-white px-3 text-[12px] font-bold text-[#0a6ed1] disabled:opacity-50"><Save size={13} />{busy === "save" ? "Salvando…" : dirty ? "Salvar versão •" : "Salvar versão"}</button>
             <button type="button" disabled={!!busy} onClick={() => void apply()} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-[#0e191d] px-3.5 text-[12px] font-bold text-white disabled:opacity-50"><Send size={13} />{busy === "apply" ? "Aplicando…" : "Aplicar ao plano"}</button>
           </div>
+          )}
         </div>
         <div className="flex flex-wrap items-center gap-2 border-t border-[#d9e1e8] bg-[#fafbfc] px-4 py-2 sm:px-5">
           <span className="text-[11px] font-bold uppercase tracking-[.06em] text-[#556b82]">Versões</span>
@@ -181,8 +190,10 @@ export function PlanningAssistant() {
             </button>
           ))}
           {!data.scenarios.some((s) => s.name === name) && <span className="rounded-full border border-dashed border-[#9cc3ea] bg-[#e8f1fb] px-3 py-1 text-[12px] font-semibold text-[#0a6ed1]">{name} (não salva)</span>}
+          {!focus && <>
           <button type="button" onClick={newVersion} className="inline-flex items-center gap-1 rounded-full border border-[#d9e1e8] bg-white px-3 py-1 text-[12px] font-bold text-[#0a6ed1]"><Plus size={12} />Nova versão</button>
           <button type="button" onClick={() => { if (window.confirm("Recomeçar esta versão a partir do histórico?")) { setA(defaultsFrom(data)); setDirty(true); } }} className="text-[12px] font-bold text-[#556b82] hover:underline">Recomeçar do histórico</button>
+          </>}
         </div>
         <dl className="grid grid-cols-2 border-t border-[#d9e1e8] sm:grid-cols-3 lg:grid-cols-6">
           {kpis.map((k) => (
@@ -193,23 +204,26 @@ export function PlanningAssistant() {
             </div>
           ))}
         </dl>
-        <nav aria-label="Partes do planejamento" className="flex gap-1 overflow-x-auto border-t border-[#d9e1e8] px-2 sm:px-3">
+        {!focus && <nav aria-label="Partes do planejamento" className="flex gap-1 overflow-x-auto border-t border-[#d9e1e8] px-2 sm:px-3">
           {([["dre", "DRE projetada"], ["receita", "Receita"], ["pessoas", "Pessoas"], ["despesas", "Despesas"], ["sazonalidade", "Sazonalidade"], ["cenarios", "Cenários"]] as const).map(([key, label]) => (
             <button key={key} type="button" onClick={() => setTab(key)} aria-pressed={tab === key} className={`whitespace-nowrap border-b-[3px] px-2.5 py-2 text-[12.5px] font-semibold ${tab === key ? "border-[#0a6ed1] text-[#0a6ed1]" : "border-transparent text-[#556b82] hover:text-[#1d2d3e]"}`}>{label}</button>
           ))}
-        </nav>
+        </nav>}
       </section>
 
       {message && <p className="rounded-lg border border-[#b9dcc3] bg-[#e7f4ea] px-3 py-2 text-[12.5px] text-[#256f3a]">{message}</p>}
       {error && <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[12.5px] text-red-700">{error}</p>}
       {result.warnings.map((w) => <p key={w} className="rounded-lg border border-[#f5c48a] bg-[#fff8ef] px-3 py-2 text-[12.5px]"><b className="text-[#e76500]">Atenção: </b>{w}</p>)}
 
-      {tab === "dre" && <DreTab a={a} result={result} data={data} />}
+      {focus === "result" && <CostBasis a={a} data={data} />}
+      {(focus === "result" || tab === "dre") && <DreTab a={a} result={result} data={data} />}
+      {!focus && <>
       {tab === "receita" && <RevenueTab a={a} update={update} result={result} data={data} />}
       {tab === "pessoas" && <PeopleTab a={a} update={update} result={result} />}
       {tab === "despesas" && <ExpensesTab a={a} update={update} result={result} />}
       {tab === "sazonalidade" && <SeasonalityTab a={a} update={update} data={data} />}
       {tab === "cenarios" && <ScenariosTab a={a} update={update} />}
+      </>}
     </div>
   );
 }
@@ -235,6 +249,38 @@ function Num({ value, onChange, suffix, prefix, width = "w-28", label, step }: {
       <input aria-label={label} inputMode="decimal" step={step} value={text} onChange={(e) => setText(e.target.value)} onBlur={() => { const n = Number(text.replace(/\./g, "").replace(",", ".")); if (Number.isFinite(n)) onChange(n); else setText(value == null ? "" : String(value)); }} onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }} className="w-full min-w-0 bg-transparent text-right text-[12.5px] font-semibold outline-none" />
       {suffix && <span className="ml-1 text-[11px] text-[#556b82]">{suffix}</span>}
     </span>
+  );
+}
+
+/** De onde vêm os custos fixos da projeção, e o que ainda falta informar. */
+function CostBasis({ a, data }: { a: PlanningAssumptions; data: PlanningData }) {
+  const items = data.history.fixedItems ?? [];
+  const total = items.reduce((t, f) => t + f.monthly, 0);
+  const missing = [
+    ...(a.proLaboreMonthly > 0 ? [] : ["pró-labore"]),
+    ...(a.people.length > 0 ? [] : ["salários da equipe"]),
+  ];
+  return (
+    <Panel title="Custos fixos usados" sub="Do seu cadastro de despesas fixas; categorias sem cadastro entram pela média dos últimos 90 dias.">
+      {missing.length > 0 && <p className="mb-2 rounded-lg border border-[#f5c48a] bg-[#fff8ef] px-3 py-2 text-[12.5px]"><b className="text-[#e76500]">Falta informar: </b>{missing.join(" e ")}. Sem isso o resultado sai maior do que o real. <a href="/bi?aba=assistente" className="font-bold text-[#0a6ed1] hover:underline">Preencher no assistente</a></p>}
+      {items.length > 0 ? (
+        <div className="-mx-4 overflow-x-auto sm:-mx-5">
+          <table className="w-full min-w-[520px] text-[12px]">
+            <thead><tr className="border-b border-[#d9e1e8] text-left text-[10.5px] uppercase tracking-[.06em] text-[#556b82]"><th className="px-4 py-1.5 sm:px-5">Despesa</th><th className="px-2 py-1.5">Origem</th><th className="px-4 py-1.5 text-right sm:px-5">Por mês</th></tr></thead>
+            <tbody>
+              {items.map((f) => (
+                <tr key={`${f.category}-${f.label}`} className="border-b border-[#eef1f4]">
+                  <td className="px-4 py-1.5 sm:px-5"><span className="font-semibold">{f.category}</span>{f.label !== f.category && <span className="text-[#556b82]"> · {f.label}</span>}</td>
+                  <td className="px-2 py-1.5 text-[#556b82]">{f.source === "cadastro" ? "Despesa fixa cadastrada" : "Média 90 dias"}</td>
+                  <td className="px-4 py-1.5 text-right tabular-nums sm:px-5">{brl(f.monthly)}</td>
+                </tr>
+              ))}
+              <tr className="bg-[#f5f6f7] font-bold"><td className="px-4 py-1.5 sm:px-5" colSpan={2}>Total por mês</td><td className="px-4 py-1.5 text-right tabular-nums sm:px-5">{brl(total)}</td></tr>
+            </tbody>
+          </table>
+        </div>
+      ) : <p className="text-[12.5px] text-[#556b82]">Nenhuma despesa fixa encontrada.</p>}
+    </Panel>
   );
 }
 
