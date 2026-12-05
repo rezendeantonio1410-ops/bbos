@@ -22,3 +22,18 @@ test("rejects XML without SEFAZ authorization", () => {
 test("rejects external entities", () => {
   assert.throws(() => parseInboundNfe(`<!DOCTYPE foo [<!ENTITY xxe SYSTEM "file:///etc/passwd">]>${xml}`), /não permitida/);
 });
+
+test("lê o emitente do XML para cadastrar o fornecedor", async () => {
+  const { issuerFromXml } = await import("./nfe-inbound");
+  const xml = `<NFe><infNFe><emit><CNPJ>11222333000181</CNPJ><xNome>CAFES EXEMPLO &amp; CIA LTDA</xNome><xFant>EXEMPLO</xFant><enderEmit><xLgr>RUA TESTE</xLgr><nro>10</nro><xBairro>CENTRO</xBairro><cMun>4113700</cMun><xMun>LONDRINA</xMun><UF>PR</UF><CEP>86000000</CEP><fone>4333334444</fone></enderEmit><IE>1234567890</IE></emit><dest><xNome>OUTRA</xNome></dest></infNFe></NFe>`;
+  const emit = issuerFromXml(xml);
+  assert.equal(emit.name, "CAFES EXEMPLO & CIA LTDA");
+  assert.equal(emit.tradeName, "EXEMPLO");
+  assert.equal(emit.stateRegistration, "1234567890");
+  assert.equal(emit.city, "LONDRINA");
+  assert.equal(emit.cityCode, "4113700");
+  assert.equal(emit.state, "PR");
+  assert.equal(emit.postalCode, "86000000");
+  assert.equal(emit.phone, "4333334444");
+  assert.equal(issuerFromXml("<emit><IE>ISENTO</IE></emit>").stateRegistration, "");
+});
