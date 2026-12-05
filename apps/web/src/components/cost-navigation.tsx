@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 
 const items = [
   ["/custos", "Visão Geral"], ["/custos/lancamentos", "Lançamentos"], ["/custos/centros", "Centros de Custo"],
-  ["/custos/maquinas", "Máquinas e Equipamentos"], ["/custos/tarifas", "Tarifas"], ["/custos/rateios", "Rateios"], ["/custos/fechamentos", "Fechamentos"],
+  ["/custos/maquinas", "Máquinas e Equipamentos"], ["/custos/torrado", "Custo do torrado"], ["/custos/tarifas", "Tarifas"], ["/custos/rateios", "Rateios"], ["/custos/fechamentos", "Fechamentos"],
 ] as const;
 
 export function CostNavigation() {

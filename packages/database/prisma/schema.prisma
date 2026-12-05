@@ -2663,6 +2663,8 @@ model ProductiveResource {
   gasConsumption          Decimal                   @default(0) @db.Decimal(14, 4)
   gasRatePerUnit          Decimal                   @default(0) @db.Decimal(14, 4)
   otherHourlyCost         Decimal                   @default(0) @db.Decimal(14, 4)
+  /// COMPANY (comprada pela empresa) ou PARTNER_CONTRIBUTION (aporte do sócio).
+  fundingSource           String                    @default("COMPANY")
   active                  Boolean                   @default(true)
   productionUsages        ProductionResourceUsage[]
   costEvents              CostEvent[]

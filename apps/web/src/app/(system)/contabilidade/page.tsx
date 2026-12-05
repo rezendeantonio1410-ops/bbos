@@ -28,6 +28,8 @@ type Close = {
   stock: { items: StockItem[]; asOf: string };
   icms: { credits: number; creditDocuments: number; debits: number; debitDocuments: number; inboundWithoutXml: number; exportShare: number; exemptShare: number; interstatePurchases: number };
   missing: Array<{ kind: string; title: string; detail: string; fiscalDocumentId: string }>;
+  roast: { costPerKg: number; idleCost: number; referenceKg: number; roastedKg: number } | null;
+  assets: Array<{ code: string; name: string; purchaseValue: number; monthlyDepreciation: number; partnerContribution: boolean }>;
 };
 
 const API = `${getApiBaseUrl()}/accounting`;
@@ -384,7 +386,12 @@ export default function AccountingPage() {
                 </table>
               </div>
               {data.stock.items.some((item) => item.state === "NO_COST") && (
-                <Reading label="Para o Lucro Real:">O custo do torrado e dos acabados precisa vir da produção (café + energia + mão de obra + embalagem). Sem ele, o custo das vendas fica menor que o real.</Reading>
+                <Reading label="Custo do torrado:">
+                  {data.roast
+                    ? `Fechado em ${brl(data.roast.costPerKg)}/kg (café verde, gás, energia e máquinas pela meta de ${data.roast.referenceKg.toLocaleString("pt-BR")} kg/mês). Ociosidade de ${brl(data.roast.idleCost)} lançada como despesa do mês.`
+                    : "Ainda não fechado para este mês. Feche em Custos > Custo do torrado para levar o custo ao estoque."}
+                  {data.assets.some((a) => a.partnerContribution) && " Máquinas recebidas como aporte do sócio: sem conta a pagar (planilha 10 do pacote)."}
+                </Reading>
               )}
             </Section>
 
