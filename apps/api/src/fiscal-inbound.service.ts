@@ -39,6 +39,20 @@ async function cancelNotePayables(transaction: { $executeRawUnsafe: (query: stri
   );
 }
 
+/**
+ * Nota de entrada emitida pela própria empresa (ex.: devolução de venda feita no Bling).
+ * O CNPJ do emitente fica nas posições 7–20 da chave de acesso.
+ */
+const OWN_ISSUED_SQL = (alias: string, companyParam: string) =>
+  `(UPPER(SUBSTRING(${alias}."accessKey" FROM 7 FOR 14))=${companyParam}
+    OR UPPER(regexp_replace(COALESCE(${alias}."issuerTaxId",''),'[^0-9A-Za-z]','','g'))=${companyParam})`;
+const OWN_FIELDS_SQL = (alias: string, companyParam: string) =>
+  `${OWN_ISSUED_SQL(alias, companyParam)} AS "ownIssued",
+   ${alias}."payloadSnapshot"#>>'{blingNfe,itens,0,cfop}' AS "firstCfop",
+   COALESCE(${alias}."issueDate",
+     CASE WHEN ${alias}."payloadSnapshot"#>>'{blingNfe,dataEmissao}' ~ '^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}$'
+          THEN (${alias}."payloadSnapshot"#>>'{blingNfe,dataEmissao}')::timestamp AT TIME ZONE 'America/Sao_Paulo' END) AS "displayIssueDate"`;
+
 @Injectable()
 export class FiscalInboundService {
   private readonly database = prisma;
@@ -56,9 +70,15 @@ export class FiscalInboundService {
     };
   }
 
+  private async companyKey(companyId: string) {
+    const company = await this.database.company.findUnique({ where: { id: companyId }, select: { taxId: true } });
+    return String(company?.taxId ?? "").replace(/[^0-9A-Za-z]/g, "").toUpperCase() || "-";
+  }
+
   async list(companyId: string) {
+    const companyKey = await this.companyKey(companyId);
     const documents = await this.database.$queryRawUnsafe<any[]>(
-      `SELECT f.id,f.status,f.number,f.series,f."accessKey",f."issueDate",f."operationDate",
+      `SELECT ${OWN_FIELDS_SQL("f", "$2")},o.code AS "salesOrderCode",f.id,f.status,f.number,f.series,f."accessKey",f."issueDate",f."operationDate",
               f."supplierId",f."totalAmount",f.source,f."issuerTaxId",f."issuerName",
               f."recipientTaxId",f."productsAmount",f."freightAmount",f."discountAmount",
               f."validationIssues",f."matchStatus",f."importedAt",f."authorizationProtocol",
@@ -71,20 +91,24 @@ export class FiscalInboundService {
          LEFT JOIN "Supplier" s ON s.id=f."supplierId"
          LEFT JOIN "FiscalDocumentItem" i ON i."fiscalDocumentId"=f.id
          LEFT JOIN "FiscalDocumentAllocation" a ON a."fiscalDocumentId"=f.id
+         LEFT JOIN "SalesOrder" o ON o.id=f."salesOrderId"
         WHERE f."companyId"=$1 AND f.direction='INBOUND'
-        GROUP BY f.id,s.name
+        GROUP BY f.id,s.name,o.code
         ORDER BY COALESCE(f."importedAt",f."createdAt") DESC`,
       companyId,
+      companyKey,
     );
     const state = await this.state(companyId);
     return { documents, distribution: state, readiness: this.readiness() };
   }
 
   async detail(companyId: string, id: string) {
+    const companyKey = await this.companyKey(companyId);
     const documents = await this.database.$queryRawUnsafe<any[]>(
-      `SELECT f.*,s.name AS "supplierName" FROM "FiscalDocument" f
+      `SELECT f.*,s.name AS "supplierName",o.code AS "salesOrderCode",${OWN_FIELDS_SQL("f", "$3")} FROM "FiscalDocument" f
        LEFT JOIN "Supplier" s ON s.id=f."supplierId"
-       WHERE f.id=$1 AND f."companyId"=$2 AND f.direction='INBOUND' LIMIT 1`, id, companyId,
+       LEFT JOIN "SalesOrder" o ON o.id=f."salesOrderId"
+       WHERE f.id=$1 AND f."companyId"=$2 AND f.direction='INBOUND' LIMIT 1`, id, companyId, companyKey,
     );
     if (!documents[0]) throw new BadRequestException("Nota fiscal de entrada não encontrada.");
     const [items, allocations, candidates, events, costCenters, packagingMaterials] = await Promise.all([
@@ -97,6 +121,7 @@ export class FiscalInboundService {
     ]);
     const document = { ...documents[0] };
     delete document.xmlContent;
+    delete document.payloadSnapshot;
     return { document, items, allocations, candidates, events, costCenters, packagingMaterials };
   }
 
@@ -231,7 +256,7 @@ export class FiscalInboundService {
    */
   async createPayables(companyId: string, actor: Pick<Actor, "id" | "name">, documentId: string, input: { category?: string; costCenterId?: string }) {
     const rows = await this.database.$queryRawUnsafe<any[]>(
-      `SELECT d.id,d.number,d."issueDate",d."totalAmount",d."paymentSnapshot",d."supplierId",d."issuerName",d.status,
+      `SELECT d.id,d.number,d."accessKey",d."issueDate",d."totalAmount",d."paymentSnapshot",d."supplierId",d."issuerName",d.status,
               (EXISTS (SELECT 1 FROM "FiscalDocumentAllocation" a WHERE a."fiscalDocumentId"=d.id AND a."allocationType"='GREEN_COFFEE_PURCHASE')
                OR EXISTS (SELECT 1 FROM "FiscalDocumentItem" i WHERE i."fiscalDocumentId"=d.id AND regexp_replace(COALESCE(i.ncm,''),'\\D','','g') LIKE '090111%')) AS "isGreenCoffee"
          FROM "FiscalDocument" d WHERE d.id=$1 AND d."companyId"=$2 AND d.direction='INBOUND' LIMIT 1`,
@@ -240,6 +265,7 @@ export class FiscalInboundService {
     const document = rows[0];
     if (!document) throw new BadRequestException("Nota de entrada não encontrada.");
     if (document.status !== "AUTHORIZED") throw new BadRequestException("Só notas autorizadas geram contas a pagar.");
+    if (String(document.accessKey ?? "").slice(6, 20).toUpperCase() === await this.companyKey(companyId)) throw new BadRequestException("Esta nota foi emitida pela própria Bispo: não gera conta a pagar.");
     if (document.isGreenCoffee) throw new BadRequestException("Esta nota é de uma compra de café verde: as contas a pagar vêm das parcelas da compra.");
     const plan = planInboundPayables(document);
     if (!plan.length) throw new BadRequestException("A nota não tem valor nem vencimento para gerar contas a pagar.");
