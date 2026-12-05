@@ -22,6 +22,23 @@ const decimal = (value: string | null) => {
 };
 const nsu = (value: string | number | null | undefined) => String(value ?? "0").replace(/\D/g, "").padStart(15, "0").slice(-15);
 
+/**
+ * Café verde é pago pelas parcelas da compra. Se alguém gerou contas a pagar pela
+ * nota antes de ligá-la à compra, cancela as que ainda não tiveram pagamento,
+ * para a dívida não aparecer em dobro.
+ */
+async function cancelNotePayables(transaction: { $executeRawUnsafe: (query: string, ...values: unknown[]) => Promise<number> }, companyId: string, documentId: string, actorName: string) {
+  return transaction.$executeRawUnsafe(
+    `UPDATE "AccountsPayable" p
+        SET status='CANCELLED',"openAmount"=0,"updatedAt"=NOW(),
+            notes=CONCAT_WS(' · ',NULLIF(p.notes,''),$3::text)
+      WHERE p."companyId"=$1 AND p.source='NFE_ENTRADA' AND p."creationKey" LIKE $2
+        AND p.status IN ('OPEN','OVERDUE') AND p."openAmount"=p.amount
+        AND NOT EXISTS (SELECT 1 FROM "Payment" pay WHERE pay."accountsPayableId"=p.id)`,
+    companyId, `nfe-in:${documentId}:%`, `Cancelada por ${actorName}: nota ligada à compra de café verde (as parcelas da compra já geram a conta).`,
+  );
+}
+
 @Injectable()
 export class FiscalInboundService {
   private readonly database = prisma;
@@ -202,6 +219,7 @@ export class FiscalInboundService {
         );
       }
       await transaction.$executeRawUnsafe(`UPDATE "FiscalDocument" SET "supplierId"=COALESCE("supplierId",$2),"matchStatus"=$3,"updatedAt"=NOW() WHERE id=$1`, documentId, purchase.supplierId, valueDifference <= tolerance ? "MATCHED" : "DIVERGENT");
+      await cancelNotePayables(transaction, companyId, documentId, actor.name);
     });
     return { matched: true, matchStatus: valueDifference <= tolerance ? "MATCHED" : "DIVERGENT", valueDifference, accountsPayableCreated: false };
   }
@@ -214,7 +232,8 @@ export class FiscalInboundService {
   async createPayables(companyId: string, actor: Pick<Actor, "id" | "name">, documentId: string, input: { category?: string; costCenterId?: string }) {
     const rows = await this.database.$queryRawUnsafe<any[]>(
       `SELECT d.id,d.number,d."issueDate",d."totalAmount",d."paymentSnapshot",d."supplierId",d."issuerName",d.status,
-              EXISTS (SELECT 1 FROM "FiscalDocumentAllocation" a WHERE a."fiscalDocumentId"=d.id AND a."allocationType"='GREEN_COFFEE_PURCHASE') AS "isGreenCoffee"
+              (EXISTS (SELECT 1 FROM "FiscalDocumentAllocation" a WHERE a."fiscalDocumentId"=d.id AND a."allocationType"='GREEN_COFFEE_PURCHASE')
+               OR EXISTS (SELECT 1 FROM "FiscalDocumentItem" i WHERE i."fiscalDocumentId"=d.id AND regexp_replace(COALESCE(i.ncm,''),'\\D','','g') LIKE '090111%')) AS "isGreenCoffee"
          FROM "FiscalDocument" d WHERE d.id=$1 AND d."companyId"=$2 AND d.direction='INBOUND' LIMIT 1`,
       documentId, companyId,
     );
@@ -346,6 +365,7 @@ export class FiscalInboundService {
       const counts = await transaction.$queryRawUnsafe<any[]>(`SELECT COUNT(*)::int AS total,COUNT(a.id)::int AS allocated FROM "FiscalDocumentItem" i LEFT JOIN "FiscalDocumentAllocation" a ON a."fiscalDocumentItemId"=i.id WHERE i."fiscalDocumentId"=$1`, documentId);
       const status = Number(counts[0]?.allocated ?? 0) === 0 ? "UNMATCHED" : Number(counts[0]?.allocated ?? 0) >= Number(counts[0]?.total ?? 0) ? "ALLOCATED" : "PARTIAL";
       await transaction.$executeRawUnsafe(`UPDATE "FiscalDocument" SET "matchStatus"=$2,"updatedAt"=NOW() WHERE id=$1`, documentId, status);
+      if (input.allocationType === "GREEN_COFFEE_PURCHASE") await cancelNotePayables(transaction, companyId, documentId, actor.name);
     });
     return { allocated: true, stockMoved: false, accountsPayableCreated: false };
   }
