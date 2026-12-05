@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { AlertTriangle, Check, CircleHelp, Download, Info, LoaderCircle } from "lucide-react";
+import { AlertTriangle, Check, CircleHelp, Download, Info, LoaderCircle, Paperclip, Upload } from "lucide-react";
 import { getApiBaseUrl } from "@/lib/api-url";
 import { BispoSeal } from "@/components/bispo-seal";
 import { SapRadial, sapTd, sapTh } from "@/components/signa-sap";
@@ -11,7 +11,7 @@ type Step = { key: string; label: string; detail: string; state: "OK" | "PENDING
 type Outbound = { id: string; number: string | null; series: string | null; status: string; day: string | null; accessKey: string | null; amount: number; customerName: string | null; uf: string | null; cfops: string[]; cst: string[]; icms: number; orderCode: string | null; xmlUrl: string | null; danfeUrl: string | null };
 type Inbound = { id: string; number: string | null; day: string | null; accessKey: string | null; amount: number; issuerName: string | null; uf: string | null; operationNature: string | null; hasXml: boolean; cfops: string[]; rates: number[]; icmsBase: number | null; icms: number | null };
 type Receivable = { id: string; customerName: string | null; orderCode: string | null; invoiceId: string | null; issueDate: string | null; dueDate: string | null; paymentDate: string | null; status: string; amount: number; openAmount: number };
-type Payable = { id: string; description: string | null; supplierName: string | null; category: string | null; costCenter: string | null; documentType: string | null; documentNumber: string | null; hasDocument: boolean; paymentDate: string | null; amount: number };
+type Payable = { id: string; description: string | null; supplierName: string | null; category: string | null; costCenter: string | null; documentType: string | null; documentNumber: string | null; attachments: Array<{ id: string; fileName: string }>; documentStatus: "ATTACHED" | "INBOUND_NFE" | "MISSING"; bankMatched: boolean; paymentDate: string | null; amount: number };
 type StateRow = { movement: "SALE" | "PURCHASE"; uf: string; count: number; amount: number; icms: number; interstate: boolean };
 type StockItem = { key: string; label: string; unit: string; quantity: number; cost: number | null; state: "OK" | "NO_COST" | "EMPTY" | "NOT_TRACKED" };
 type Close = {
@@ -132,10 +132,21 @@ export default function AccountingPage() {
   const [showAll, setShowAll] = React.useState(false);
   const [downloading, setDownloading] = React.useState(false);
   const [active, setActive] = React.useState("fechamento");
+  const [reload, setReload] = React.useState(0);
+  const silentReload = React.useRef(false);
+  const [canAttach, setCanAttach] = React.useState(false);
+
+  React.useEffect(() => {
+    fetch(`${getApiBaseUrl()}/auth/me`, { credentials: "include", cache: "no-store" })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((body) => setCanAttach(["ADMIN", "EXECUTIVE", "FINANCE"].includes(String(body?.user?.role ?? ""))))
+      .catch(() => setCanAttach(false));
+  }, []);
 
   React.useEffect(() => {
     let cancelled = false;
-    setLoading(true);
+    if (!silentReload.current) setLoading(true);
+    silentReload.current = false;
     setError("");
     fetch(`${API}/close?month=${month}`, { credentials: "include", cache: "no-store" })
       .then(async (response) => {
@@ -148,7 +159,7 @@ export default function AccountingPage() {
     return () => {
       cancelled = true;
     };
-  }, [month]);
+  }, [month, reload]);
 
   React.useEffect(() => {
     const observer = new IntersectionObserver(
@@ -254,7 +265,7 @@ export default function AccountingPage() {
                 <AlertTriangle size={18} className="mt-0.5 shrink-0 text-[#bb0000]" />
                 <p>
                   <b className="text-[#bb0000]">{blocked.length === 1 ? "1 pendência impede o fechamento:" : `${blocked.length} pendências impedem o fechamento:`}</b>{" "}
-                  {blocked.map((step) => (step.key === "payables" ? `${data.totals.payablesWithoutDocument} contas pagas em ${data.period.label.split(" ")[0]} estão sem comprovante anexado` : step.detail)).join(" · ")}.{" "}
+                  {blocked.map((step) => (step.key === "payables" ? `${data.totals.payablesWithoutDocument} contas pagas em ${data.period.label.split(" ")[0]} estão sem o documento da despesa (fatura, recibo ou nota)` : step.detail)).join(" · ")}.{" "}
                   {blocked.some((step) => step.key === "payables") && (
                     <button type="button" className="font-semibold text-[#0a6ed1]" onClick={() => { setTab("payables"); setShowAll(true); document.getElementById("documentos")?.scrollIntoView({ behavior: "smooth" }); }}>
                       Ver as contas →
@@ -331,7 +342,7 @@ export default function AccountingPage() {
                     </button>
                   ))}
                 </div>
-                <DocumentTable data={data} tab={tab} showAll={showAll} onShowAll={() => setShowAll(true)} />
+                <DocumentTable data={data} tab={tab} showAll={showAll} onShowAll={() => setShowAll(true)} canAttach={canAttach} onChanged={() => { silentReload.current = true; setReload((value) => value + 1); }} />
               </section>
             </div>
 
@@ -460,7 +471,53 @@ export default function AccountingPage() {
   );
 }
 
-function DocumentTable({ data, tab, showAll, onShowAll }: { data: Close; tab: Tab; showAll: boolean; onShowAll: () => void }) {
+const PAYABLES_API = `${getApiBaseUrl()}/finance/payables`;
+
+function PayableDocument({ row, canAttach, onChanged }: { row: Payable; canAttach: boolean; onChanged: () => void }) {
+  const input = React.useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = React.useState(false);
+  const [error, setError] = React.useState("");
+  const upload = async (file?: File) => {
+    if (!file) return;
+    setBusy(true);
+    setError("");
+    try {
+      const form = new FormData();
+      form.append("file", file);
+      const response = await fetch(`${PAYABLES_API}/${row.id}/attachments`, { method: "POST", body: form, credentials: "include" });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(typeof body.message === "string" ? body.message : "Não foi possível anexar.");
+      onChanged();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Não foi possível anexar.");
+    } finally {
+      setBusy(false);
+      if (input.current) input.current.value = "";
+    }
+  };
+  return (
+    <div className="flex items-center gap-x-2 whitespace-nowrap">
+      {row.documentStatus === "INBOUND_NFE" && <Tag tone="ok">NF de entrada</Tag>}
+      {row.documentStatus === "MISSING" && <Tag tone="warn">Falta</Tag>}
+      {row.attachments.map((file, index) => (
+        <a key={file.id} href={`${PAYABLES_API}/${row.id}/attachments/${file.id}`} target="_blank" rel="noreferrer" title={file.fileName} className="inline-flex items-center gap-1 rounded-[3px] bg-[#e6f2ea] px-2 py-0.5 text-[12px] font-semibold text-[#107e3e] hover:underline">
+          <Paperclip size={12} />{index === 0 ? "Anexado" : index + 1}
+        </a>
+      ))}
+      {canAttach && (
+        <>
+          <input ref={input} type="file" accept="application/pdf,image/jpeg,image/png,image/webp" className="hidden" onChange={(event) => void upload(event.target.files?.[0])} />
+          <button type="button" disabled={busy} title={row.documentStatus === "MISSING" ? "Anexar a fatura, o recibo ou a nota" : "Anexar outro arquivo"} aria-label={row.documentStatus === "MISSING" ? "Anexar documento" : "Anexar outro arquivo"} onClick={() => input.current?.click()} className="inline-flex items-center gap-1 text-[12px] font-semibold text-[#0a6ed1] disabled:opacity-50">
+            {busy ? <LoaderCircle size={12} className="animate-spin" /> : <Upload size={12} />}{row.documentStatus === "MISSING" ? "Anexar" : null}
+          </button>
+        </>
+      )}
+      {error && <span className="w-full text-[11.5px] text-[#bb0000]">{error}</span>}
+    </div>
+  );
+}
+
+function DocumentTable({ data, tab, showAll, onShowAll, canAttach, onChanged }: { data: Close; tab: Tab; showAll: boolean; onShowAll: () => void; canAttach: boolean; onChanged: () => void }) {
   const limit = showAll ? Infinity : 8;
   const head = (cells: Array<[string, boolean?]>) => (
     <thead className="bg-[#fafafa] text-left text-[12px] text-[#6a6d70]"><tr>{cells.map(([label, right]) => <th key={label} className={`${sapTh} ${right ? "text-right" : ""}`}>{label}</th>)}</tr></thead>
@@ -539,20 +596,27 @@ function DocumentTable({ data, tab, showAll, onShowAll }: { data: Close; tab: Ta
         )}
         {tab === "payables" && (
           <>
-            {head([["Descrição"], ["Fornecedor"], ["Pagamento"], ["Centro de custo"], ["Comprovante"], ["Valor", true]])}
+            {head([["Descrição"], ["Fornecedor"], ["Pago em"], ["Documento"], ["Valor", true]])}
             <tbody>
-              {data.payables.length === 0 && empty(6)}
+              {data.payables.length === 0 && empty(5)}
               {data.payables.slice(0, limit).map((row) => (
                 <tr key={row.id} className="border-t border-[#eeeeee]">
-                  <td className={sapTd}><div className="max-w-[180px] truncate" title={row.description ?? ""}>{row.description ?? "—"}</div></td>
-                  <td className={`${sapTd} max-w-[180px] truncate`}>{row.supplierName ?? "—"}</td>
-                  <td className={sapTd}>{day(row.paymentDate)}</td>
-                  <td className={sapTd}>{row.costCenter ?? <span className="text-[#6a6d70]">—</span>}</td>
-                  <td className={sapTd}>{row.hasDocument ? <Tag tone="ok">Anexado</Tag> : <Tag tone="warn">Falta</Tag>}</td>
+                  <td className={sapTd}><div className="max-w-[130px] truncate" title={row.description ?? ""}>{row.description ?? "—"}</div></td>
+                  <td className={sapTd}><div className="max-w-[130px] truncate" title={row.supplierName ?? ""}>{row.supplierName ?? "—"}</div><div className="max-w-[130px] truncate text-[12px] text-[#6a6d70]" title={row.costCenter ?? ""}>{row.costCenter ?? "sem centro de custo"}</div></td>
+                  <td className={`${sapTd} whitespace-nowrap`}>{day(row.paymentDate)}{row.bankMatched && <span title="Conferido no extrato bancário" className="ml-1.5 inline-flex h-4 w-4 items-center justify-center rounded-full bg-[#e6f2ea] align-[-2px] text-[#107e3e]"><Check size={11} strokeWidth={3} /><span className="sr-only">conferido no extrato</span></span>}</td>
+                  <td className={sapTd}><PayableDocument row={row} canAttach={canAttach} onChanged={onChanged} /></td>
                   <td className={`${sapTd} text-right font-semibold tabular-nums`}>{brl(row.amount)}</td>
                 </tr>
               ))}
               {more(data.payables.length)}
+              {data.payables.length > 0 && (
+                <tr className="border-t border-[#eeeeee]">
+                  <td colSpan={5} className={`${sapTd} text-[12px] text-[#6a6d70]`}>
+                    <span className="mr-1 inline-flex h-4 w-4 items-center justify-center rounded-full bg-[#e6f2ea] align-[-2px] text-[#107e3e]"><Check size={11} strokeWidth={3} /></span>
+                    ao lado da data: pagamento conferido no extrato. O documento (fatura, recibo ou nota) prova o que foi pago; o extrato prova que o dinheiro saiu.
+                  </td>
+                </tr>
+              )}
             </tbody>
           </>
         )}
