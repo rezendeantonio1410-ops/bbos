@@ -593,6 +593,66 @@ export class CostingService implements OnModuleDestroy {
     );
   }
 
+  /** Cadastra uma máquina ou equipamento novo (custo por hora). */
+  async createResource(companyId: string, raw: Record<string, unknown>) {
+    const name = String(raw.name ?? "").trim();
+    if (name.length < 2)
+      throw new BadRequestException("Informe o nome da máquina.");
+    const center = await this.database.costCenter.findFirst({
+      where: { id: String(raw.costCenterId ?? ""), companyId, active: true },
+    });
+    if (!center)
+      throw new BadRequestException("Escolha um centro de custo válido.");
+    const life = Number(raw.usefulLifeMonths);
+    const hours = Number(raw.expectedProductiveHours);
+    if (!Number.isInteger(life) || life <= 0)
+      throw new BadRequestException("Vida útil deve ser um número de meses maior que zero.");
+    if (!Number.isFinite(hours) || hours <= 0)
+      throw new BadRequestException("Horas produtivas por mês devem ser maiores que zero.");
+    const numeric = [
+      "purchaseValue",
+      "residualValue",
+      "maintenanceCostEstimate",
+      "energyConsumption",
+      "energyRatePerKwh",
+      "gasConsumption",
+      "gasRatePerUnit",
+      "otherHourlyCost",
+    ] as const;
+    const values: Record<string, number> = {};
+    for (const key of numeric) {
+      const value = raw[key] === undefined || raw[key] === "" ? 0 : Number(raw[key]);
+      if (!Number.isFinite(value) || value < 0)
+        throw new BadRequestException(`${key} inválido.`);
+      values[key] = value;
+    }
+    if (values.residualValue! > values.purchaseValue!)
+      throw new BadRequestException("O residual não pode ser maior que a aquisição.");
+    let code = String(raw.code ?? "").trim().toUpperCase();
+    if (!code) {
+      const prefix = (center.code.split("-").pop() || "MAQ").slice(0, 3).toUpperCase();
+      const count = await this.database.productiveResource.count({
+        where: { companyId, code: { startsWith: `${prefix}-` } },
+      });
+      code = `${prefix}-${String(count + 1).padStart(2, "0")}`;
+    }
+    const taken = await this.database.productiveResource.findFirst({
+      where: { companyId, code },
+    });
+    if (taken) throw new BadRequestException(`O código ${code} já está em uso.`);
+    return this.database.productiveResource.create({
+      data: {
+        companyId,
+        costCenterId: center.id,
+        name,
+        code,
+        usefulLifeMonths: life,
+        expectedProductiveHours: hours,
+        ...values,
+      } as never,
+    });
+  }
+
   async updateResource(
     companyId: string,
     id: string,

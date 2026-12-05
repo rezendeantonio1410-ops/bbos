@@ -141,6 +141,16 @@ export class CostingController {
     });
   }
 
+  @Post("resources") async createResource(
+    @Body() body: Record<string, unknown>,
+    @Req() req: Request,
+  ) {
+    return this.costing.createResource(
+      (await requireSession(req, this.auth)).companyId,
+      body,
+    );
+  }
+
   @Patch("resources/:id") async updateResource(
     @Param("id") id: string,
     @Body() body: Record<string, unknown>,
