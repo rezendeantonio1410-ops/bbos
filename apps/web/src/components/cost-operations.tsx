@@ -399,6 +399,7 @@ function Machines({
         "otherHourlyCost",
       ].map((k) => [k, Number(f.get(k))]),
     ) as Record<string, unknown>;
+    body.fundingSource = f.get("fundingSource") || "COMPANY";
     if (selected.isNew) {
       body.name = String(f.get("name") ?? "").trim();
       body.code = String(f.get("code") ?? "").trim();
@@ -442,6 +443,7 @@ function Machines({
                 <h2 className="font-bold">{i.name}</h2>
                 <p className="text-xs text-stone-500">
                   {i.code} • {i.costCenter}
+                  {i.fundingSource === "PARTNER_CONTRIBUTION" && " • Aporte do sócio"}
                 </p>
               </div>
               <strong>{brl.format(i.cost.totalPerHour)}/h</strong>
@@ -545,6 +547,17 @@ function Machines({
                 defaultValue={selected.input[inputKey] ?? 0}
               />
             ))}
+            <label className="text-xs font-semibold text-stone-700">
+              Origem
+              <select
+                name="fundingSource"
+                defaultValue={selected.fundingSource ?? "COMPANY"}
+                className={`${field} mt-1.5`}
+              >
+                <option value="COMPANY">Comprada pela empresa</option>
+                <option value="PARTNER_CONTRIBUTION">Aporte do sócio (sem conta a pagar)</option>
+              </select>
+            </label>
             <div className="flex gap-2">
               <button className="flex-1 rounded-xl bg-forest-900 px-4 py-2.5 text-sm font-bold text-white">
                 {selected.isNew ? "Cadastrar e calcular" : "Salvar e recalcular"}

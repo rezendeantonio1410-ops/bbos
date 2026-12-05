@@ -107,6 +107,37 @@ export class AccountingController {
       ),
     });
 
+    if (data.roast) {
+      const r = data.roast;
+      files.push({
+        name: "9-custo-do-cafe-torrado.csv",
+        content: toCsv(
+          ["Item", "Valor"],
+          [
+            ["Torras no mês", r.batches],
+            ["Café torrado produzido (kg)", r.roastedKg],
+            ["Café verde consumido (R$)", r.greenCost],
+            ["Gás e energia (R$)", r.utilitiesCost],
+            ["Custo fixo das máquinas no mês (R$)", r.fixedMonthly],
+            ["Custo fixo absorvido no estoque (R$)", r.absorbedFixed],
+            ["Ociosidade lançada como despesa (R$)", r.idleCost],
+            ["Custo do kg torrado (R$)", r.costPerKg],
+            ["Volume de referência (kg/mês)", r.referenceKg],
+            ["Minutos por torra", r.minutesPerBatch],
+          ],
+        ),
+      });
+    }
+    if (data.assets.length) {
+      files.push({
+        name: "10-imobilizado.csv",
+        content: toCsv(
+          ["Código", "Máquina", "Centro de custo", "Valor de aquisição", "Vida útil (meses)", "Depreciação por mês", "Origem"],
+          data.assets.map((a) => [a.code, a.name, a.costCenter, a.purchaseValue, a.usefulLifeMonths, a.monthlyDepreciation, a.partnerContribution ? "Aporte do sócio (sem conta a pagar)" : "Compra da empresa"]),
+        ),
+      });
+    }
+
     for (const row of data.inbound) {
       const xml = data.xmlByInbound.get(row.id);
       if (xml) files.push({ name: `xml-entradas/${row.accessKey || row.id}.xml`, content: xml });
@@ -132,6 +163,12 @@ export class AccountingController {
         "",
         "Planilhas em CSV (abrem no Excel): separador ponto e vírgula, decimais com vírgula.",
         "O estoque é a posição na data de geração do pacote.",
+        data.roast
+          ? `Custo do torrado fechado: R$ ${data.roast.costPerKg.toFixed(2).replace(".", ",")}/kg; ociosidade de R$ ${data.roast.idleCost.toFixed(2).replace(".", ",")} lançada como despesa (CPC 16, item 13; volume de referência ${data.roast.referenceKg} kg/mês).`
+          : "Custo do torrado deste mês ainda não fechado no BBOS (Custos > Custo do torrado).",
+        ...(data.assets.some((a) => a.partnerContribution)
+          ? ["Máquinas marcadas como aporte do sócio: integralização de capital, sem conta a pagar (planilha 10)."]
+          : []),
         ...(missingXml.length ? ["", "Arquivos que não vieram neste pacote:", ...missingXml.map((line) => `- ${line}`)] : []),
       ].join("\r\n"),
     });
@@ -249,8 +286,22 @@ export class AccountingController {
          SELECT 'ROASTED', SUM("availableKg")::float, SUM("availableCost")::float
            FROM "RoastedWipLot" WHERE "companyId"=$1 AND "availableKg">0
          UNION ALL
-         SELECT 'FINISHED', SUM("quantityOnHand")::float, NULL
-           FROM "FinishedGoodsLot" WHERE "companyId"=$1 AND "quantityOnHand">0
+         SELECT 'FINISHED', SUM(f."quantityOnHand")::float,
+                CASE WHEN bool_and(COALESCE(c.cpk, last.cpk) IS NOT NULL AND v."netWeightGrams" > 0)
+                     THEN SUM(f."quantityOnHand" * v."netWeightGrams" / 1000.0 * COALESCE(c.cpk, last.cpk))::float END
+           FROM "FinishedGoodsLot" f
+           LEFT JOIN "ProductVariant" v ON v.id = f."productVariantId"
+           LEFT JOIN LATERAL (
+             SELECT SUM(w."costPerKg" * w."producedKg") / NULLIF(SUM(w."producedKg"), 0) AS cpk
+               FROM "RoastedWipLot" w
+              WHERE w."productionOrderId" = f."productionOrderId" AND w."costPerKg" > 0
+           ) c ON TRUE
+           LEFT JOIN LATERAL (
+             SELECT r."costPerKg" AS cpk FROM "RoastCostClose" r
+              WHERE r."companyId" = f."companyId" AND r."costPerKg" > 0
+              ORDER BY r.month DESC LIMIT 1
+           ) last ON TRUE
+          WHERE f."companyId"=$1 AND f."quantityOnHand">0
          UNION ALL
          SELECT 'PACKAGING', SUM("onHand")::float, SUM("onHand"*COALESCE("averageUnitCost",0))::float
            FROM "PackagingInventoryBalance" WHERE "companyId"=$1 AND "onHand">0`,
@@ -263,6 +314,37 @@ export class AccountingController {
         companyId,
       ),
     ]);
+
+    const [roastRows, assetRows] = await Promise.all([
+      this.db.$queryRawUnsafe<any[]>(
+        `SELECT month, batches, "roastedKg"::float AS "roastedKg", "greenCost"::float AS "greenCost",
+                "utilitiesCost"::float AS "utilitiesCost", "absorbedFixed"::float AS "absorbedFixed",
+                "idleCost"::float AS "idleCost", "fixedMonthly"::float AS "fixedMonthly",
+                "costPerKg"::float AS "costPerKg", "referenceKg"::float AS "referenceKg",
+                "minutesPerBatch"::float AS "minutesPerBatch", "lotsUpdated", "closedByName",
+                to_char("updatedAt",'YYYY-MM-DD') AS "closedAt"
+           FROM "RoastCostClose" WHERE "companyId"=$1 AND month=$2 LIMIT 1`,
+        companyId,
+        period.month,
+      ),
+      this.db.$queryRawUnsafe<any[]>(
+        `SELECT r.code, r.name, c.name AS "costCenter", r."purchaseValue"::float AS "purchaseValue",
+                r."residualValue"::float AS "residualValue", r."usefulLifeMonths", r."fundingSource"
+           FROM "ProductiveResource" r JOIN "CostCenter" c ON c.id = r."costCenterId"
+          WHERE r."companyId"=$1 AND r.active AND r."purchaseValue" > 0 ORDER BY r.code`,
+        companyId,
+      ),
+    ]);
+    const roast = roastRows[0] ?? null;
+    const assets = assetRows.map((row) => ({
+      code: row.code as string,
+      name: row.name as string,
+      costCenter: row.costCenter as string,
+      purchaseValue: n(row.purchaseValue),
+      monthlyDepreciation: row.usefulLifeMonths > 0 ? (n(row.purchaseValue) - n(row.residualValue)) / Number(row.usefulLifeMonths) : 0,
+      usefulLifeMonths: Number(row.usefulLifeMonths),
+      partnerContribution: row.fundingSource === "PARTNER_CONTRIBUTION",
+    }));
 
     const outbound = outboundRows.map((row) => {
       const tax = blingNoteIcms({ itens: row.items });
@@ -369,7 +451,7 @@ export class AccountingController {
     const stockLabel: Record<string, { label: string; unit: string }> = {
       GREEN: { label: "Café verde", unit: "kg" },
       ROASTED: { label: "Café torrado (granel)", unit: "kg" },
-      FINISHED: { label: "Produto acabado", unit: "un." },
+      FINISHED: { label: "Produto acabado (café, sem embalagem)", unit: "un." },
       PACKAGING: { label: "Embalagens", unit: "un." },
     };
     const stockItems = Object.keys(stockLabel).map((key) => {
@@ -441,6 +523,8 @@ export class AccountingController {
 
     return {
       period,
+      roast,
+      assets,
       taxRegime: settings.taxRegime ?? null,
       generatedAt: new Date().toISOString(),
       steps,

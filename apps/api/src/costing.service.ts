@@ -219,6 +219,7 @@ export class CostingService implements OnModuleDestroy {
         id: resource.id,
         code: resource.code,
         name: resource.name,
+        fundingSource: resource.fundingSource,
         costCenter: resource.costCenter.name,
         costCenterId: resource.costCenterId,
         active: resource.active,
@@ -695,6 +696,11 @@ export class CostingService implements OnModuleDestroy {
       }
     for (const key of ["name", "code", "active"])
       if (raw[key] !== undefined) data[key] = raw[key];
+    if (raw.fundingSource !== undefined) {
+      if (!["COMPANY", "PARTNER_CONTRIBUTION"].includes(String(raw.fundingSource)))
+        throw new BadRequestException("Origem da máquina inválida.");
+      data.fundingSource = String(raw.fundingSource);
+    }
     if (raw.costCenterId !== undefined) {
       const center = await this.database.costCenter.findFirst({
         where: { id: String(raw.costCenterId), companyId, active: true },

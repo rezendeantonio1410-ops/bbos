@@ -88,6 +88,7 @@ export const CONTROLLER_ROLE_POLICY: Readonly<
   ProductionController: OPERATIONS,
   ProductsController: ["ADMIN", "EXECUTIVE", "INDUSTRIAL", "SALES"],
   CostingController: OPERATIONS_FINANCE,
+  RoastCostController: OPERATIONS_FINANCE,
   SalesOrderCatalogOptionsController: CORE,
   SalesOrdersController: CORE,
   // Envio direto do distribuidor (etiqueta do parceiro, postagem pela Bispo).
@@ -219,6 +220,11 @@ const HANDLER_ROLE_POLICY: Readonly<
     matchPurchase: OPERATIONS_FINANCE,
     allocateItem: OPERATIONS_FINANCE,
     createPayables: ["ADMIN", "EXECUTIVE", "FINANCE"],
+  },
+  RoastCostController: {
+    overview: [...OPERATIONS_FINANCE, "ACCOUNTANT"],
+    updateSettings: ["ADMIN", "EXECUTIVE", "FINANCE"],
+    close: ["ADMIN", "EXECUTIVE", "FINANCE"],
   },
   CostingController: {
     summary: [...OPERATIONS_FINANCE, "ACCOUNTANT"],

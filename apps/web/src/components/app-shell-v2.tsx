@@ -141,6 +141,7 @@ const accountantAllowedRoutes = new Set([
   "/financeiro/conciliacao",
   "/notas-entrada",
   "/custos",
+  "/custos/torrado",
   "/clientes",
   "/pedidos",
   "/vendas",
