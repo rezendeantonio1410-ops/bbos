@@ -102,7 +102,11 @@ export function coffeeCosts(coffees: Array<{ coffeeId: string; coffeeName: strin
   return { average, costs };
 }
 
-export type SaleItemRow = { orderId: string; channel: string; coffeeId: string | null; coffeeName: string | null; units: number; kg: number; revenue: number };
+export type SaleItemRow = { orderId: string; channel: string; coffeeId: string | null; coffeeName: string | null; units: number; kg: number; revenue: number; packagingSupplied?: boolean };
+
+/** Custo de embalagem do item: zero quando o cliente fornece a embalagem (Signa). */
+export const itemPackagingCost = (item: { units: number; packagingSupplied?: boolean }, packagingPerUnit: number) =>
+  item.packagingSupplied ? 0 : item.units * packagingPerUnit;
 
 type Bucket = { name: string; revenue: number; kg: number; cost: number; orders: Set<string>; estimatedRevenue: number; uncostedRevenue: number };
 const bucket = (name: string): Bucket => ({ name, revenue: 0, kg: 0, cost: 0, orders: new Set(), estimatedRevenue: 0, uncostedRevenue: 0 });
@@ -131,7 +135,7 @@ export function marginBreakdown(items: SaleItemRow[], costs: Map<string, CoffeeC
   for (const item of items) {
     const cost = item.coffeeId ? costs.get(item.coffeeId) : undefined;
     const perKg = cost?.costPerRoastedKg ?? null;
-    const itemCost = perKg === null || item.kg <= 0 ? null : item.kg * perKg + item.units * packagingPerUnit;
+    const itemCost = perKg === null || item.kg <= 0 ? null : item.kg * perKg + itemPackagingCost(item, packagingPerUnit);
     const coffeeKey = item.coffeeName ?? "Sem café definido";
     for (const b of [total, byCoffee.get(coffeeKey) ?? byCoffee.set(coffeeKey, bucket(coffeeKey)).get(coffeeKey)!, byChannel.get(item.channel) ?? byChannel.set(item.channel, bucket(item.channel)).get(item.channel)!]) {
       b.revenue += item.revenue;

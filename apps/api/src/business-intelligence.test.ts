@@ -92,3 +92,9 @@ test("linha: lotes marcados dão o custo de cafés sem torra; até 3 linhas por 
   assert.throws(() => parseIntendedLines(["RAROS", "EPICOS", "CLASSICOS", "GOURMET"]), /no máximo 3/);
   assert.throws(() => parseIntendedLines(["VERDE"]), /inválida/);
 });
+
+test("margem por café: embalagem fornecida pelo cliente custa zero", async () => {
+  const { itemPackagingCost } = await import("./business-intelligence");
+  assert.equal(itemPackagingCost({ units: 40, packagingSupplied: true }, 2.32), 0);
+  assert.equal(itemPackagingCost({ units: 40 }, 2.5), 100);
+});

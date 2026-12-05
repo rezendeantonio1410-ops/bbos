@@ -112,7 +112,7 @@ export function validateGoalUpdate(input: { month?: unknown; salesTarget?: unkno
 
 /** Soma receita, receita com custo e custo (café torrado + embalagem) dos itens do mês. */
 export function monthCostTotals(
-  items: Array<{ coffeeId: string | null; kg: number; units: number; revenue: number }>,
+  items: Array<{ coffeeId: string | null; kg: number; units: number; revenue: number; packagingSupplied?: boolean }>,
   costs: Map<string, { costPerRoastedKg: number | null }>,
   packagingPerUnit: number,
 ) {
@@ -124,7 +124,7 @@ export function monthCostTotals(
     if (perKg === null || item.kg <= 0) continue;
     costedRevenue += item.revenue;
     coffee += item.kg * perKg;
-    packaging += item.units * packagingPerUnit;
+    packaging += item.packagingSupplied ? 0 : item.units * packagingPerUnit;
   }
   return { revenue, costedRevenue, cost: coffee + packaging, coffee, packaging, kg };
 }
