@@ -138,3 +138,17 @@ test("fullMonthMargin soma todos os custos variáveis, com 5% de imposto só sob
   const noRoast = fullMonthMargin({ revenue: 1000, coffee: 300, packaging: 50, roastEnergy: null, freight: 0, marketplaceFee: 0, commission: 0, cnpjRevenue: 0 });
   assert.deepEqual(noRoast.missing, ["Gás e energia da torra"]);
 });
+
+test("monthCostTotals não cobra embalagem quando o cliente fornece (Signa)", () => {
+  const costs = new Map([["cafe-a", { costPerRoastedKg: 30 }]]);
+  const totals = monthCostTotals(
+    [
+      { coffeeId: "cafe-a", kg: 10, units: 40, revenue: 780, packagingSupplied: true },
+      { coffeeId: "cafe-a", kg: 1, units: 2, revenue: 104 },
+    ],
+    costs,
+    2.32,
+  );
+  assert.equal(totals.packaging, 4.64);
+  assert.equal(totals.coffee, 330);
+});

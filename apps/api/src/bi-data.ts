@@ -29,9 +29,14 @@ export function loadSaleItems(db: Db, companyId: string, since: Date, until: Dat
                 CASE WHEN line.code::text='GREEN_COFFEE' THEN 'Café verde (revenda)' ELSE COALESCE(bp.name,i."productName") END AS "coffeeName",
                 i.quantity::float AS units,
                 (i.quantity*COALESCE(v."netWeightGrams",0)/1000.0)::float AS kg,
-                i."totalAmount"::float AS revenue
+                i."totalAmount"::float AS revenue,
+                -- Pedido da Signa: a embalagem vem do cliente, custo zero para a Bispo.
+                (LOWER(TRIM(COALESCE(oc.name,'')))='signa coffee' OR
+                 (sp."portalAccessLevel"='DISTRIBUTOR' AND LOWER(TRIM(COALESCE(sp.name,'')))='signa coffee')) AS "packagingSupplied"
            FROM "SalesOrderItem" i
            JOIN "SalesOrder" o ON o.id=i."salesOrderId"
+           LEFT JOIN "Customer" oc ON oc.id=o."customerId"
+           LEFT JOIN "StorefrontPartner" sp ON sp.id=o."createdByStorefrontPartnerId"
            LEFT JOIN "SalesChannel" ch ON ch.id=o."salesChannelId"
            LEFT JOIN "ProductVariant" v ON v.id=i."productVariantId"
            LEFT JOIN "Product" p ON p.id=v."productId"

@@ -10,7 +10,7 @@ import { groupSales, salesGroup } from "./sales-group";
 import { applyFilters, facets, monthBottleneck, planActualForecast, priceVolumeMix, unitEconomics, type Filters, type GroupSales, type SaleFact } from "./bi-performance";
 import { titleKg } from "./command-center-insights";
 import { shortItem } from "./performance-overview";
-import { customerInsights, marginBreakdown, type CoffeeCost } from "./business-intelligence";
+import { customerInsights, itemPackagingCost, marginBreakdown, type CoffeeCost } from "./business-intelligence";
 import { loadCostContext, loadCustomerOrders, loadSaleItems, NOT_INTERNAL, type DatedSaleItemRow } from "./bi-data";
 import {
   abcCurve,
@@ -195,7 +195,7 @@ export class BiReadingController {
       const line = lineOf(i.coffeeId); if (!line) continue;
       const perKg = ctx.costs.get(i.coffeeId!)?.costPerRoastedKg ?? null;
       const b = byLine.get(line) ?? byLine.set(line, { revenue: 0, kg: 0, cost: 0, previous: 0 }).get(line)!;
-      b.revenue += i.revenue; b.kg += i.kg; b.cost += perKg === null ? 0 : i.kg * perKg + i.units * ctx.packagingPerUnit;
+      b.revenue += i.revenue; b.kg += i.kg; b.cost += perKg === null ? 0 : i.kg * perKg + itemPackagingCost(i, ctx.packagingPerUnit);
     }
     for (const i of itemsPrev) { const line = lineOf(i.coffeeId); if (line && byLine.has(line)) byLine.get(line)!.previous += i.revenue; }
     const lines = [...byLine.entries()].map(([line, b]) => ({
