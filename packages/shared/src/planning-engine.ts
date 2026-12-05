@@ -196,3 +196,52 @@ export function sanitizeAssumptions(raw: unknown): PlanningAssumptions {
     scenarioMarginDelta: num(r.scenarioMarginDelta, -50, 50, 0),
   };
 }
+
+/** Situação de cada mês na DRE: realizado (mês fechado), em andamento, projetado ou sem dados (antes do sistema). */
+export type PlanningMonthStatus = "actual" | "current" | "plan" | "nodata";
+export type PlanningActualMonth = { month: number; revenue: number | null; expenses: number | null; marketing: number | null };
+export type PlanningActuals = {
+  /** Primeiro mês com vendas no sistema (1–12) neste ano; 0 = desde antes do ano; 13 = nenhum ainda. */
+  firstDataMonth: number;
+  /** Mês corrente (1–12) quando o ano é o atual; 0 = ano futuro; 13 = ano passado. */
+  currentMonth: number;
+  months: PlanningActualMonth[];
+};
+
+/**
+ * Junta o realizado com a projeção: meses fechados usam a receita real; o mês
+ * corrente usa o maior entre o já vendido e o projetado; meses antes do sistema
+ * ficam sem dados (fora da conta). Despesas: o maior entre o lançado e o previsto.
+ */
+export function applyActuals(plan: PlanningResult, actuals: PlanningActuals | null | undefined): PlanningResult & { statuses: PlanningMonthStatus[] } {
+  if (!actuals || actuals.currentMonth === 0) return { ...plan, statuses: plan.months.map(() => "plan") };
+  const marginRate = plan.marginPercent / 100;
+  const months = plan.months.map((m): PlanningMonth => {
+    const status = statusOf(m.month, actuals);
+    if (status === "plan") return m;
+    if (status === "nodata") return { ...m, revenue: 0, byChannel: Object.fromEntries(Object.keys(m.byChannel).map((k) => [k, 0])), byLine: Object.fromEntries(Object.keys(m.byLine).map((k) => [k, 0])), kg: 0, contribution: 0, people: 0, proLabore: 0, expenses: 0, marketing: 0, result: 0 };
+    const real = actuals.months.find((x) => x.month === m.month);
+    const actualRevenue = Math.max(0, Number(real?.revenue ?? 0));
+    const revenue = status === "actual" ? actualRevenue : Math.max(actualRevenue, m.revenue);
+    const scale = m.revenue > 0 ? revenue / m.revenue : 0;
+    const scaleMap = (map: Record<string, number>) => Object.fromEntries(Object.entries(map).map(([k, v]) => [k, round(v * scale)]));
+    const contribution = revenue * marginRate;
+    const expenses = Math.max(m.expenses, Number(real?.expenses ?? 0));
+    const marketing = Math.max(m.marketing, Number(real?.marketing ?? 0));
+    const result = contribution - m.people - m.proLabore - expenses - marketing;
+    return { ...m, revenue: round(revenue), byChannel: scaleMap(m.byChannel), byLine: scaleMap(m.byLine), kg: Math.round(m.kg * scale * 10) / 10, contribution: round(contribution), expenses: round(expenses), marketing: round(marketing), result: round(result) };
+  });
+  const statuses = months.map((m) => statusOf(m.month, actuals));
+  const sum = (k: keyof Omit<PlanningMonth, "month" | "byChannel" | "byLine">) => round(months.reduce((t, x) => t + x[k], 0));
+  const totals = { revenue: sum("revenue"), contribution: sum("contribution"), people: sum("people"), proLabore: sum("proLabore"), expenses: sum("expenses"), marketing: sum("marketing"), result: sum("result"), kg: Math.round(months.reduce((t, x) => t + x.kg, 0) * 10) / 10 };
+  const warnings = plan.warnings.filter((w) => !w.startsWith("Resultado negativo"));
+  const losing = months.filter((x, i) => statuses[i] !== "nodata" && x.result < 0).map((x) => x.month);
+  if (losing.length) warnings.push(`Resultado negativo em ${losing.length} mês(es): ${losing.join(", ")}.`);
+  return { ...plan, months, totals, warnings, statuses };
+}
+
+function statusOf(month: number, a: PlanningActuals): PlanningMonthStatus {
+  if (month < a.currentMonth) return month < a.firstDataMonth ? "nodata" : "actual";
+  if (month === a.currentMonth) return "current";
+  return "plan";
+}

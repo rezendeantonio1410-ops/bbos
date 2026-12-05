@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { Plus, Save, Send, SlidersHorizontal, Trash2 } from "lucide-react";
-import { computePlan, type PlanningAssumptions, type PlanningResult } from "@bbos/shared";
+import { applyActuals, computePlan, type PlanningActuals, type PlanningAssumptions, type PlanningMonthStatus, type PlanningResult } from "@bbos/shared";
 import { getApiBaseUrl } from "@/lib/api-url";
 
 /**
@@ -21,6 +21,8 @@ type PlanningData = {
   history: {
     window: string;
     revenue12m: number;
+    /** Meses com venda nos últimos 12; com menos de 12 a receita do ano vem do ritmo dos últimos 90 dias. */
+    monthsWithData?: number;
     monthly: number[];
     seasonality: number[];
     channels: Channel[];
@@ -32,6 +34,7 @@ type PlanningData = {
     previousYear: Array<number | null>;
     baseline: { lockedAt: string; lockedBy: string | null } | null;
   };
+  actuals?: PlanningActuals;
   scenarios: Scenario[];
 };
 
@@ -55,7 +58,7 @@ function defaultsFrom(data: PlanningData): PlanningAssumptions {
   const lineTotal = h.lines.reduce((t, l) => t + l.revenue, 0);
   return {
     revenueMode: "revenue",
-    annualRevenue: Math.round((h.revenue12m || h.monthlyRevenue90 * 12) / 1000) * 1000,
+    annualRevenue: Math.round(((h.monthsWithData ?? 12) < 12 || !h.revenue12m ? h.monthlyRevenue90 * 12 : h.revenue12m) / 1000) * 1000,
     desiredMonthlyProfit: 0,
     contributionMarginPercent: h.marginPercent ?? 40,
     proLaboreMonthly: 0,
@@ -108,7 +111,7 @@ export function PlanningAssistant({ focus }: { focus?: "result" } = {}) {
   }, []);
   React.useEffect(() => { void load(year); }, [load, year]);
 
-  const result = React.useMemo(() => (a ? computePlan(a) : null), [a]);
+  const result = React.useMemo(() => (a ? applyActuals(computePlan(a), data?.actuals) : null), [a, data]);
   const update = (patch: Partial<PlanningAssumptions>) => { setA((cur) => (cur ? { ...cur, ...patch } : cur)); setDirty(true); };
 
   const save = async (status: "DRAFT" | "APPROVED" = "DRAFT") => {
@@ -149,14 +152,16 @@ export function PlanningAssistant({ focus }: { focus?: "result" } = {}) {
 
   if (error && !data) return <p className="rounded-xl bg-red-50 p-4 text-sm text-red-800">{error}</p>;
   if (!data || !a || !result) return <p className="p-4 text-sm text-stone-500">Carregando o planejamento…</p>;
+  const counted = Math.max(1, result.statuses.filter((st) => st !== "nodata").length);
+  const perMonth = counted < 12 ? `por mês (${counted} meses)` : "por mês";
   const peopleYear = result.totals.people + result.totals.proLabore;
   const costYear = result.totals.expenses + result.totals.marketing;
   const kpis = [
-    { label: "Receita do ano", value: brlK(result.totals.revenue), note: `${brlK(result.totals.revenue / 12)} por mês · ${Math.round(result.totals.kg).toLocaleString("pt-BR")} kg` },
+    { label: "Receita do ano", value: brlK(result.totals.revenue), note: `${brlK(result.totals.revenue / counted)} ${perMonth} · ${Math.round(result.totals.kg).toLocaleString("pt-BR")} kg` },
     { label: "Margem de contribuição", value: `${result.marginPercent.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%`, note: brlK(result.totals.contribution) },
     { label: "Pessoas e pró-labore", value: brlK(peopleYear), note: `${result.headcount} pessoa(s) + pró-labore` },
     { label: "Despesas e marketing", value: brlK(costYear), note: "no ano" },
-    { label: "Resultado do ano", value: brlK(result.totals.result), note: `${brlK(result.totals.result / 12)} por mês`, tone: result.totals.result >= 0 ? "good" : "bad" },
+    { label: "Resultado do ano", value: brlK(result.totals.result), note: `${brlK(result.totals.result / counted)} ${perMonth}`, tone: result.totals.result >= 0 ? "good" : "bad" },
     { label: "Ponto de equilíbrio", value: brlK(result.breakEvenMonthly), note: "receita mínima por mês" },
   ];
 
@@ -290,7 +295,9 @@ function CostBasis({ a, data, update, dirty, busy, onSave }: { a: PlanningAssump
   );
 }
 
-function DreTab({ a, result, data }: { a: PlanningAssumptions; result: PlanningResult; data: PlanningData }) {
+function DreTab({ a, result, data }: { a: PlanningAssumptions; result: PlanningResult & { statuses?: PlanningMonthStatus[] }; data: PlanningData }) {
+  const statuses = result.statuses ?? result.months.map(() => "plan" as const);
+  const hasActual = statuses.some((st) => st !== "plan");
   const rows: Array<[string, (m: PlanningResult["months"][number]) => number, string?]> = [
     ["Receita", (m) => m.revenue, "font-bold"],
     ["(−) Custos variáveis", (m) => -(m.revenue - m.contribution)],
@@ -348,10 +355,10 @@ function DreTab({ a, result, data }: { a: PlanningAssumptions; result: PlanningR
           <div className="flex gap-1.5 pt-1 text-center text-[10.5px] text-[#556b82]">{MONTHS.map((m) => <span key={m} className="flex-1">{m}</span>)}</div>
         </Panel>
       </div>
-      <Panel title="DRE projetada" sub="Mês a mês, em reais">
+      <Panel title={hasActual ? "DRE: realizado + projetado" : "DRE projetada"} sub={hasActual ? "Meses que já passaram com as vendas reais; os seguintes, projetados" : "Mês a mês, em reais"}>
         <div className="-mx-4 overflow-x-auto sm:-mx-5">
           <table className="w-full min-w-[980px] text-[12px]">
-            <thead><tr className="bg-[#f5f6f7] text-right text-[10.5px] uppercase tracking-[.05em] text-[#556b82]"><th className="px-3 py-2 text-left font-bold">Linha</th>{MONTHS.map((m) => <th key={m} className="px-2 py-2 font-bold">{m}</th>)}<th className="px-3 py-2 font-bold">Ano</th></tr></thead>
+            <thead><tr className="bg-[#f5f6f7] text-right text-[10.5px] uppercase tracking-[.05em] text-[#556b82]"><th className="px-3 py-2 text-left font-bold">Linha</th>{MONTHS.map((m, i) => <th key={m} className={`px-2 py-2 font-bold ${statuses[i] === "nodata" ? "text-[#a8b3bd]" : ""}`}>{m}{hasActual && <span className={`block text-[9.5px] font-semibold normal-case tracking-normal ${STATUS_TONE[statuses[i]!]}`}>{STATUS_LABEL[statuses[i]!]}</span>}</th>)}<th className="px-3 py-2 font-bold">Ano</th></tr></thead>
             <tbody>
               {rows.map(([label, pick, cls]) => {
                 const values = result.months.map(pick);
@@ -359,7 +366,7 @@ function DreTab({ a, result, data }: { a: PlanningAssumptions; result: PlanningR
                 return (
                   <tr key={label} className={`border-t border-[#eef1f4] text-right ${cls ?? ""}`}>
                     <td className="whitespace-nowrap px-3 py-1.5 text-left">{label}</td>
-                    {values.map((v, i) => <td key={i} className={`px-2 py-1.5 ${label.startsWith("= Resultado") ? (v >= 0 ? "text-[#256f3a]" : "text-[#aa0808]") : ""}`}>{Math.round(v / 100) / 10 === 0 ? "—" : `${(v / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 1 })}`}</td>)}
+                    {values.map((v, i) => <td key={i} className={`px-2 py-1.5 ${statuses[i] === "actual" ? "bg-[#f3f8fd] " : ""}${label.startsWith("= Resultado") ? (v >= 0 ? "text-[#256f3a]" : "text-[#aa0808]") : ""}`}>{Math.round(v / 100) / 10 === 0 ? "—" : `${(v / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 1 })}`}</td>)}
                     <td className={`px-3 py-1.5 font-bold ${label.startsWith("= Resultado") ? (total >= 0 ? "text-[#256f3a]" : "text-[#aa0808]") : ""}`}>{(total / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 1 })}</td>
                   </tr>
                 );
@@ -367,11 +374,14 @@ function DreTab({ a, result, data }: { a: PlanningAssumptions; result: PlanningR
             </tbody>
           </table>
         </div>
-        <p className="mt-2 text-[11px] text-[#556b82]">Valores em milhares de reais (mil). Custos variáveis = café, torra, embalagem, frete, comissão e impostos, pela margem de contribuição.</p>
+        <p className="mt-2 text-[11px] text-[#556b82]">{hasActual && "Real = vendas do mês fechado · Em curso = o maior entre o já vendido e o projetado · Sem dados = antes do sistema, fica fora da conta. "}Valores em milhares de reais (mil). Custos variáveis = café, torra, embalagem, frete, comissão e impostos, pela margem de contribuição.</p>
       </Panel>
     </div>
   );
 }
+
+const STATUS_LABEL: Record<PlanningMonthStatus, string> = { actual: "Real", current: "Em curso", plan: "Proj.", nodata: "Sem dados" };
+const STATUS_TONE: Record<PlanningMonthStatus, string> = { actual: "text-[#0a6ed1]", current: "text-[#e76500]", plan: "text-[#556b82]", nodata: "text-[#a8b3bd]" };
 
 function TreeBox({ title, value, note, tone, color, small }: { title: string; value: string; note?: string; tone?: "good" | "bad"; color?: string; small?: boolean }) {
   return (
