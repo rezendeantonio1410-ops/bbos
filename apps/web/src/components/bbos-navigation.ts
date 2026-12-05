@@ -434,6 +434,14 @@ export const bbosNavigation: BbosNavGroup[] = [
         roles: ["ADMIN", "EXECUTIVE", "FINANCE", "INDUSTRIAL", "ACCOUNTANT"],
         keywords: ["margem", "roi", "custeio"],
       },
+      {
+        href: "/bi?aba=resultado",
+        label: "Resultado projetado",
+        description: "DRE do ano, mês a mês",
+        icon: Calculator,
+        roles: LEADERSHIP,
+        keywords: ["dre", "resultado", "lucro", "projecao", "projeção"],
+      },
     ],
   },
   {

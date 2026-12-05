@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { AnalyticsHero, HeroTabs, card, cardLabel } from "@/components/analytics-ui";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { AlertTriangle, CheckCircle2, Flame, MessageCircle, Pencil, RefreshCw, Users, Wheat } from "lucide-react";
@@ -118,17 +119,18 @@ function CostEditor({ material, onSaved }: { material: Material; onSaved: () => 
   );
 }
 
-type Tab = "performance" | "plano" | "assistente" | "leitura" | "margem" | "clientes" | "materia" | "vendas" | "caixa" | "operacao";
-const TABS: Array<[Tab, string]> = [["performance", "Performance"], ["plano", "Plano e metas"], ["assistente", "Assistente de planejamento"], ["leitura", "Leitura"], ["margem", "Margem"], ["clientes", "Clientes"], ["materia", "Matéria-prima"], ["vendas", "Vendas"], ["caixa", "Caixa"], ["operacao", "Operação"]];
+type Tab = "performance" | "resultado" | "plano" | "assistente" | "leitura" | "margem" | "clientes" | "materia" | "vendas" | "caixa" | "operacao";
+const TABS: Array<[Tab, string]> = [["performance", "Performance"], ["resultado", "Resultado projetado"], ["plano", "Plano e metas"], ["assistente", "Assistente de planejamento"], ["leitura", "Leitura"], ["margem", "Margem"], ["clientes", "Clientes"], ["materia", "Matéria-prima"], ["vendas", "Vendas"], ["caixa", "Caixa"], ["operacao", "Operação"]];
 const OVERVIEW_TABS: Tab[] = ["margem", "clientes", "materia"];
 
 export function BusinessIntelligence() {
   const [days, setDays] = useState(90);
   const [tab, setTab] = useState<Tab>("performance");
+  // Segue o ?aba= também quando o link é aberto com a página já aberta (menu ou botões internos).
+  const wanted = useSearchParams()?.get("aba") ?? null;
   useEffect(() => {
-    const wanted = new URLSearchParams(window.location.search).get("aba");
     if (wanted && TABS.some(([key]) => key === wanted)) setTab(wanted as Tab);
-  }, []);
+  }, [wanted]);
   const [data, setData] = useState<Overview | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
@@ -160,7 +162,7 @@ export function BusinessIntelligence() {
   return (
     <div className="mx-auto max-w-[1280px]">
       <AnalyticsHero title="Inteligência" question="O que deu resultado, o que segurou e o que vem pela frente?" photo="/brand/story/parana-solo-basalto.webp" position="center 70%">
-        {!(tab === "leitura" || tab === "performance" || tab === "plano" || tab === "assistente") && (
+        {!(tab === "leitura" || tab === "performance" || tab === "plano" || tab === "assistente" || tab === "resultado") && (
           <HeroTabs label="Período" options={[{ value: 30, label: "30 dias" }, { value: 90, label: "90 dias" }, { value: 365, label: "Ano" }]} value={days} onChange={setDays} />
         )}
       </AnalyticsHero>
@@ -173,6 +175,7 @@ export function BusinessIntelligence() {
 
       {tab === "performance" && <BiPerformance />}
       {tab === "plano" && <BiPlan />}
+      {tab === "resultado" && <PlanningAssistant focus="result" />}
       {tab === "assistente" && <PlanningAssistant />}
       {tab === "leitura" && <BiReading />}
       {(tab === "vendas" || tab === "caixa" || tab === "operacao") && <BiPanels tab={tab} days={days} />}
