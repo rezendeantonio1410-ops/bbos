@@ -20,7 +20,7 @@ import { SalesOrderCustomerLifecycleService } from "./sales-order-customer-lifec
 import { SalesOrderPaymentsService } from "./sales-order-payments.service";
 import { resolveSalesOrderPaymentPolicy } from "./sales-order-payment-policy";
 import { SalesOrderTermApprovalService } from "./sales-order-term-approval.service";
-import { MANUAL_CHANNEL_LABEL, validateManualConfirmation } from "./manual-order-confirmation";
+import { MANUAL_CHANNEL_LABEL, PAYMENT_OVERRIDE_REASONS, validateManualConfirmation, validatePaymentOverride } from "./manual-order-confirmation";
 
 const sha256 = (value: string) =>
   createHash("sha256").update(value).digest("hex");
@@ -269,20 +269,74 @@ export class SalesOrderApprovalsController {
    * continua exigindo o link, porque o cliente paga o Pix por ele. Fica
    * registrado quem confirmou, por qual canal e quem aprovou do lado do cliente.
    */
+  /** O que a confirmação manual exige para este pedido (Pix) e se quem está logado pode liberar sem Pix. */
+  @Get(":orderId/manual-confirm/options")
+  async manualConfirmOptions(@Param("orderId") orderId: string, @Req() request: any) {
+    const actor = await this.actor(request);
+    await this.assertOrderVisibleToActor(actor, orderId);
+    const rows = await this.salesOrders.database.$queryRawUnsafe<any[]>(
+      `SELECT so."paymentType",so."totalAmount",c.id AS "customerId",c.active,c."paymentTerms",c."creditStatus",c."creditLimit"
+         FROM "SalesOrder" so JOIN "Customer" c ON c.id=so."customerId"
+        WHERE so.id=$1 AND so."companyId"=$2`,
+      orderId,
+      actor.companyId,
+    );
+    const order = rows[0];
+    if (!order) throw new BadRequestException("Pedido não encontrado.");
+    const exposure = await this.salesOrders.database.$queryRawUnsafe<any[]>(
+      `SELECT COALESCE((SELECT SUM(ar."openAmount") FROM "AccountsReceivable" ar
+                         WHERE ar."customerId"=$1 AND ar.status NOT IN ('PAID','CANCELLED')),0)::numeric AS total`,
+      order.customerId,
+    );
+    const paymentType =
+      order.paymentType === "LEGACY" ? (isCashTerm(order.paymentTerms) ? "CASH" : "TERM") : order.paymentType;
+    const policy = resolveSalesOrderPaymentPolicy({
+      paymentType,
+      customerActive: Boolean(order.active),
+      creditStatus: order.creditStatus,
+      creditLimit: order.creditLimit,
+      openReceivables: exposure[0]?.total,
+      orderTotal: order.totalAmount,
+    });
+    return {
+      paymentRequired: policy.mode === "PIX",
+      paymentReason: policy.mode === "PIX" ? policy.reason : null,
+      canConfirmWithoutPayment: await this.canConfirmWithoutPayment(actor),
+      reasons: Object.entries(PAYMENT_OVERRIDE_REASONS).map(([value, label]) => ({ value, label })),
+    };
+  }
+
+  private async canConfirmWithoutPayment(actor: any) {
+    if (![UserRole.ADMIN, UserRole.EXECUTIVE].includes(actor.role)) return false;
+    const rows = await this.salesOrders.database.$queryRawUnsafe<any[]>(
+      `SELECT "canConfirmWithoutPayment" AS allowed FROM "User" WHERE id=$1 AND "companyId"=$2 AND active=true`,
+      actor.id,
+      actor.companyId,
+    );
+    return rows[0]?.allowed === true;
+  }
+
   @Post(":orderId/manual-confirm")
   async manualConfirm(
     @Param("orderId") orderId: string,
     @Req() request: any,
-    @Body() body: { channel?: string; customerContact?: string; note?: string },
+    @Body() body: { channel?: string; customerContact?: string; note?: string; withoutPayment?: boolean; paymentReason?: string; paymentNote?: string; dueDate?: string },
   ) {
     const actor = await this.actor(request);
     await this.assertOrderVisibleToActor(actor, orderId);
     let confirmation: ReturnType<typeof validateManualConfirmation>;
+    let override: ReturnType<typeof validatePaymentOverride> | null = null;
     try {
       confirmation = validateManualConfirmation(body);
+      if (body.withoutPayment === true) {
+        const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date());
+        override = validatePaymentOverride(body, today);
+      }
     } catch (error) {
       throw new BadRequestException(error instanceof Error ? error.message : "Dados inválidos.");
     }
+    if (override && !(await this.canConfirmWithoutPayment(actor)))
+      throw new ForbiddenException("Confirmar sem Pix é liberado só para os usuários autorizados.");
     const snapshot = await this.snapshot(orderId);
     if (snapshot.companyId !== actor.companyId)
       throw new UnauthorizedException("Pedido fora da empresa do usuário.");
@@ -335,10 +389,11 @@ export class SalesOrderApprovalsController {
         });
         if (policy.mode === "BLOCKED")
           throw new BadRequestException("Cliente inativo. O pedido não pode ser confirmado.");
-        if (policy.mode === "PIX")
+        if (policy.mode === "PIX" && !override)
           throw new BadRequestException(
             "Este pedido precisa de pagamento por Pix (à vista ou acima do crédito do cliente). Envie o link para o cliente confirmar e pagar.",
           );
+        const withoutPayment = policy.mode === "PIX" && override ? override : null;
 
         const acceptedAt = new Date();
         const publicSnapshot = { ...snapshot } as any;
@@ -365,8 +420,8 @@ export class SalesOrderApprovalsController {
           acceptedAt,
           actor.id,
           actor.name,
-          `${confirmation.customerContact} · por ${MANUAL_CHANNEL_LABEL[confirmation.channel]} (confirmado por ${actor.name})`.slice(0, 200),
-          confirmation.note,
+          `${confirmation.customerContact} · por ${MANUAL_CHANNEL_LABEL[confirmation.channel]} (confirmado por ${actor.name}${withoutPayment ? ", sem Pix" : ""})`.slice(0, 200),
+          [confirmation.note, withoutPayment ? `Sem Pix: ${withoutPayment.label}${withoutPayment.note ? ` (${withoutPayment.note})` : ""}` : null].filter(Boolean).join(" · ") || null,
           TERMS_VERSION,
           termsTextFor(snapshot.freightResponsibility),
         );
@@ -374,7 +429,24 @@ export class SalesOrderApprovalsController {
           `UPDATE "SalesOrder" SET status='CONFIRMED'::"SalesOrderStatus","updatedAt"=NOW() WHERE id=$1 AND status='DRAFT'`,
           orderId,
         );
-        return { acceptedAt };
+        if (withoutPayment) {
+          const existing = await tx.accountsReceivable.findUnique({ where: { salesOrderId: orderId }, select: { id: true } });
+          if (!existing)
+            await tx.accountsReceivable.create({
+              data: {
+                companyId: actor.companyId,
+                customerId: order.customerId,
+                salesOrderId: orderId,
+                issueDate: acceptedAt,
+                dueDate: new Date(`${withoutPayment.dueDate}T12:00:00Z`),
+                amount: order.totalAmount,
+                openAmount: order.totalAmount,
+                status: "OPEN",
+                notes: `Pedido confirmado sem Pix por ${actor.name}: ${withoutPayment.label}${withoutPayment.note ? ` (${withoutPayment.note})` : ""}.`.slice(0, 500),
+              },
+            });
+        }
+        return { acceptedAt, withoutPayment };
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
     );
@@ -384,10 +456,15 @@ export class SalesOrderApprovalsController {
       orderId,
       "ORDER_CONFIRMED",
       "Pedido confirmado",
-      `Confirmado por ${MANUAL_CHANNEL_LABEL[confirmation.channel]} com ${confirmation.customerContact}. Havendo café torrado disponível, o BBOS prepara e reserva as embalagens do pedido; a emissão da NF-e permanece manual.`,
+      `Confirmado por ${MANUAL_CHANNEL_LABEL[confirmation.channel]} com ${confirmation.customerContact}.${result.withoutPayment ? ` Confirmado sem Pix por ${actor.name} (${result.withoutPayment.label}); conta a receber em aberto até a baixa, vencimento ${result.withoutPayment.dueDate.split("-").reverse().join("/")}.` : ""} Havendo café torrado disponível, o BBOS prepara e reserva as embalagens do pedido; a emissão da NF-e permanece manual.`,
       "BBOS",
       `sales-order:confirmed:${orderId}`,
-      { acceptedByName: confirmation.customerContact, channel: confirmation.channel, confirmedBy: actor.name },
+      {
+        acceptedByName: confirmation.customerContact,
+        channel: confirmation.channel,
+        confirmedBy: actor.name,
+        ...(result.withoutPayment ? { paymentOverride: "CONFIRMED_WITHOUT_PAYMENT", paymentReason: result.withoutPayment.reason, dueDate: result.withoutPayment.dueDate } : {}),
+      },
     );
     return { ok: true, status: "APPROVED", orderStatus: "CONFIRMED", acceptedAt: result.acceptedAt };
   }
