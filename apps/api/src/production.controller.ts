@@ -589,7 +589,9 @@ export class ProductionController {
               COALESCE((SELECT SUM(m."totalWeightKg") FROM "FinishedGoodsMovement" m
                          WHERE m."productionOrderId"=po.id AND m.type::text='PRODUCTION_IN'),0)::float AS "packedKg",
               COALESCE((SELECT SUM(l."availableKg") FROM "RoastedWipLot" l
-                         WHERE l."productionOrderId"=po.id AND l.status::text IN ('AVAILABLE','PARTIALLY_PACKED')),0)::float AS "wipKg"
+                         WHERE l."productionOrderId"=po.id AND l.status::text IN ('AVAILABLE','PARTIALLY_PACKED')),0)::float AS "wipKg",
+              COALESCE((SELECT SUM(GREATEST(l."producedKg"-l."availableKg",0)) FROM "RoastedWipLot" l
+                         WHERE l."productionOrderId"=po.id),0)::float AS "wipConsumedKg"
          FROM "ProductionOrder" po
          JOIN "ProductVariant" pv ON pv.id=po."productVariantId"
         WHERE po."companyId"=$1 AND pv."productId"=ANY($2::text[])

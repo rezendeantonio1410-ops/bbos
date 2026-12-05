@@ -34,6 +34,8 @@ export type PackagingOpRow = {
   roastedKg: number;
   packedKg: number;
   wipKg: number;
+  /** Café desta torra já usado em pedidos (saída do saldo torrado). Opcional para dados antigos. */
+  wipConsumedKg?: number;
 };
 
 export type PackagingPlanItem = {
@@ -79,7 +81,7 @@ export function buildPackagingPlan(items: PackagingItemRow[], ops: PackagingOpRo
     const sameCoffee = item.originalLineName ? [] : ops.filter((op) => op.coffeeProductId === item.coffeeProductId);
     const available = sameCoffee
       .map((op) => {
-        if (["ROASTED", "PACKAGING"].includes(op.status) && op.greenInputKg > 0 && Math.abs(op.reservedGreenKg - op.greenInputKg) <= 0.001 && op.packedKg <= 0.001)
+        if (["ROASTED", "PACKAGING"].includes(op.status) && op.greenInputKg > 0 && Math.abs(op.reservedGreenKg - op.greenInputKg) <= 0.001 && op.packedKg <= 0.001 && Number(op.wipConsumedKg ?? 0) <= 0.001)
           return { id: op.id, code: op.code, kind: "ROASTED" as const, availableKg: kg(op.roastedKg) };
         if (!hasLineStock && op.status === "COMPLETED" && op.wipKg > 0.001)
           return { id: op.id, code: op.code, kind: "WIP" as const, availableKg: kg(op.wipKg) };
@@ -89,7 +91,7 @@ export function buildPackagingPlan(items: PackagingItemRow[], ops: PackagingOpRo
       .sort((a, b) => b.availableKg - a.availableKg);
     const readyOp = available.find((op) => op.availableKg + 0.001 >= requiredKg) ?? null;
     const roasting = sameCoffee.find((op) => ["PLANNED", "RESERVED", "IN_PROGRESS"].includes(op.status)
-      || (["ROASTED", "PACKAGING"].includes(op.status) && op.packedKg <= 0.001 && !available.some((a) => a.id === op.id)));
+      || (["ROASTED", "PACKAGING"].includes(op.status) && op.packedKg <= 0.001 && Number(op.wipConsumedKg ?? 0) <= 0.001 && !available.some((a) => a.id === op.id)));
     const state: PackagingPlanItem["state"] = packages === 0
       ? "PACKED"
       : missing === 0
