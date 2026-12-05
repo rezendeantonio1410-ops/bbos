@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { AnalyticsHero, HeroTabs, card, cardLabel } from "@/components/analytics-ui";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { AlertTriangle, CheckCircle2, Flame, MessageCircle, Pencil, RefreshCw, Users, Wheat } from "lucide-react";
@@ -125,10 +126,11 @@ const OVERVIEW_TABS: Tab[] = ["margem", "clientes", "materia"];
 export function BusinessIntelligence() {
   const [days, setDays] = useState(90);
   const [tab, setTab] = useState<Tab>("performance");
+  // Segue o ?aba= também quando o link é aberto com a página já aberta (menu ou botões internos).
+  const wanted = useSearchParams()?.get("aba") ?? null;
   useEffect(() => {
-    const wanted = new URLSearchParams(window.location.search).get("aba");
     if (wanted && TABS.some(([key]) => key === wanted)) setTab(wanted as Tab);
-  }, []);
+  }, [wanted]);
   const [data, setData] = useState<Overview | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);

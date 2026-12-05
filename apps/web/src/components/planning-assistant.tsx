@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { Plus, Save, Send, SlidersHorizontal, Trash2 } from "lucide-react";
 import { computePlan, type PlanningAssumptions, type PlanningResult } from "@bbos/shared";
 import { getApiBaseUrl } from "@/lib/api-url";
@@ -174,7 +175,7 @@ export function PlanningAssistant({ focus }: { focus?: "result" } = {}) {
             <p className="text-[12px] text-[#556b82]">{focus === "result" ? `DRE do ano mês a mês, pela versão "${name}". Histórico: ${data.history.window}.` : `Muda um número e tudo recalcula na hora. Histórico: ${data.history.window}.`}</p>
           </div>
           {focus === "result" ? (
-            <a href="/bi?aba=assistente" className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[#d9e1e8] bg-white px-3 text-[12px] font-bold text-[#0a6ed1]"><SlidersHorizontal size={13} />Ajustar premissas</a>
+            <Link href="/bi?aba=assistente" className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[#d9e1e8] bg-white px-3 text-[12px] font-bold text-[#0a6ed1]"><SlidersHorizontal size={13} />Ajustar premissas</Link>
           ) : (
           <div className="flex flex-wrap gap-2">
             <button type="button" disabled={!!busy} onClick={() => void save()} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[#d9e1e8] bg-white px-3 text-[12px] font-bold text-[#0a6ed1] disabled:opacity-50"><Save size={13} />{busy === "save" ? "Salvando…" : dirty ? "Salvar versão •" : "Salvar versão"}</button>
@@ -265,7 +266,7 @@ function CostBasis({ a, data, update, dirty, busy, onSave }: { a: PlanningAssump
       {missing.length > 0 && <p className="mb-2 rounded-lg border border-[#f5c48a] bg-[#fff8ef] px-3 py-2 text-[12.5px]"><b className="text-[#e76500]">Falta informar: </b>{missing.join(" e ")}. Sem isso o resultado sai maior do que o real.</p>}
       <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border border-[#d9e1e8] bg-[#fafbfc] px-3 py-2 text-[12.5px]">
         <span className="flex items-center gap-2 font-semibold">Pró-labore por mês <Num label="Pró-labore por mês" prefix="R$" width="w-36" value={a.proLaboreMonthly} onChange={(v) => update({ proLaboreMonthly: v })} /></span>
-        <span className="text-[#556b82]">Equipe: {a.people.length ? `${a.people.length} pessoa(s)` : "nenhuma cadastrada"} · <a href="/bi?aba=assistente" className="font-bold text-[#0a6ed1] hover:underline">{a.people.length ? "Editar salários" : "Adicionar salários"}</a></span>
+        <span className="text-[#556b82]">Equipe: {a.people.length ? `${a.people.length} pessoa(s)` : "nenhuma cadastrada"} · <Link href="/bi?aba=assistente" className="font-bold text-[#0a6ed1] hover:underline">{a.people.length ? "Editar salários" : "Adicionar salários"}</Link></span>
         <button type="button" disabled={!dirty || !!busy} onClick={onSave} className="ml-auto inline-flex min-h-8 items-center gap-1.5 rounded-lg bg-[#0e191d] px-3 text-[12px] font-bold text-white disabled:opacity-40"><Save size={13} />{busy === "save" ? "Salvando…" : "Salvar"}</button>
       </div>
       {items.length > 0 ? (
