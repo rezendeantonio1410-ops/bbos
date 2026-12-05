@@ -89,6 +89,8 @@ export const CONTROLLER_ROLE_POLICY: Readonly<
   ProductsController: ["ADMIN", "EXECUTIVE", "INDUSTRIAL", "SALES"],
   CostingController: OPERATIONS_FINANCE,
   RoastCostController: OPERATIONS_FINANCE,
+  // Documento da despesa anexado à conta a pagar: o contador vê e baixa.
+  PayableAttachmentController: ACCOUNTING_READ,
   SalesOrderCatalogOptionsController: CORE,
   SalesOrdersController: CORE,
   // Envio direto do distribuidor (etiqueta do parceiro, postagem pela Bispo).
@@ -221,6 +223,12 @@ const HANDLER_ROLE_POLICY: Readonly<
     allocateItem: OPERATIONS_FINANCE,
     createSupplier: OPERATIONS_FINANCE,
     createPayables: ["ADMIN", "EXECUTIVE", "FINANCE"],
+  },
+  PayableAttachmentController: {
+    list: ACCOUNTING_READ,
+    download: ACCOUNTING_READ,
+    upload: ACCOUNTING_WRITE,
+    remove: ACCOUNTING_WRITE,
   },
   RoastCostController: {
     overview: [...OPERATIONS_FINANCE, "ACCOUNTANT"],

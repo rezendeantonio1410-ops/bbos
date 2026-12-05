@@ -77,7 +77,7 @@ test("fechamento trava sem comprovante e pede custo do estoque", () => {
     stock: { itemsWithoutCost: 2 },
   });
   assert.deepEqual(steps.map((s) => s.state), ["OK", "PENDING", "OK", "BLOCKED", "PENDING"]);
-  assert.equal(steps[3]!.detail, "4 pagas · 0 com comprovante");
+  assert.equal(steps[3]!.detail, "4 pagas · 0 com documento");
 });
 
 test("CSV abre no Excel brasileiro", () => {

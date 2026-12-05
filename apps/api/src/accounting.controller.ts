@@ -3,6 +3,7 @@ import type { Request } from "express";
 import { prisma } from "@bbos/database";
 import { AuthService } from "./auth.service";
 import { requireSession } from "./auth-context";
+import { payableDocumentStatus } from "./payable-document";
 import {
   UF_NAME,
   bankBalanceAt,
@@ -68,11 +69,36 @@ export class AccountingController {
         data.receivables.map((row) => [row.customerName, row.orderCode, row.invoiceId, brDay(row.issueDate), brDay(row.dueDate), brDay(row.paymentDate), row.status === "PAID" ? "Recebido" : "Em aberto", row.amount, row.openAmount]),
       ),
     });
+    const attachmentNames = new Map<string, string[]>();
+    const attachmentIds = data.payables.flatMap((row) => row.attachments.map((file) => file.id));
+    if (attachmentIds.length) {
+      const stored = await this.db.payableAttachment.findMany({
+        where: { companyId: actor.companyId, id: { in: attachmentIds } },
+        select: { id: true, accountsPayableId: true, fileName: true, data: true },
+      });
+      const payableById = new Map(data.payables.map((row) => [row.id, row]));
+      const used = new Set<string>();
+      for (const file of stored) {
+        const payable = payableById.get(file.accountsPayableId);
+        const base = `${payable?.paymentDate ?? "sem-data"}-${(payable?.description ?? "conta").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 50)}`;
+        const ext = (file.fileName.match(/\.[A-Za-z0-9]{1,5}$/)?.[0] ?? "").toLowerCase();
+        let name = `comprovantes/${base}${ext}`;
+        for (let n = 2; used.has(name); n += 1) name = `comprovantes/${base}-${n}${ext}`;
+        used.add(name);
+        files.push({ name, content: Buffer.from(file.data) });
+        attachmentNames.set(file.accountsPayableId, [...(attachmentNames.get(file.accountsPayableId) ?? []), name]);
+      }
+    }
     files.push({
       name: "4-pagamentos.csv",
       content: toCsv(
-        ["Descrição", "Fornecedor", "Categoria", "Centro de custo", "Documento", "Nº documento", "Pagamento", "Valor", "Comprovante"],
-        data.payables.map((row) => [row.description, row.supplierName, row.category, row.costCenter, row.documentType, row.documentNumber, brDay(row.paymentDate), row.amount, row.hasDocument ? "Anexado" : "Falta"]),
+        ["Descrição", "Fornecedor", "Categoria", "Centro de custo", "Tipo de documento", "Nº documento", "Pagamento", "Valor", "Documento da despesa", "Arquivo no pacote", "Conferido no extrato"],
+        data.payables.map((row) => [
+          row.description, row.supplierName, row.category, row.costCenter, row.documentType, row.documentNumber, brDay(row.paymentDate), row.amount,
+          row.documentStatus === "ATTACHED" ? "Anexado" : row.documentStatus === "INBOUND_NFE" ? "NF de entrada" : "Falta",
+          (attachmentNames.get(row.id) ?? []).join(" | "),
+          row.bankMatched ? "Sim" : "Não",
+        ]),
       ),
     });
     files.push({
@@ -163,6 +189,7 @@ export class AccountingController {
         "",
         "Planilhas em CSV (abrem no Excel): separador ponto e vírgula, decimais com vírgula.",
         "O estoque é a posição na data de geração do pacote.",
+        "Documentos das despesas (faturas, recibos, boletos) anexados no BBOS estão na pasta comprovantes/ (planilha 4 indica o arquivo de cada pagamento).",
         data.roast
           ? `Custo do torrado fechado: R$ ${data.roast.costPerKg.toFixed(2).replace(".", ",")}/kg; ociosidade de R$ ${data.roast.idleCost.toFixed(2).replace(".", ",")} lançada como despesa (CPC 16, item 13; volume de referência ${data.roast.referenceKg} kg/mês).`
           : "Custo do torrado deste mês ainda não fechado no BBOS (Custos > Custo do torrado).",
@@ -260,7 +287,17 @@ export class AccountingController {
       ),
       this.db.$queryRawUnsafe<any[]>(
         `SELECT p.id,p.description,p.category,p."documentType",p."documentNumber",p."documentUrl",
-                p."paymentDate",p.amount::float AS amount, s.name AS "supplierName", cc.name AS "costCenter"
+                p."paymentDate",p.amount::float AS amount, s.name AS "supplierName", cc.name AS "costCenter",
+                COALESCE((SELECT json_agg(json_build_object('id',d.id,'fileName',d."fileName") ORDER BY d."createdAt")
+                            FROM "PayableAttachment" d WHERE d."accountsPayableId"=p.id),'[]'::json) AS attachments,
+                (COALESCE(p."creationKey",'') LIKE 'nfe-in:%'
+                  OR EXISTS (SELECT 1 FROM "FiscalDocumentAllocation" fa WHERE p."purchaseId" IS NOT NULL AND fa."purchaseId"=p."purchaseId")) AS "inboundNfe",
+                (COALESCE(p."creationKey",'') LIKE 'stmt:%'
+                  OR EXISTS (SELECT 1 FROM "Payment" pay
+                               LEFT JOIN "FinancialTransaction" ft ON ft."paymentId"=pay.id
+                               LEFT JOIN "ReconciliationItem" ri ON ri."financialTransactionId"=ft.id
+                              WHERE pay."accountsPayableId"=p.id
+                                AND (ri."bankTransactionId" IS NOT NULL OR pay.notes LIKE 'Baixa pelo extrato%'))) AS "bankMatched"
            FROM "AccountsPayable" p
            LEFT JOIN "Supplier" s ON s.id=p."supplierId"
            LEFT JOIN "CostCenter" cc ON cc.id=p."costCenterId"
@@ -413,7 +450,13 @@ export class AccountingController {
       costCenter: row.costCenter,
       documentType: row.documentType,
       documentNumber: row.documentNumber,
-      hasDocument: Boolean(row.documentUrl),
+      attachments: (Array.isArray(row.attachments) ? row.attachments : []) as Array<{ id: string; fileName: string }>,
+      documentStatus: payableDocumentStatus({
+        attachmentCount: Array.isArray(row.attachments) ? row.attachments.length : 0,
+        documentUrl: row.documentUrl,
+        inboundNfe: Boolean(row.inboundNfe),
+      }),
+      bankMatched: Boolean(row.bankMatched),
       paymentDate: day(row.paymentDate),
       amount: n(row.amount),
     }));
@@ -485,7 +528,7 @@ export class AccountingController {
       receivablesAmount: receivables.reduce((sum, row) => sum + row.amount, 0),
       payablesCount: payables.length,
       payablesAmount: payables.reduce((sum, row) => sum + row.amount, 0),
-      payablesWithoutDocument: payables.filter((row) => !row.hasDocument).length,
+      payablesWithoutDocument: payables.filter((row) => row.documentStatus === "MISSING").length,
     };
 
     const exportAmount = authorized.filter((row) => row.uf === "EX").reduce((sum, row) => sum + row.amount, 0);

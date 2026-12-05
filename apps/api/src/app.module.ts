@@ -49,6 +49,7 @@ import { AdminUsersController } from "./admin-users.controller";
 import { StaffPasswordController } from "./staff-password.controller";
 import { AccountingController } from "./accounting.controller";
 import { RoastCostController } from "./roast-cost.controller";
+import { PayableAttachmentController } from "./payable-attachment.controller";
 import { StaffAccessService } from "./staff-access.service";
 import { IntegrationsController } from "./integrations.controller";
 import { BlingService } from "./integrations/bling/bling.service";
@@ -163,6 +164,7 @@ import { BillingEmailService } from "./billing-email.service";
     StaffPasswordController,
     AccountingController,
     RoastCostController,
+    PayableAttachmentController,
     IntegrationsController,
     BlingWebhookController,
     OperationsFlowController,
