@@ -172,3 +172,27 @@ export function parseInboundNfe(xmlInput: string): ParsedInboundNfe {
     payments,
   };
 }
+
+const onlyDigits = (value: unknown) => String(value ?? "").replace(/\D/g, "");
+
+/** Dados do emitente lidos do XML da NF-e (bloco <emit>). */
+export function issuerFromXml(xml: string) {
+  const block = xml.match(/<emit>([\s\S]*?)<\/emit>/)?.[1] ?? "";
+  const tag = (name: string) => {
+    const value = block.match(new RegExp(`<${name}>([^<]*)</${name}>`))?.[1]?.trim() ?? "";
+    return value.replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'");
+  };
+  return {
+    name: tag("xNome"),
+    tradeName: tag("xFant"),
+    stateRegistration: /^\d+$/.test(tag("IE")) ? tag("IE") : "",
+    street: tag("xLgr"),
+    number: tag("nro"),
+    district: tag("xBairro"),
+    city: tag("xMun"),
+    cityCode: tag("cMun"),
+    state: tag("UF"),
+    postalCode: onlyDigits(tag("CEP")),
+    phone: onlyDigits(tag("fone")),
+  };
+}

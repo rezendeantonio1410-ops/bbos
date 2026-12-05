@@ -219,6 +219,7 @@ const HANDLER_ROLE_POLICY: Readonly<
     sync: OPERATIONS_FINANCE,
     matchPurchase: OPERATIONS_FINANCE,
     allocateItem: OPERATIONS_FINANCE,
+    createSupplier: OPERATIONS_FINANCE,
     createPayables: ["ADMIN", "EXECUTIVE", "FINANCE"],
   },
   RoastCostController: {

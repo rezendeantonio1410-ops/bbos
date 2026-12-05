@@ -1,14 +1,15 @@
-import { BadRequestException, Injectable, Logger } from "@nestjs/common";
+import { BadRequestException, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import { planInboundPayables } from "./inbound-payables";
 import { prisma } from "@bbos/database";
 import { createHash, randomUUID } from "node:crypto";
 import { gunzipSync } from "node:zlib";
 import { request as httpsRequest } from "node:https";
-import { parseInboundNfe, type ParsedInboundNfe } from "./nfe-inbound";
+import { issuerFromXml, parseInboundNfe, type ParsedInboundNfe } from "./nfe-inbound";
 
 type Actor = { id: string; name: string; companyId: string };
 
 const digits = (value: unknown) => String(value ?? "").replace(/\D/g, "");
+
 const decodeXml = (value: string) => value.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, "&").trim();
 const tag = (xml: string, name: string) => {
   const safe = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -258,6 +259,57 @@ export class FiscalInboundService {
       }
     });
     return { created, total: plan.length, alreadyExisting: plan.length - created };
+  }
+
+  /** Cadastra o emitente da NF-e como fornecedor, com os dados do XML, e vincula as notas dele. */
+  async createSupplierFromDocument(companyId: string, documentId: string) {
+    const rows = await this.database.$queryRawUnsafe<any[]>(
+      `SELECT id,"supplierId","issuerTaxId","issuerName","xmlContent" FROM "FiscalDocument"
+        WHERE id=$1 AND "companyId"=$2 AND direction='INBOUND' LIMIT 1`,
+      documentId,
+      companyId,
+    );
+    const document = rows[0];
+    if (!document) throw new NotFoundException("NF-e não encontrada.");
+    const taxId = digits(document.issuerTaxId);
+    if (taxId.length !== 14 && taxId.length !== 11) throw new BadRequestException("A NF-e não tem CNPJ/CPF do emitente.");
+    const emit = issuerFromXml(String(document.xmlContent ?? ""));
+    const existing = (await this.database.supplier.findMany({ where: { companyId }, select: { id: true, taxId: true, name: true } }))
+      .find((row) => digits(row.taxId) === taxId);
+    const supplier = existing ?? await this.database.supplier.create({
+      data: {
+        companyId,
+        name: emit.name || document.issuerName || "Fornecedor da NF-e",
+        legalName: emit.name || document.issuerName || null,
+        tradeName: emit.tradeName || null,
+        taxId,
+        supplierType: taxId.length === 11 ? "RURAL_PERSON" : "COMPANY",
+        stateRegistration: emit.stateRegistration || null,
+        stateRegistrationType: emit.stateRegistration ? "NUMBER" : "EXEMPT",
+        address: [emit.street, emit.number].filter(Boolean).join(", ") || null,
+        district: emit.district || null,
+        city: emit.city || null,
+        state: emit.state || null,
+        postalCode: emit.postalCode ? emit.postalCode.replace(/^(\d{5})(\d{3})$/, "$1-$2") : null,
+        ibgeCityCode: emit.cityCode || null,
+        contactPhone: emit.phone || null,
+        country: "Brasil",
+      },
+      select: { id: true, taxId: true, name: true },
+    });
+    const linked = await this.database.$executeRawUnsafe(
+      `UPDATE "FiscalDocument"
+          SET "supplierId"=$3,
+              "validationIssues"=COALESCE((SELECT jsonb_agg(i) FROM jsonb_array_elements(COALESCE("validationIssues",'[]'::jsonb)) i
+                                            WHERE i->>'code' <> 'SUPPLIER_NOT_FOUND'),'[]'::jsonb),
+              "updatedAt"=NOW()
+        WHERE "companyId"=$1 AND direction='INBOUND' AND regexp_replace(COALESCE("issuerTaxId",''),'\\D','','g')=$2
+          AND ("supplierId" IS NULL OR "supplierId"=$3)`,
+      companyId,
+      taxId,
+      supplier.id,
+    );
+    return { supplierId: supplier.id, supplierName: supplier.name, created: !existing, linkedDocuments: linked };
   }
 
   async allocateItem(companyId: string, actor: Pick<Actor, "id" | "name">, documentId: string, input: { itemId?: string; allocationType?: string; purchaseId?: string; costCenterId?: string; targetReferenceId?: string; category?: string; description?: string }) {
