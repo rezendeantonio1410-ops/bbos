@@ -98,6 +98,7 @@ const mobileShortLabelByHref: Record<string, string> = {
   "/prospeccao": "Prospecção",
   "/pedidos": "Pedidos",
   "/estoque": "Estoque",
+  "/estoque/torrado": "Café torrado",
   "/producao": "Produção",
   "/financeiro": "Financeiro",
   "/notas-entrada": "Notas",

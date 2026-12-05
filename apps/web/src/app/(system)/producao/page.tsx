@@ -318,6 +318,8 @@ const mapProductionOrder = (
     },
     costs,
     wipAvailableKg: Number(row.wipAvailableKg ?? 0),
+    wipPhysicalKg: Number(row.wipPhysicalKg ?? 0),
+    wipReservedKg: Number(row.wipReservedKg ?? 0),
     wipAvailableCost: Number(row.wipAvailableCost ?? 0),
     resourceUsages: resourceUsages.map((item) => {
       const resource = item.resource as Record<string, unknown> | undefined;
@@ -2859,7 +2861,9 @@ export default function ProductionPage() {
                         {number.format(order.costs.roastedOutputKg)} kg
                       </p>
                       <small className="mt-1 block text-stone-500">
-                        Empacotado: {number.format(order.costs.finishedOutputKg)} kg
+                        {order.costs.roastedOutputKg > 0
+                          ? <>Usado: {number.format(Math.max(0, order.costs.roastedOutputKg - (order.wipPhysicalKg ?? 0)))} kg · Livre: {number.format(order.wipAvailableKg ?? 0)} kg{(order.wipReservedKg ?? 0) > 0.0005 ? ` · Reservado: ${number.format(order.wipReservedKg ?? 0)} kg` : ""}</>
+                          : <>Empacotado: {number.format(order.costs.finishedOutputKg)} kg</>}
                       </small>
                     </span>
                     <span>

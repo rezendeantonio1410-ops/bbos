@@ -14,6 +14,12 @@ import {
   groupRoastedStockByLine,
   type RoastedStockRow,
 } from "./roasted-stock-by-line";
+import {
+  buildRoastedLots,
+  type RoastedLotRow,
+  type RoastedMovementRow,
+  type RoastedReservationRow,
+} from "./roasted-lots";
 
 @Controller("operations-flow")
 export class OperationsFlowController {
@@ -57,6 +63,64 @@ export class OperationsFlowController {
       'SELECT w.*, GREATEST(w."availableKg"-w."reservedKg",0)::float AS "allocatableKg", po.code AS "productionOrderCode", po."productName", po.sku, pb.code AS "batchCode" FROM "RoastedWipLot" w JOIN "ProductionOrder" po ON po.id=w."productionOrderId" JOIN "ProductionBatch" pb ON pb.id=w."productionBatchId" WHERE w."companyId"=$1 ORDER BY w."producedAt" DESC',
       actor.companyId,
     );
+  }
+
+  /** Café torrado a granel por torra: entrou, usado em pedidos, reservado (para quem) e livre. */
+  @Get("roasted-lots")
+  async roastedLots(@Req() request: any) {
+    const actor = await this.actor(request);
+    // Torras com saldo e as dos últimos 60 dias (para ver para onde o café foi).
+    const lots = await this.db.$queryRawUnsafe<RoastedLotRow[]>(
+      `WITH scope AS (
+         SELECT DISTINCT w."productionOrderId" AS id
+           FROM "RoastedWipLot" w
+          WHERE w."companyId"=$1
+            AND (w."availableKg">0.0005 OR w."producedAt">=NOW()-INTERVAL '60 days')
+       )
+       SELECT po.id AS "opId",po.code AS "opCode",p.name AS "coffeeName",po."roastPurpose"::text AS purpose,
+              pl.name AS "lineName",pl.code::text AS "lineCode",pl."sortOrder" AS "lineSortOrder",
+              to_char(w."producedAt" AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"') AS "producedAt",
+              w."producedKg"::float AS "producedKg",w."availableKg"::float AS "availableKg",w."reservedKg"::float AS "reservedKg"
+         FROM "RoastedWipLot" w
+         JOIN scope ON scope.id=w."productionOrderId"
+         JOIN "ProductionOrder" po ON po.id=w."productionOrderId"
+         JOIN "ProductVariant" pv ON pv.id=COALESCE(w."productVariantId",po."productVariantId")
+         JOIN "Product" p ON p.id=pv."productId"
+         JOIN "ProductLine" pl ON pl.id=p."productLineId"
+        WHERE w."companyId"=$1`,
+      actor.companyId,
+    );
+    const ids = [...new Set(lots.map((row) => row.opId))];
+    if (!ids.length) return buildRoastedLots([], [], []);
+    const [reservations, movements] = await Promise.all([
+      this.db.$queryRawUnsafe<RoastedReservationRow[]>(
+        `SELECT w."productionOrderId" AS "opId",so.id AS "orderId",so.code AS "orderCode",c.name AS "customerName",
+                SUM(GREATEST(a."quantityKg"-a."consumedKg",0))::float AS kg
+           FROM "RoastedWipReservationAllocation" a
+           JOIN "RoastedWipReservation" r ON r.id=a."reservationId"
+           JOIN "RoastedWipLot" w ON w.id=a."wipLotId"
+           JOIN "SalesOrder" so ON so.id=r."salesOrderId"
+           LEFT JOIN "Customer" c ON c.id=so."customerId"
+          WHERE a."companyId"=$1 AND w."productionOrderId"=ANY($2::text[])
+            AND r.status::text IN ('PENDING','PARTIAL','RESERVED')
+          GROUP BY w."productionOrderId",so.id,so.code,c.name`,
+        actor.companyId,
+        ids,
+      ),
+      this.db.$queryRawUnsafe<RoastedMovementRow[]>(
+        `SELECT w."productionOrderId" AS "opId",m.type::text AS type,m."quantityKg"::float AS kg,
+                to_char(m."occurredAt" AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"') AS "occurredAt",
+                so.id AS "orderId",so.code AS "orderCode",m.reason
+           FROM "RoastedWipMovement" m
+           JOIN "RoastedWipLot" w ON w.id=m."wipLotId"
+           LEFT JOIN "SalesOrderItem" soi ON soi.id=m.metadata->>'salesOrderItemId'
+           LEFT JOIN "SalesOrder" so ON so.id=soi."salesOrderId"
+          WHERE w."companyId"=$1 AND w."productionOrderId"=ANY($2::text[])`,
+        actor.companyId,
+        ids,
+      ),
+    ]);
+    return buildRoastedLots(lots, reservations, movements);
   }
 
   @Get("roasted-stock-by-line")

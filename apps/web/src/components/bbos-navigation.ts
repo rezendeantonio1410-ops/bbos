@@ -394,6 +394,14 @@ export const bbosNavigation: BbosNavGroup[] = [
         keywords: ["saldo", "torrado", "granel", "produto acabado"],
       },
       {
+        href: "/estoque/torrado",
+        label: "Café torrado a granel",
+        description: "Cada torra: usado, reservado e livre",
+        icon: Flame,
+        roles: ["ADMIN", "EXECUTIVE", "INDUSTRIAL"],
+        keywords: ["torrado", "granel", "torra", "saldo"],
+      },
+      {
         href: "/produtos",
         label: "Produtos",
         description: "SKU, apresentação, custo e disponibilidade",

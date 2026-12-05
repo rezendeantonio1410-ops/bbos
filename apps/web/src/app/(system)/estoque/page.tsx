@@ -1039,10 +1039,10 @@ export default function InventoryPage() {
             </p>
           </div>
           <Link
-            href="/producao/controle"
+            href="/estoque/torrado"
             className="inline-flex items-center gap-2 text-sm font-semibold text-forest-700 hover:text-forest-900"
           >
-            Ver lotes de torra
+            Ver cada torra
             <ArrowRight size={15} />
           </Link>
         </div>

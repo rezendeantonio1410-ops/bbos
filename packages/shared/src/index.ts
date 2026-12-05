@@ -665,6 +665,9 @@ export type ProductionOrderView = {
   packaging?: PackagingRecord;
   costs: ProductionCostInput;
   wipAvailableKg?: number;
+  /** Café torrado desta OP ainda no estoque (com ou sem reserva). */
+  wipPhysicalKg?: number;
+  wipReservedKg?: number;
   wipAvailableCost?: number;
   resourceUsages?: ProductionResourceUsageRecord[];
   traceability: Array<{
