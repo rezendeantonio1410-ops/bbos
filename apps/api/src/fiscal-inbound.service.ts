@@ -91,7 +91,8 @@ export class FiscalInboundService {
               ABS(p."totalValue"-$3::numeric) AS "valueDifference"
          FROM "GreenCoffeePurchase" p
         WHERE p."companyId"=$1 AND p."supplierId"=$2
-          AND p.status NOT IN ('CANCELLED','REJECTED')
+          AND p.status::text <> 'CANCELLED'
+          AND p."approvalStatus"::text <> 'REJECTED'
         ORDER BY ABS(p."totalValue"-$3::numeric),p."purchasedAt" DESC LIMIT 12`,
       companyId, document.supplierId, Number(document.totalAmount ?? 0),
     );
