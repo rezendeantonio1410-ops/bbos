@@ -26,6 +26,15 @@ test("torra pronta e ainda não embalada atende o pedido", () => {
   assert.deepEqual(plan!.readyOp, { id: "op", code: "OP-1", kind: "ROASTED", availableKg: 25.2 });
 });
 
+test("torra já usada em outros pedidos não aparece como pronta", () => {
+  const used = buildPackagingPlan([item], [op({ status: "ROASTED", roastedKg: 42.5, wipConsumedKg: 42.5 })])[0]!;
+  assert.equal(used.state, "NEEDS_ROAST");
+  assert.equal(used.readyOp, null);
+  assert.equal(used.roastingOp, null);
+  const partly = buildPackagingPlan([item], [op({ status: "ROASTED", roastedKg: 42.5, wipConsumedKg: 10, wipKg: 32.5 })])[0]!;
+  assert.equal(partly.readyOp, null);
+});
+
 test("saldo torrado de OP concluída atende; saldo pequeno não", () => {
   assert.equal(buildPackagingPlan([item], [op({ wipKg: 26 })])[0]!.readyOp?.kind, "WIP");
   const short = buildPackagingPlan([item], [op({ wipKg: 5.25 })])[0]!;
