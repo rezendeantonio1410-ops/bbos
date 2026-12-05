@@ -71,6 +71,10 @@ export const CONTROLLER_ROLE_POLICY: Readonly<
   Record<string, readonly BbosRole[]>
 > = {
   AuthController: AUTHENTICATED,
+  // Espaço do contador: fechamento do mês (leitura).
+  AccountingController: ACCOUNTING_READ,
+  // Convite e troca de senha: rotas públicas (o link assinado é a credencial).
+  StaffPasswordController: [],
   // Public Receita Federal data used to pre-fill registrations (BBOS and partner portal).
   CnpjRegistryController: AUTHENTICATED,
   NotificationsController: ALL,

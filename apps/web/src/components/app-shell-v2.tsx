@@ -131,6 +131,7 @@ const salesRestrictedPrefixes = [
 ] as const;
 
 const accountantAllowedRoutes = new Set([
+  "/contabilidade",
   "/financeiro",
   "/financeiro/receber",
   "/financeiro/pagar",
@@ -247,7 +248,7 @@ export function AppShellV2({ children }: { children: ReactNode }) {
   const mobileExitHref = useMemo(() => {
     const defaultLanding =
       sessionUser?.role === "ACCOUNTANT"
-        ? (mobileQuickLinks[0]?.href ?? "/financeiro")
+        ? (mobileQuickLinks[0]?.href ?? "/contabilidade")
         : sessionUser?.role === "EXPORT_OPERATOR"
           ? "/exportacoes"
           : "/home";
@@ -343,7 +344,7 @@ export function AppShellV2({ children }: { children: ReactNode }) {
       !accountantAllowedRoutes.has(pathname) &&
       !accountantAllowedPrefixes.some((prefix) => pathname.startsWith(prefix))
     )
-      router.replace("/financeiro");
+      router.replace("/contabilidade");
   }, [pathname, router, sessionState, sessionUser?.role]);
 
   useEffect(() => {

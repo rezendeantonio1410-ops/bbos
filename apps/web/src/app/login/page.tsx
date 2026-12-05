@@ -51,6 +51,11 @@ async function fetchWithTimeout(
 
 export default function LoginPage() {
   const [email, setEmail] = useState("");
+  // Vindo do convite ou do "Esqueci minha senha", o e-mail já chega preenchido.
+  useEffect(() => {
+    const fromLink = new URLSearchParams(window.location.search).get("email");
+    if (fromLink) setEmail(fromLink);
+  }, []);
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -165,7 +170,7 @@ export default function LoginPage() {
           ? safeReturnTo
           : "/parceiro"
         : isAccountant
-          ? "/financeiro"
+          ? "/contabilidade"
           : isExportOperator
             ? safeReturnTo?.startsWith("/exportacoes")
               ? safeReturnTo
@@ -345,8 +350,14 @@ export default function LoginPage() {
               </span>
             </label>
             <label className="block">
-              <span className="text-xs font-semibold text-stone-700">
+              <span className="flex items-center justify-between text-xs font-semibold text-stone-700">
                 Senha
+                <a
+                  href={`/definir-senha${email.trim() ? `?email=${encodeURIComponent(email.trim())}` : ""}`}
+                  className="font-semibold text-[#0a6ed1] hover:underline"
+                >
+                  Esqueci minha senha
+                </a>
               </span>
               <span className="mt-2 flex items-center gap-3 rounded-xl border bg-stone-50 px-4 py-3.5 focus-within:border-forest-700">
                 <LockKeyhole size={17} className="text-stone-400" />

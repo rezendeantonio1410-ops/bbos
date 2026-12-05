@@ -42,6 +42,9 @@ export default function UsersPage() {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  // Padrão: convite por e-mail (a pessoa cria a própria senha). Senha temporária fica como alternativa.
+  const [sendInvite, setSendInvite] = useState(true);
+  const [inviting, setInviting] = useState<string | null>(null);
   const [role, setRole] = useState("ADMIN");
   const [resetTarget, setResetTarget] = useState<UserRow | null>(null);
   const [resetPassword, setResetPassword] = useState("");
@@ -91,13 +94,19 @@ export default function UsersPage() {
         method: "POST",
         headers: { "content-type": "application/json" },
         credentials: "include",
-        body: JSON.stringify({ name, email, password, role }),
+        body: JSON.stringify(
+          sendInvite ? { name, email, role, invite: true } : { name, email, password, role },
+        ),
       });
       const body = await response.json().catch(() => ({}));
       if (!response.ok)
         throw new Error(body?.message ?? "Não foi possível criar o acesso.");
       setDone(
-        `${body.name} já pode acessar o BBOS com o e-mail ${body.email}.`,
+        sendInvite
+          ? body.invite?.sent
+            ? `Convite enviado para ${body.email}. O link vale por 48 horas.`
+            : `Acesso criado, mas o convite não saiu (${body.invite?.error ?? "erro no envio"}). Use “Reenviar convite”.`
+          : `${body.name} já pode acessar o BBOS com o e-mail ${body.email}.`,
       );
       await load();
     } catch (caught) {
@@ -108,6 +117,28 @@ export default function UsersPage() {
       );
     } finally {
       setSaving(false);
+    }
+  };
+
+  const resendInvite = async (user: UserRow) => {
+    setInviting(user.id);
+    setError("");
+    setDone("");
+    try {
+      const response = await fetch(`/api/admin/users/${user.id}/invite`, {
+        method: "POST",
+        credentials: "include",
+      });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok)
+        throw new Error(body?.message ?? "Não foi possível enviar o convite.");
+      setDone(`Convite enviado para ${body.email}. O link vale por 48 horas.`);
+    } catch (caught) {
+      setError(
+        caught instanceof Error ? caught.message : "Não foi possível enviar o convite.",
+      );
+    } finally {
+      setInviting(null);
     }
   };
 
@@ -300,6 +331,14 @@ export default function UsersPage() {
                     )}
                     <button
                       type="button"
+                      disabled={inviting === user.id || !user.active}
+                      onClick={() => void resendInvite(user)}
+                      className="mt-2 block text-xs font-semibold text-[#0a6ed1] hover:underline disabled:opacity-50"
+                    >
+                      {inviting === user.id ? "Enviando…" : "Reenviar convite"}
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => openPasswordReset(user)}
                       className="mt-2 text-xs font-semibold text-violet-700 hover:text-violet-900"
                     >
@@ -380,6 +419,19 @@ export default function UsersPage() {
                 </p>
               )}
             </Label>
+            <Label title="Como a pessoa recebe o acesso">
+              <div className="grid gap-2 text-sm">
+                <label className="flex items-start gap-2">
+                  <input type="radio" checked={sendInvite} onChange={() => setSendInvite(true)} className="mt-1" />
+                  <span><b>Convite por e-mail</b> <span className="text-stone-500">· recomendado. A pessoa cria a própria senha pelo link (vale 48 h).</span></span>
+                </label>
+                <label className="flex items-start gap-2">
+                  <input type="radio" checked={!sendInvite} onChange={() => setSendInvite(false)} className="mt-1" />
+                  <span><b>Senha temporária</b> <span className="text-stone-500">· você define e passa por telefone.</span></span>
+                </label>
+              </div>
+            </Label>
+            {!sendInvite && (
             <Label title="Senha temporária">
               <div className="relative">
                 <KeyRound
@@ -399,6 +451,7 @@ export default function UsersPage() {
                 Mínimo de 8 caracteres, com letras e pelo menos um número. Nunca reutilize uma senha pessoal.
               </p>
             </Label>
+            )}
           </div>
           {error && (
             <div className="mt-4 rounded-xl bg-red-50 p-3 text-sm text-red-700">
@@ -417,7 +470,7 @@ export default function UsersPage() {
             onClick={() => void create()}
             className="mt-5 w-full rounded-xl bg-stone-950 px-4 py-3 text-sm font-semibold text-white disabled:opacity-50"
           >
-            {saving ? "Criando acesso…" : "Criar acesso"}
+            {saving ? "Criando acesso…" : sendInvite ? "Criar acesso e enviar convite" : "Criar acesso"}
           </button>
           <div className="mt-4 flex gap-2 rounded-2xl bg-violet-50 p-3 text-xs leading-5 text-violet-900">
             <ShieldCheck size={17} className="mt-0.5 shrink-0" />

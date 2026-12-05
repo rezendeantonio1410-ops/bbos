@@ -1,3 +1,4 @@
+import { renderStaffPasswordEmail } from "./staff-access-email";
 import { Injectable } from "@nestjs/common";
 import { prisma } from "@bbos/database";
 import {
@@ -123,6 +124,20 @@ export class CustomerNotificationService {
       destination: row.destination,
       subject: `${payload.title} · pedido ${payload.orderCode}`,
       html: renderCustomerEmail(payload, this.emailAssets()),
+    });
+  }
+
+  async sendStaffPasswordLink(
+    destination: string,
+    payload: Parameters<typeof renderStaffPasswordEmail>[0],
+  ) {
+    return this.sendTransactionalEmail({
+      destination,
+      subject:
+        payload.purpose === "INVITE"
+          ? "Seu acesso ao BBOS · Bispo Coffees"
+          : "Troca de senha do BBOS · Bispo Coffees",
+      html: renderStaffPasswordEmail(payload, this.emailAssets()),
     });
   }
 

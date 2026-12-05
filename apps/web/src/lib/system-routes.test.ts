@@ -111,7 +111,7 @@ test("atalhos móveis respeitam o perfil e deixam o menu completo como saída se
   );
   assert.deepEqual(
     mobileNavigationForRole("ACCOUNTANT").map((item) => item.href),
-    ["/financeiro", "/notas-entrada", "/custos", "/clientes"],
+    ["/contabilidade", "/financeiro", "/notas-entrada", "/custos"],
   );
   assert.deepEqual(mobileNavigationForRole("FUTURE_ROLE"), []);
 });
@@ -126,6 +126,7 @@ test("contabilidade recebe somente áreas de consulta fiscal e financeira", () =
     "/clientes",
     "/notas-entrada",
     "/financeiro",
+    "/contabilidade",
     "/custos",
     "/vendas",
   ]);
