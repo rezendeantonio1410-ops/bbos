@@ -102,11 +102,15 @@ export function coffeeCosts(coffees: Array<{ coffeeId: string; coffeeName: strin
   return { average, costs };
 }
 
-export type SaleItemRow = { orderId: string; channel: string; coffeeId: string | null; coffeeName: string | null; units: number; kg: number; revenue: number; packagingSupplied?: boolean };
+export type SaleItemRow = { orderId: string; channel: string; coffeeId: string | null; coffeeName: string | null; units: number; kg: number; revenue: number; packagingSupplied?: boolean; packagingUnitCost?: number | null };
 
-/** Custo de embalagem do item: zero quando o cliente fornece a embalagem (Signa). */
-export const itemPackagingCost = (item: { units: number; packagingSupplied?: boolean }, packagingPerUnit: number) =>
-  item.packagingSupplied ? 0 : item.units * packagingPerUnit;
+/**
+ * Custo de embalagem do item: zero quando o cliente fornece a embalagem (Signa);
+ * senão o custo cadastrado na apresentação (1 kg, 500 g com ou sem válvula, 250 g)
+ * e, sem cadastro, o custo médio das embalagens usadas.
+ */
+export const itemPackagingCost = (item: { units: number; packagingSupplied?: boolean; packagingUnitCost?: number | null }, packagingPerUnit: number) =>
+  item.packagingSupplied ? 0 : item.units * (Number(item.packagingUnitCost ?? 0) > 0 ? Number(item.packagingUnitCost) : packagingPerUnit);
 
 type Bucket = { name: string; revenue: number; kg: number; cost: number; orders: Set<string>; estimatedRevenue: number; uncostedRevenue: number };
 const bucket = (name: string): Bucket => ({ name, revenue: 0, kg: 0, cost: 0, orders: new Set(), estimatedRevenue: 0, uncostedRevenue: 0 });

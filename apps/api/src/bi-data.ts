@@ -30,6 +30,7 @@ export function loadSaleItems(db: Db, companyId: string, since: Date, until: Dat
                 i.quantity::float AS units,
                 (i.quantity*COALESCE(v."netWeightGrams",0)/1000.0)::float AS kg,
                 i."totalAmount"::float AS revenue,
+                COALESCE(v."packagingCost",0)::float AS "packagingUnitCost",
                 -- Pedido da Signa: a embalagem vem do cliente, custo zero para a Bispo.
                 (LOWER(TRIM(COALESCE(oc.name,'')))='signa coffee' OR
                  (sp."portalAccessLevel"='DISTRIBUTOR' AND LOWER(TRIM(COALESCE(sp.name,'')))='signa coffee')) AS "packagingSupplied"

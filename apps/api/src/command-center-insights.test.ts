@@ -152,3 +152,16 @@ test("monthCostTotals não cobra embalagem quando o cliente fornece (Signa)", ()
   assert.equal(totals.packaging, 4.64);
   assert.equal(totals.coffee, 330);
 });
+
+test("monthCostTotals: embalagem sem válvula do hospital custa menos que a box pouch", () => {
+  const costs = new Map([["cafe-a", { costPerRoastedKg: 30 }]]);
+  const totals = monthCostTotals(
+    [
+      { coffeeId: "cafe-a", kg: 5, units: 10, revenue: 500, packagingUnitCost: 1.1 },
+      { coffeeId: "cafe-a", kg: 5, units: 10, revenue: 500, packagingUnitCost: 2.8 },
+    ],
+    costs,
+    2.32,
+  );
+  assert.equal(Math.round(totals.packaging * 100) / 100, 39);
+});

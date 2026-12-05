@@ -98,3 +98,11 @@ test("margem por café: embalagem fornecida pelo cliente custa zero", async () =
   assert.equal(itemPackagingCost({ units: 40, packagingSupplied: true }, 2.32), 0);
   assert.equal(itemPackagingCost({ units: 40 }, 2.5), 100);
 });
+
+test("margem por café: usa o custo da embalagem cadastrado no produto", async () => {
+  const { itemPackagingCost } = await import("./business-intelligence");
+  assert.equal(itemPackagingCost({ units: 10, packagingUnitCost: 1.1 }, 2.32), 11);
+  assert.equal(itemPackagingCost({ units: 10, packagingUnitCost: 2.1 }, 2.32), 21);
+  assert.equal(itemPackagingCost({ units: 10, packagingUnitCost: 0 }, 2.32), 23.2);
+  assert.equal(itemPackagingCost({ units: 10, packagingUnitCost: 2.8, packagingSupplied: true }, 2.32), 0);
+});
