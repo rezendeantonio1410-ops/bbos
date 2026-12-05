@@ -215,7 +215,7 @@ export function PlanningAssistant({ focus }: { focus?: "result" } = {}) {
       {error && <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[12.5px] text-red-700">{error}</p>}
       {result.warnings.map((w) => <p key={w} className="rounded-lg border border-[#f5c48a] bg-[#fff8ef] px-3 py-2 text-[12.5px]"><b className="text-[#e76500]">Atenção: </b>{w}</p>)}
 
-      {focus === "result" && <CostBasis a={a} data={data} />}
+      {focus === "result" && <CostBasis a={a} data={data} update={update} dirty={dirty} busy={busy} onSave={() => void save()} />}
       {(focus === "result" || tab === "dre") && <DreTab a={a} result={result} data={data} />}
       {!focus && <>
       {tab === "receita" && <RevenueTab a={a} update={update} result={result} data={data} />}
@@ -253,7 +253,7 @@ function Num({ value, onChange, suffix, prefix, width = "w-28", label, step }: {
 }
 
 /** De onde vêm os custos fixos da projeção, e o que ainda falta informar. */
-function CostBasis({ a, data }: { a: PlanningAssumptions; data: PlanningData }) {
+function CostBasis({ a, data, update, dirty, busy, onSave }: { a: PlanningAssumptions; data: PlanningData; update: (patch: Partial<PlanningAssumptions>) => void; dirty: boolean; busy: string; onSave: () => void }) {
   const items = data.history.fixedItems ?? [];
   const total = items.reduce((t, f) => t + f.monthly, 0);
   const missing = [
@@ -262,7 +262,12 @@ function CostBasis({ a, data }: { a: PlanningAssumptions; data: PlanningData }) 
   ];
   return (
     <Panel title="Custos fixos usados" sub="Do seu cadastro de despesas fixas; categorias sem cadastro entram pela média dos últimos 90 dias.">
-      {missing.length > 0 && <p className="mb-2 rounded-lg border border-[#f5c48a] bg-[#fff8ef] px-3 py-2 text-[12.5px]"><b className="text-[#e76500]">Falta informar: </b>{missing.join(" e ")}. Sem isso o resultado sai maior do que o real. <a href="/bi?aba=assistente" className="font-bold text-[#0a6ed1] hover:underline">Preencher no assistente</a></p>}
+      {missing.length > 0 && <p className="mb-2 rounded-lg border border-[#f5c48a] bg-[#fff8ef] px-3 py-2 text-[12.5px]"><b className="text-[#e76500]">Falta informar: </b>{missing.join(" e ")}. Sem isso o resultado sai maior do que o real.</p>}
+      <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border border-[#d9e1e8] bg-[#fafbfc] px-3 py-2 text-[12.5px]">
+        <span className="flex items-center gap-2 font-semibold">Pró-labore por mês <Num label="Pró-labore por mês" prefix="R$" width="w-36" value={a.proLaboreMonthly} onChange={(v) => update({ proLaboreMonthly: v })} /></span>
+        <span className="text-[#556b82]">Equipe: {a.people.length ? `${a.people.length} pessoa(s)` : "nenhuma cadastrada"} · <a href="/bi?aba=assistente" className="font-bold text-[#0a6ed1] hover:underline">{a.people.length ? "Editar salários" : "Adicionar salários"}</a></span>
+        <button type="button" disabled={!dirty || !!busy} onClick={onSave} className="ml-auto inline-flex min-h-8 items-center gap-1.5 rounded-lg bg-[#0e191d] px-3 text-[12px] font-bold text-white disabled:opacity-40"><Save size={13} />{busy === "save" ? "Salvando…" : "Salvar"}</button>
+      </div>
       {items.length > 0 ? (
         <div className="-mx-4 overflow-x-auto sm:-mx-5">
           <table className="w-full min-w-[520px] text-[12px]">
