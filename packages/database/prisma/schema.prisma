@@ -488,6 +488,7 @@ model Company {
   storefrontMediaAssets        StorefrontMediaAsset[]
   customerVisits               CustomerVisit[]
   customerTaxIdSuggestions     CustomerTaxIdSuggestion[]
+  payableAttachments           PayableAttachment[]
 }
 
 /// Recoverable archive for narrowly scoped production data cleanups.
@@ -2361,6 +2362,7 @@ model AccountsPayable {
   @@index([costCenterId, dueDate])
   @@index([purchaseId, dueDate])
   @@index([storefrontPartnerId, dueDate])
+  attachments                PayableAttachment[]
 }
 
 model Payment {
@@ -2795,4 +2797,22 @@ model CostTariff {
 
   @@index([companyId, type, validFrom])
   @@index([costCenterId, active])
+}
+
+/// Documento da despesa (fatura, recibo, boleto, NF em PDF) anexado à conta a pagar.
+model PayableAttachment {
+  id                String          @id @default(cuid())
+  companyId         String
+  company           Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  accountsPayableId String
+  accountsPayable   AccountsPayable @relation(fields: [accountsPayableId], references: [id], onDelete: Cascade)
+  fileName          String
+  mimeType          String
+  sizeBytes         Int
+  data              Bytes
+  uploadedById      String?
+  uploadedByName    String?
+  createdAt         DateTime        @default(now())
+
+  @@index([companyId, accountsPayableId])
 }

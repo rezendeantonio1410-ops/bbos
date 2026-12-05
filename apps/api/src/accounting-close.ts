@@ -186,7 +186,7 @@ export function closeChecklist(input: {
     {
       key: "payables",
       label: "Contas pagas",
-      detail: `${input.payables.paid} pagas · ${input.payables.paid - input.payables.withoutDocument} com comprovante`,
+      detail: `${input.payables.paid} pagas · ${input.payables.paid - input.payables.withoutDocument} com documento`,
       state: input.payables.withoutDocument ? "BLOCKED" : "OK",
       amount: input.payables.amount,
     },
