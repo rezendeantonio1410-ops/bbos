@@ -620,7 +620,7 @@ export function AppShellV2({ children }: { children: ReactNode }) {
       className="min-h-screen bg-[var(--surface-page)] text-[var(--bbos-text-primary)]"
     >
       <aside className="fixed inset-y-0 left-0 z-30 hidden w-60 border-r bg-[var(--surface-sidebar)] lg:block">
-        <Sidebar />
+        {Sidebar({})}
       </aside>
       {mobileOpen && (
         <div className="fixed inset-0 z-50 lg:hidden">
@@ -630,7 +630,7 @@ export function AppShellV2({ children }: { children: ReactNode }) {
             onClick={() => setMobileOpen(false)}
           />
           <aside className="relative h-full w-[min(88vw,320px)] bg-[var(--surface-sidebar)] shadow-xl">
-            <Sidebar mobile />
+            {Sidebar({ mobile: true })}
           </aside>
           <button
             type="button"
