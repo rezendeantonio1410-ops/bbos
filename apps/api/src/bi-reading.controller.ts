@@ -406,7 +406,9 @@ export class BiReadingController {
     const from = new Date(Date.UTC(local.getUTCFullYear(), local.getUTCMonth() - 12, 1, 3));
     const until = new Date(Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), 1, 3));
     const keyOf = (d: Date) => new Date(new Date(d).getTime() - 3 * 3_600_000).toISOString().slice(0, 7);
-    const [orders, ml, scenarios] = await Promise.all([
+    const yearStart = new Date(Date.UTC(base.year, 0, 1, 3));
+    const yearEnd = new Date(Date.UTC(base.year + 1, 0, 1, 3));
+    const [orders, ml, scenarios, firstSale, payables] = await Promise.all([
       this.database.$queryRawUnsafe<Array<{ at: Date; revenue: number; segment: string | null; partner: boolean; web: boolean }>>(
         `SELECT o."orderedAt" AS at,o."totalAmount"::float AS revenue,c.segment,
                 (EXISTS (SELECT 1 FROM "StorefrontPartnerCustomer" l JOIN "User" pu ON pu."storefrontPartnerId"=l."partnerId"
@@ -425,6 +427,14 @@ export class BiReadingController {
         `SELECT id,name,kind,status,assumptions,"appliedAt","updatedByName","updatedAt" FROM "PlanningScenario"
           WHERE "companyId"=$1 AND year=$2 ORDER BY CASE kind WHEN 'BASE' THEN 0 WHEN 'OPTIMISTIC' THEN 1 WHEN 'PESSIMISTIC' THEN 2 ELSE 3 END,name`,
         companyId, base.year).catch(() => []),
+      this.database.$queryRawUnsafe<Array<{ first: Date | null }>>(
+        `SELECT MIN(o."orderedAt") AS first FROM "SalesOrder" o WHERE o."companyId"=$1 AND o."orderType"='COMMERCIAL' AND o.status::text<>'CANCELLED'`, companyId).catch(() => []),
+      // Despesas lançadas no ano (mesmos filtros das despesas fixas), por mês.
+      this.database.$queryRawUnsafe<Array<{ month: number; category: string; total: number }>>(
+        `SELECT EXTRACT(MONTH FROM ("dueDate" - interval '3 hours'))::int AS month,category,SUM(amount)::float AS total FROM "AccountsPayable"
+          WHERE "companyId"=$1 AND "dueDate">=$2 AND "dueDate"<$3 AND status::text<>'CANCELLED'
+            AND category NOT IN ('COMPRA_CAFE_VERDE','Embalagens','COMISSAO_VENDA','Comissões') AND category NOT ILIKE 'Frete%'
+          GROUP BY 1,2`, companyId, yearStart, yearEnd).catch(() => []),
     ]);
     // Receita por canal em cada mês-calendário (jan..dez) dos últimos 12 meses fechados.
     const byChannel = new Map<string, number[]>();
@@ -441,13 +451,33 @@ export class BiReadingController {
       return { key: label, label, revenue12m: Math.round(revenue), sharePercent: total12 > 0 ? Math.round((revenue / total12) * 1000) / 10 : 0, monthly: monthly.map((v) => Math.round(v)), seasonality: seasonalityFromHistory(monthly) };
     }).sort((a, b) => b.revenue12m - a.revenue12m);
     const totalMonthly = Array.from({ length: 12 }, (_, i) => channels.reduce((t, c) => t + (c.monthly[i] ?? 0), 0));
+    // Com menos de 12 meses de histórico, a "sazonalidade" seria só o crescimento: usa meses iguais.
+    const monthsWithData = totalMonthly.filter((v) => v > 0).length;
+    const flat = Array.from({ length: 12 }, () => 100);
+    if (monthsWithData < 12) for (const c of channels) c.seasonality = flat;
+    // Realizado do ano escolhido: receita dos meses passados e despesas lançadas.
+    const thisYear = local.getUTCFullYear();
+    const currentMonth = base.year < thisYear ? 13 : base.year > thisYear ? 0 : local.getUTCMonth() + 1;
+    const first = firstSale[0]?.first ? new Date(new Date(firstSale[0].first).getTime() - 3 * 3_600_000) : null;
+    const firstDataMonth = !first ? 13 : first.getUTCFullYear() < base.year ? 0 : first.getUTCFullYear() > base.year ? 13 : first.getUTCMonth() + 1;
+    const isMarketing = (c: string) => /marketing|consultoria|publicidade/i.test(c);
+    const actualMonths = base.months.map((m, i) => {
+      const rows = payables.filter((p) => p.month === i + 1);
+      return {
+        month: i + 1,
+        revenue: m.executedRevenue,
+        expenses: Math.round(rows.filter((p) => !isMarketing(p.category)).reduce((t, p) => t + p.total, 0)),
+        marketing: Math.round(rows.filter((p) => isMarketing(p.category)).reduce((t, p) => t + p.total, 0)),
+      };
+    });
     return {
       year: base.year,
       history: {
         window: "últimos 12 meses fechados",
         revenue12m: Math.round(total12),
+        monthsWithData,
         monthly: totalMonthly,
-        seasonality: seasonalityFromHistory(totalMonthly),
+        seasonality: monthsWithData < 12 ? flat : seasonalityFromHistory(totalMonthly),
         channels,
         marginPercent: base.stress.marginPercent,
         marginParts: base.stress.marginParts,
@@ -458,6 +488,7 @@ export class BiReadingController {
         previousYear: base.months.map((m) => m.previousRevenue),
         baseline: base.baseline,
       },
+      actuals: { firstDataMonth, currentMonth, months: actualMonths },
       scenarios: scenarios.map((x) => ({ ...x, assumptions: sanitizeAssumptions(x.assumptions), appliedAt: x.appliedAt ? new Date(x.appliedAt).toISOString() : null, updatedAt: new Date(x.updatedAt).toISOString() })),
     };
   }
