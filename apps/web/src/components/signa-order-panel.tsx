@@ -54,13 +54,24 @@ export function SignaOrderPanel({ order, stageLabel, events, onClose }: { order:
   return (
     <div className="fixed inset-0 z-50 flex justify-end bg-black/25" onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}>
       <aside role="dialog" aria-modal="true" aria-labelledby="order-panel-title" className="flex h-full w-full max-w-[30rem] flex-col bg-white shadow-2xl motion-safe:animate-[slideIn_.22s_ease]">
-        <div className="flex items-start justify-between gap-3 border-b border-[#ececE7] px-5 py-4">
-          <div>
+        <div className="flex shrink-0 flex-wrap items-start justify-between gap-3 border-b border-[#ececE7] px-5 py-4">
+          <div className="min-w-0 flex-1">
             <p className="text-[11px] font-semibold uppercase tracking-[.14em] text-[#6b6b66]">Pedido</p>
             <h2 id="order-panel-title" className="font-display text-xl font-semibold text-[#0A0A0A]">{order.code}</h2>
             <p className="mt-0.5 text-xs text-[#6b6b66]">{new Date(order.orderedAt).toLocaleDateString("pt-BR", { dateStyle: "long" })}</p>
           </div>
           <button ref={closeRef} type="button" onClick={onClose} aria-label="Fechar detalhes" className="grid size-10 place-items-center rounded-lg hover:bg-[#f4f4f1]"><X size={18} aria-hidden /></button>
+          {order.invoiceStatus === "AUTHORIZED" && order.invoicePdfAvailable && (
+            <a
+              href={`/api/partner-portal/orders/${order.id}/invoice/pdf`}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-l from-blue-700 to-emerald-700 px-4 py-3 text-base font-semibold text-white shadow-md transition hover:from-blue-800 hover:to-emerald-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
+            >
+              <FileText size={20} aria-hidden />
+              Ver nota fiscal{order.invoiceNumber ? ` ${order.invoiceNumber}` : ""}
+            </a>
+          )}
         </div>
 
         <div className="flex-1 space-y-5 overflow-y-auto px-5 py-4">
@@ -101,9 +112,7 @@ export function SignaOrderPanel({ order, stageLabel, events, onClose }: { order:
           <section aria-label="Documentos e pagamento" className="space-y-2">
             <h3 className="font-display text-sm font-semibold">Documentos e pagamento</h3>
             <div className="flex flex-wrap gap-2">
-              {order.invoiceStatus === "AUTHORIZED" && order.invoicePdfAvailable
-                ? <a href={`/api/partner-portal/orders/${order.id}/invoice/pdf`} target="_blank" rel="noreferrer" className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-[#e2e2dd] px-3 text-sm font-medium hover:bg-[#f7f7f4]"><FileText size={16} aria-hidden /> Nota fiscal{order.invoiceNumber ? ` ${order.invoiceNumber}` : ""}</a>
-                : <span className="text-sm text-[#6b6b66]">Nota fiscal ainda não emitida.</span>}
+              {!(order.invoiceStatus === "AUTHORIZED" && order.invoicePdfAvailable) && <span className="text-sm text-[#6b6b66]">Nota fiscal ainda não emitida.</span>}
               {order.billingAvailable && <a href={`/api/partner-portal/orders/${order.id}/billing/pdf`} target="_blank" rel="noreferrer" className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-[#e2e2dd] px-3 text-sm font-medium hover:bg-[#f7f7f4]"><FileText size={16} aria-hidden /> Cobrança</a>}
             </div>
             {order.pixAvailable && <SignaPixButton orderId={order.id} orderCode={order.code} />}
