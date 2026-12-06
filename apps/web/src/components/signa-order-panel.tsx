@@ -51,6 +51,7 @@ export function SignaOrderPanel({ order, stageLabel, events, onClose }: { order:
 
   const step = ORDER_STEP[order.status] ?? 1;
   const cancelled = order.status === "CANCELLED";
+  const invoiceAvailable = order.invoiceStatus === "AUTHORIZED" && order.invoicePdfAvailable;
   return (
     <div className="fixed inset-0 z-50 flex justify-end bg-black/25" onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}>
       <aside role="dialog" aria-modal="true" aria-labelledby="order-panel-title" className="flex h-full w-full max-w-[30rem] flex-col bg-white shadow-2xl motion-safe:animate-[slideIn_.22s_ease]">
@@ -61,16 +62,19 @@ export function SignaOrderPanel({ order, stageLabel, events, onClose }: { order:
             <p className="mt-0.5 text-xs text-[#6b6b66]">{new Date(order.orderedAt).toLocaleDateString("pt-BR", { dateStyle: "long" })}</p>
           </div>
           <button ref={closeRef} type="button" onClick={onClose} aria-label="Fechar detalhes" className="grid size-10 place-items-center rounded-lg hover:bg-[#f4f4f1]"><X size={18} aria-hidden /></button>
-          {order.invoiceStatus === "AUTHORIZED" && order.invoicePdfAvailable && (
-            <a
-              href={`/api/partner-portal/orders/${order.id}/invoice/pdf`}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-l from-blue-700 to-emerald-700 px-4 py-3 text-base font-semibold text-white shadow-md transition hover:from-blue-800 hover:to-emerald-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
-            >
-              <FileText size={20} aria-hidden />
-              Ver nota fiscal{order.invoiceNumber ? ` ${order.invoiceNumber}` : ""}
-            </a>
+          {(invoiceAvailable || order.pixAvailable) && (
+            <div className={`grid w-full gap-3 ${invoiceAvailable && order.pixAvailable ? "grid-cols-2" : "grid-cols-1"}`}>
+              {invoiceAvailable && <a
+                href={`/api/partner-portal/orders/${order.id}/invoice/pdf`}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex min-h-12 min-w-0 items-center justify-center gap-2 rounded-xl bg-gradient-to-l from-blue-700 to-emerald-700 px-3 py-3 text-sm font-semibold text-white shadow-md transition hover:from-blue-800 hover:to-emerald-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
+              >
+                <FileText size={20} className="shrink-0" aria-hidden />
+                <span>Ver nota fiscal{order.invoiceNumber && <span className="block text-xs font-medium">NF-e {order.invoiceNumber}</span>}</span>
+              </a>}
+              {order.pixAvailable && <SignaPixButton orderId={order.id} orderCode={order.code} prominent />}
+            </div>
           )}
         </div>
 
@@ -109,14 +113,13 @@ export function SignaOrderPanel({ order, stageLabel, events, onClose }: { order:
             </table>}
           </section>
 
-          <section aria-label="Documentos e pagamento" className="space-y-2">
+          {(order.billingAvailable || !invoiceAvailable) && <section aria-label="Documentos e pagamento" className="space-y-2">
             <h3 className="font-display text-sm font-semibold">Documentos e pagamento</h3>
             <div className="flex flex-wrap gap-2">
-              {!(order.invoiceStatus === "AUTHORIZED" && order.invoicePdfAvailable) && <span className="text-sm text-[#6b6b66]">Nota fiscal ainda não emitida.</span>}
+              {!invoiceAvailable && <span className="text-sm text-[#6b6b66]">Nota fiscal ainda não emitida.</span>}
               {order.billingAvailable && <a href={`/api/partner-portal/orders/${order.id}/billing/pdf`} target="_blank" rel="noreferrer" className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-[#e2e2dd] px-3 text-sm font-medium hover:bg-[#f7f7f4]"><FileText size={16} aria-hidden /> Cobrança</a>}
             </div>
-            {order.pixAvailable && <SignaPixButton orderId={order.id} orderCode={order.code} />}
-          </section>
+          </section>}
 
           <SignaDirectShipment orderId={order.id} orderStatus={order.status} />
 
