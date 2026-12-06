@@ -1,5 +1,6 @@
 "use client";
 
+import { QrCode } from "lucide-react";
 import { showToast } from "@/components/portal-toast";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -21,7 +22,7 @@ const currency = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "
  * One click → static Bispo Coffees Pix (QR Code + copia e cola) for an open
  * receivable. Read-only: settlement is confirmed by Bispo's finance team.
  */
-export function SignaPixButton({ orderId, orderCode }: { orderId: string; orderCode: string }) {
+export function SignaPixButton({ orderId, orderCode, prominent = false }: { orderId: string; orderCode: string; prominent?: boolean }) {
   const [open, setOpen] = useState(false);
   const [data, setData] = useState<PixView | null>(null);
   const [error, setError] = useState("");
@@ -58,7 +59,8 @@ export function SignaPixButton({ orderId, orderCode }: { orderId: string; orderC
   }
 
   return <>
-    <button type="button" onClick={() => void show()} className="mt-3 inline-flex items-center gap-2 rounded-lg bg-[#0E191D] px-3 py-2 text-xs font-semibold text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#25734c]">
+    <button type="button" onClick={() => void show()} className={prominent ? "inline-flex min-h-12 min-w-0 w-full items-center justify-center gap-2 rounded-xl bg-emerald-700 px-3 py-3 text-sm font-semibold text-white shadow-md transition hover:bg-emerald-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 focus-visible:ring-offset-2" : "mt-3 inline-flex items-center gap-2 rounded-lg bg-[#0E191D] px-3 py-2 text-xs font-semibold text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#25734c]"}>
+      {prominent && <QrCode size={20} className="shrink-0" aria-hidden />}
       Pagar com Pix
     </button>
     {open && createPortal(<div role="dialog" aria-modal="true" aria-labelledby={`pix-title-${orderId}`} className="fixed inset-0 z-[70] flex items-end justify-center bg-black/50 p-0 sm:items-center sm:p-4" onClick={event => { if (event.target === event.currentTarget) setOpen(false); }}>
