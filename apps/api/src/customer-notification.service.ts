@@ -6,6 +6,7 @@ import {
   renderCustomerEmail,
   renderOperationsOrderEmail,
   renderPartnerOrderConfirmedEmail,
+  renderSignaOrderConfirmedEmail,
 } from "./customer-email-template";
 import { buildCustomerOrderPdf } from "./customer-order-pdf";
 import { isBillingEmailTemplate, replacedByInvoiceEmail } from "./billing-emails";
@@ -102,6 +103,21 @@ export class CustomerNotificationService {
         destination: row.destination,
         subject: `Pedido pago · preparar ${payload.orderCode}`,
         html: renderOperationsOrderEmail(payload, this.emailAssets()),
+      });
+    }
+    if (row.template === "SIGNA_ORDER_CONFIRMED") {
+      const orderCode = String(payload.orderCode || "pedido");
+      return this.sendTransactionalEmail({
+        destination: row.destination,
+        subject: `Pedido ${orderCode} confirmado · previsão e itens`,
+        html: renderSignaOrderConfirmedEmail(payload, this.emailAssets()),
+        attachments: [
+          {
+            filename: `Pedido-${orderCode.replace(/[^a-zA-Z0-9._-]/g, "-")}.pdf`,
+            content: buildCustomerOrderPdf(payload).toString("base64"),
+            content_type: "application/pdf",
+          },
+        ],
       });
     }
     if (row.template === "PARTNER_ORDER_CONFIRMED") {

@@ -71,6 +71,12 @@ export type PartnerOrderConfirmedEmailPayload = {
   items?: EmailItem[];
 };
 
+/** Confirmação do pedido para o distribuidor Signa: datas, itens e condições. */
+export type SignaOrderConfirmedEmailPayload = PartnerOrderConfirmedEmailPayload & {
+  confirmedAt?: string;
+  portalUrl?: string | null;
+};
+
 function partnerItemRows(items: EmailItem[]) {
   return items
     .map((item) => {
@@ -333,5 +339,53 @@ export function renderPartnerOrderConfirmedEmail(
     <tr><td style="padding:28px 42px 0"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#0E191D"><tr><td style="padding:24px 25px;color:#FFFFFF"><div style="font:10px Arial,sans-serif;letter-spacing:1.7px;text-transform:uppercase;color:#BFD8D2">Comissão referente a este pedido</div><div style="padding-top:10px;font:14px/22px Arial,sans-serif;color:#FFFFFF">${escapeHtml(commissionRule)}</div></td><td align="right" valign="middle" style="padding:24px 25px;font:27px Georgia,'Times New Roman',serif;color:#FFFFFF;white-space:nowrap">${escapeHtml(money(payload.commissionAmountCents))}</td></tr></table></td></tr>
     <tr><td style="padding:22px 42px 38px"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border:1px solid #D8DFDC"><tr><td width="44" valign="middle" style="padding:17px 0 17px 18px;font:22px Arial,sans-serif;color:#087568">↧</td><td style="padding:17px 18px"><div style="font:700 12px/18px Arial,sans-serif;color:#0E191D">Pedido-${escapeHtml(payload.orderCode)}.pdf</div><div style="padding-top:3px;font:11px/17px Arial,sans-serif;color:#626B69">A cópia completa do pedido do cliente está anexada a este e-mail.</div></td></tr></table><div style="padding-top:18px;font:12px/19px Arial,sans-serif;color:#626B69">O pagamento da comissão seguirá o fluxo financeiro da Bispo Coffees, conforme as condições comerciais acordadas. Em caso de dúvida ou divergência, responda a esta mensagem.</div></td></tr>
     <tr><td style="padding:25px 42px;background:#E0EAE9"><table role="presentation" width="100%" cellspacing="0" cellpadding="0"><tr><td style="font:500 13px Arial,sans-serif;letter-spacing:2px;color:#0E191D">BISPO</td><td align="right" style="font:9px/15px Arial,sans-serif;letter-spacing:.4px;text-transform:uppercase;color:#52605D">Atenciosamente,<br>Equipe Comercial · Bispo Coffees<br>True Coffee · Londrina, Paraná</td></tr></table></td></tr>
+  </table></td></tr></table></body></html>`;
+}
+
+const brDate = (value: unknown, withWeekday = false) => {
+  if (!value) return "—";
+  const date = new Date(String(value));
+  if (Number.isNaN(date.getTime())) return "—";
+  // Datas sem horário (previsão) ficam no dia gravado; com horário, no fuso de Brasília.
+  const dateOnly = /T00:00:00(\.000)?Z$/.test(date.toISOString());
+  return new Intl.DateTimeFormat("pt-BR", { timeZone: dateOnly ? "UTC" : "America/Sao_Paulo", day: "2-digit", month: "2-digit", year: "numeric", ...(withWeekday ? { weekday: "long" } : {}) }).format(date);
+};
+
+export function renderSignaOrderConfirmedEmail(
+  payload: SignaOrderConfirmedEmailPayload,
+  assets: { logoUrl: string; sealUrl: string },
+) {
+  const items = Array.isArray(payload.items) ? payload.items : [];
+  const rows = items.length
+    ? partnerItemRows(items)
+    : `<tr><td style="padding:18px 0;border-top:1px solid #E0EAE9;font:14px Arial,sans-serif;color:#626B69">Itens não informados</td></tr>`;
+  const packages = items.reduce((total, item) => total + Number(item.quantity || 0), 0);
+  const pickup = payload.freightResponsibility === "PICKUP";
+  const expectedLabel = pickup ? "Retirada prevista" : "Expedição prevista";
+  const freight = pickup
+    ? "Retirada na Bispo Coffees · Londrina/PR"
+    : payload.freightResponsibility === "CUSTOMER_CARRIER"
+      ? payload.carrierName ? `Transportadora da Signa · ${payload.carrierName}` : "Transportadora por conta da Signa"
+      : payload.shippingServiceName || payload.carrierName || "Entrega Bispo";
+  const payment = payload.paymentTerms || payload.paymentType || "Conforme condição comercial";
+  const dateCell = (label: string, value: string, strong = false) =>
+    `<td width="33%" valign="top" style="padding:18px 14px 18px 0"><div style="font:10px Arial,sans-serif;letter-spacing:1.5px;text-transform:uppercase;color:#087568">${escapeHtml(label)}</div><div style="padding-top:8px;font:${strong ? "700 17px/23px" : "15px/23px"} Arial,sans-serif;color:#0E191D">${escapeHtml(value)}</div></td>`;
+  const step = (label: string, done: boolean) =>
+    `<td width="20%" valign="top" style="padding:0 5px 0 0;font:11px/15px Arial,sans-serif;letter-spacing:.6px;text-transform:uppercase;color:${done ? "#FFFFFF" : "#9AA3A1"};font-weight:${done ? 700 : 500}"><span style="display:block;width:13px;height:13px;border-radius:50%;background:${done ? "#E0EAE9" : "#0E191D"};border:3px solid ${done ? "#FFFFFF" : "#84908f"};margin:0 0 10px;box-sizing:border-box"></span>${escapeHtml(label)}</td>`;
+  const portal = payload.portalUrl
+    ? `<tr><td style="padding:0 42px 30px"><a href="${escapeHtml(payload.portalUrl)}" style="display:block;background:#0A0A0A;color:#FFFFFF;text-decoration:none;text-align:center;padding:17px 22px;font:11px/16px Arial,sans-serif;letter-spacing:1.7px;text-transform:uppercase">Acompanhar no portal&nbsp;&nbsp;→</a></td></tr>`
+    : "";
+  return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Pedido ${escapeHtml(payload.orderCode)} confirmado</title></head><body style="margin:0;padding:0;background:#F1EEE8;color:#0E191D"><div style="display:none;max-height:0;overflow:hidden;opacity:0">${escapeHtml(expectedLabel)}: ${escapeHtml(brDate(payload.expectedDeliveryDate))}. Itens, datas e condições do pedido.&nbsp;&zwnj;&nbsp;&zwnj;</div><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#F1EEE8"><tr><td align="center" style="padding:24px 10px"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:620px;background:#FFFFFF">
+    <tr><td style="height:4px;background:#0E191D;font-size:0;line-height:0">&nbsp;</td></tr>
+    <tr><td style="padding:25px 38px"><table role="presentation" width="100%" cellspacing="0" cellpadding="0"><tr><td width="72"><img src="${escapeHtml(assets.sealUrl)}" width="62" height="62" alt="Selo Bispo True Coffee" style="display:block;border:0;border-radius:50%"></td><td valign="middle"><img src="${escapeHtml(assets.logoUrl)}" width="168" alt="Bispo True Coffee" style="display:block;border:0;width:168px;max-width:100%;height:auto"></td><td align="right" valign="middle" style="font:9px/15px Arial,sans-serif;letter-spacing:1.5px;text-transform:uppercase;color:#626B69">Confirmação<br>de pedido</td></tr></table></td></tr>
+    <tr><td style="padding:40px 42px 34px;background:#0A0A0A;color:#FFFFFF"><div style="font:10px/14px Arial,sans-serif;letter-spacing:2px;text-transform:uppercase;color:#E0EAE9">Pedido ${escapeHtml(payload.orderCode)}</div><h1 style="margin:16px 0 15px;font-family:Georgia,'Times New Roman',serif;font-size:34px;line-height:40px;font-weight:400;color:#FFFFFF">Pedido confirmado.</h1><div style="font:14px/23px Arial,sans-serif;color:#E0EAE9">Prezados(as) da ${escapeHtml(payload.partnerName || "Signa Coffee")}, confirmamos o pedido abaixo. O café entra agora na nossa programação de torra e embalagem.</div></td></tr>
+    <tr><td style="padding:28px 42px 30px;background:#0E191D"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-top:2px solid #84908F"><tr>${step("Confirmado", true)}${step("Em produção", false)}${step("Embalado", false)}${step("NF emitida", false)}${step(pickup ? "Retirado" : "Enviado", false)}</tr></table></td></tr>
+    <tr><td style="padding:30px 42px 0"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#E7F3EF"><tr><td style="padding:0 0 0 22px"><table role="presentation" width="100%" cellspacing="0" cellpadding="0"><tr>${dateCell("Pedido feito em", brDate(payload.orderDate))}${dateCell("Confirmado em", brDate(payload.confirmedAt))}${dateCell(expectedLabel, brDate(payload.expectedDeliveryDate), true)}</tr></table></td></tr></table></td></tr>
+    <tr><td style="padding:24px 42px 0"><table role="presentation" width="100%" cellspacing="0" cellpadding="0"><tr><td width="50%" valign="top" style="padding-right:18px"><div style="font:10px Arial,sans-serif;letter-spacing:1.5px;text-transform:uppercase;color:#626B69">Retirada / entrega</div><div style="padding-top:7px;font:13px/20px Arial,sans-serif;color:#0E191D">${escapeHtml(freight)}</div></td><td width="50%" valign="top" style="padding-left:18px"><div style="font:10px Arial,sans-serif;letter-spacing:1.5px;text-transform:uppercase;color:#626B69">Pagamento</div><div style="padding-top:7px;font:13px/20px Arial,sans-serif;color:#0E191D">${escapeHtml(payment)}</div></td></tr>${payload.customerReference ? `<tr><td colspan="2" style="padding-top:16px"><div style="font:10px Arial,sans-serif;letter-spacing:1.5px;text-transform:uppercase;color:#626B69">Sua referência</div><div style="padding-top:7px;font:13px/20px Arial,sans-serif;color:#0E191D">${escapeHtml(payload.customerReference)}</div></td></tr>` : ""}</table></td></tr>
+    <tr><td style="padding:30px 42px 0"><div style="font:10px/14px Arial,sans-serif;letter-spacing:2px;text-transform:uppercase;color:#0E191D">Itens · ${escapeHtml(packages)} pacote${packages === 1 ? "" : "s"}</div><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin-top:14px">${rows}<tr><td colspan="2" style="border-top:1px solid #E0EAE9"></td></tr></table></td></tr>
+    <tr><td style="padding:22px 42px 28px"><table role="presentation" width="100%" cellspacing="0" cellpadding="0"><tr><td style="padding:5px 0;font:13px Arial,sans-serif;color:#626B69">Subtotal</td><td align="right" style="padding:5px 0;font:13px Arial,sans-serif;color:#0E191D">${escapeHtml(money(payload.subtotalCents))}</td></tr>${Number(payload.discountCents || 0) > 0 ? `<tr><td style="padding:5px 0;font:13px Arial,sans-serif;color:#626B69">Desconto</td><td align="right" style="padding:5px 0;font:13px Arial,sans-serif;color:#0E191D">- ${escapeHtml(money(payload.discountCents))}</td></tr>` : ""}${Number(payload.freightCents || 0) > 0 ? `<tr><td style="padding:5px 0;font:13px Arial,sans-serif;color:#626B69">Frete</td><td align="right" style="padding:5px 0;font:13px Arial,sans-serif;color:#0E191D">${escapeHtml(money(payload.freightCents))}</td></tr>` : ""}<tr><td style="padding:16px 0 5px;border-top:1px solid #E0EAE9;font:20px Georgia,'Times New Roman',serif;color:#0E191D">Total do pedido</td><td align="right" style="padding:16px 0 5px;border-top:1px solid #E0EAE9;font:20px Georgia,'Times New Roman',serif;color:#0E191D">${escapeHtml(money(payload.totalCents))}</td></tr></table></td></tr>
+    ${portal}
+    <tr><td style="padding:0 42px 34px;font:12px/19px Arial,sans-serif;color:#626B69">A cópia do pedido em PDF está anexada. A nota fiscal segue em outro e-mail, com PDF e XML, assim que for emitida. Em caso de dúvida, responda a esta mensagem.</td></tr>
+    <tr><td style="padding:25px 42px;background:#E0EAE9"><table role="presentation" width="100%" cellspacing="0" cellpadding="0"><tr><td style="font:500 13px Arial,sans-serif;letter-spacing:2px;color:#0E191D">BISPO</td><td align="right" style="font:9px/15px Arial,sans-serif;letter-spacing:.4px;text-transform:uppercase;color:#52605D">Atenciosamente,<br>Equipe Bispo Coffees<br>True Coffee · Londrina, Paraná</td></tr></table></td></tr>
   </table></td></tr></table></body></html>`;
 }

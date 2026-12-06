@@ -99,6 +99,81 @@ export class SalesOrderCustomerLifecycleService {
     );
   }
 
+  /**
+   * Único e-mail da jornada Signa antes da NF: a confirmação do pedido, com
+   * datas (pedido, confirmação, previsão), itens e condições. Só vai quando o
+   * cliente do pedido é a própria Signa (nunca para clientes finais dela).
+   */
+  async enqueueSignaConfirmation(orderId: string) {
+    const rows = await this.database.$queryRawUnsafe<any[]>(
+      `SELECT so.id,so."companyId",COALESCE(so."orderNumber",so.code) AS code,so.status,so."orderType",
+              so.subtotal,so.discount,so.freight,so."totalAmount",so."orderedAt",so."orderDate",
+              so."expectedDeliveryDate",so."paymentType",so."paymentTermsSnapshot",so."customerReference",
+              so."freightResponsibility",so."shippingServiceName",so."carrierName",
+              c.name AS "customerName",c."taxId" AS "customerTaxId",c.email,c.phone,c.address,
+              c."addressNumber",c."addressComplement",c.district,c.city,c.state,c."postalCode"
+         FROM "SalesOrder" so JOIN "Customer" c ON c.id=so."customerId"
+        WHERE so.id=$1 LIMIT 1`,
+      orderId,
+    );
+    const order = rows[0];
+    if (!order || order.orderType === "SAMPLE") return false;
+    if (String(order.customerName ?? "").trim().toLowerCase() !== "signa coffee") return false;
+    const destination = String(order.email || "").trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(destination)) return false;
+    const items = await this.database.$queryRawUnsafe<any[]>(
+      `SELECT "productName" AS name,sku,quantity,"unitPrice","totalAmount"
+         FROM "SalesOrderItem" WHERE "salesOrderId"=$1 ORDER BY "createdAt" ASC`,
+      orderId,
+    );
+    const iso = (value: unknown) => (value ? new Date(value as string).toISOString() : undefined);
+    const payload = {
+      partnerName: "Signa Coffee",
+      orderCode: order.code,
+      customerName: order.customerName,
+      customerTaxId: order.customerTaxId,
+      customerEmail: order.email,
+      customerPhone: order.phone,
+      customerAddress: [order.address, order.addressNumber, order.addressComplement, order.district, order.city && order.state ? `${order.city}/${order.state}` : order.city, order.postalCode ? `CEP ${order.postalCode}` : null].filter(Boolean).join(", "),
+      packageQuantity: items.reduce((total, item) => total + Number(item.quantity || 0), 0),
+      totalCents: Math.round(Number(order.totalAmount || 0) * 100),
+      subtotalCents: Math.round(Number(order.subtotal || 0) * 100),
+      discountCents: Math.round(Number(order.discount || 0) * 100),
+      freightCents: Math.round(Number(order.freight || 0) * 100),
+      orderDate: iso(order.orderDate || order.orderedAt),
+      confirmedAt: new Date().toISOString(),
+      expectedDeliveryDate: iso(order.expectedDeliveryDate),
+      paymentType: order.paymentType,
+      paymentTerms: order.paymentTermsSnapshot,
+      freightResponsibility: order.freightResponsibility,
+      shippingServiceName: order.shippingServiceName,
+      carrierName: order.carrierName,
+      customerReference: order.customerReference,
+      portalUrl: `${publicAppUrl()}/parceiro?pedido=${encodeURIComponent(order.id)}`,
+      items: items.map((item) => ({
+        name: item.name,
+        sku: item.sku,
+        quantity: Number(item.quantity),
+        unitPriceCents: Math.round(Number(item.unitPrice) * 100),
+        totalCents: Math.round(Number(item.totalAmount) * 100),
+      })),
+    };
+    await this.database.$executeRawUnsafe(
+      `INSERT INTO "CustomerNotificationOutbox"
+        (id,"companyId","storefrontOrderId","orderEventId","salesOrderId","salesOrderEventId",
+         channel,destination,template,payload,status,attempts,"idempotencyKey","createdAt","updatedAt")
+       VALUES ($1,$2,NULL,NULL,$3,NULL,'EMAIL',$4,'SIGNA_ORDER_CONFIRMED',$5::jsonb,'PENDING',0,$6,NOW(),NOW())
+       ON CONFLICT ("idempotencyKey") DO NOTHING`,
+      randomUUID(),
+      order.companyId,
+      order.id,
+      destination,
+      JSON.stringify(payload),
+      `notify:email:sales-order:${order.id}:signa-confirmed`,
+    );
+    return true;
+  }
+
   private trackingSecret() {
     return (
       process.env.ORDER_TRACKING_SECRET?.trim() ||

@@ -1516,6 +1516,12 @@ export class SalesOrdersService implements OnModuleInit, OnModuleDestroy {
       {},
       false,
     );
+    // Signa: um único e-mail de confirmação (datas, itens e condições) antes da NF.
+    try {
+      await this.customerLifecycle.enqueueSignaConfirmation(id);
+    } catch (error) {
+      console.error("Falha ao preparar o e-mail de confirmação Signa", { orderId: id, message: error instanceof Error ? error.message : String(error) });
+    }
     let automaticPackaging: Awaited<
       ReturnType<SalesOrdersService["automaticallyPackageReadyOrder"]>
     > | null = null;
