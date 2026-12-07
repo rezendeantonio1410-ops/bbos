@@ -496,6 +496,7 @@ export class BiReadingController {
         baseline: base.baseline,
       },
       fiscalBasis,
+      expenseEntries: payables,
       actuals: { firstDataMonth: fiscalBasis.available ? fiscalBasis.firstDataMonth : firstDataMonth, currentMonth, months: actualMonths },
       scenarios: scenarios.map((x) => ({ ...x, assumptions: sanitizeAssumptions(x.assumptions), appliedAt: x.appliedAt ? new Date(x.appliedAt).toISOString() : null, updatedAt: new Date(x.updatedAt).toISOString() })),
     };
