@@ -9,6 +9,7 @@ import { distributeAnnual, planProgress, validatePlanMonth, yearMonths } from ".
 import { groupSales, salesGroup } from "./sales-group";
 import { applyFilters, facets, monthBottleneck, planActualForecast, priceVolumeMix, unitEconomics, type Filters, type GroupSales, type SaleFact } from "./bi-performance";
 import { monthlyFixedCosts } from "./fixed-costs";
+import { planningFiscalBasis } from "./planning-fiscal-basis";
 import { titleKg } from "./command-center-insights";
 import { shortItem } from "./performance-overview";
 import { customerInsights, itemPackagingCost, marginBreakdown, type CoffeeCost } from "./business-intelligence";
@@ -408,7 +409,7 @@ export class BiReadingController {
     const keyOf = (d: Date) => new Date(new Date(d).getTime() - 3 * 3_600_000).toISOString().slice(0, 7);
     const yearStart = new Date(Date.UTC(base.year, 0, 1, 3));
     const yearEnd = new Date(Date.UTC(base.year + 1, 0, 1, 3));
-    const [orders, ml, scenarios, firstSale, payables] = await Promise.all([
+    const [orders, ml, scenarios, firstSale, payables, fiscalRows] = await Promise.all([
       this.database.$queryRawUnsafe<Array<{ at: Date; revenue: number; segment: string | null; partner: boolean; web: boolean }>>(
         `SELECT o."orderedAt" AS at,o."totalAmount"::float AS revenue,c.segment,
                 (EXISTS (SELECT 1 FROM "StorefrontPartnerCustomer" l JOIN "User" pu ON pu."storefrontPartnerId"=l."partnerId"
@@ -435,6 +436,11 @@ export class BiReadingController {
           WHERE "companyId"=$1 AND "dueDate">=$2 AND "dueDate"<$3 AND status::text<>'CANCELLED'
             AND category NOT IN ('COMPRA_CAFE_VERDE','Embalagens','COMISSAO_VENDA','Comissões') AND category NOT ILIKE 'Frete%'
           GROUP BY 1,2`, companyId, yearStart, yearEnd).catch(() => []),
+      // Read-only ledger, scoped to this company and fiscal issue year. No orders or charges are created.
+      this.database.$queryRawUnsafe<Array<{ amount: number; status: string; classification: string; issueDay: Date }>>(
+        `SELECT amount::float AS amount,status,classification,"issueDay" FROM "BlingFiscalHistory"
+          WHERE "companyId"=$1 AND "issueDay">=$2::date AND "issueDay"<$3::date`,
+        companyId, `${base.year}-01-01`, `${base.year + 1}-01-01`),
     ]);
     // Receita por canal em cada mês-calendário (jan..dez) dos últimos 12 meses fechados.
     const byChannel = new Map<string, number[]>();
@@ -461,11 +467,12 @@ export class BiReadingController {
     const first = firstSale[0]?.first ? new Date(new Date(firstSale[0].first).getTime() - 3 * 3_600_000) : null;
     const firstDataMonth = !first ? 13 : first.getUTCFullYear() < base.year ? 0 : first.getUTCFullYear() > base.year ? 13 : first.getUTCMonth() + 1;
     const isMarketing = (c: string) => /marketing|consultoria|publicidade/i.test(c);
+    const fiscalBasis = planningFiscalBasis(fiscalRows, base.year, base.months, payables.map((p) => p.month));
     const actualMonths = base.months.map((m, i) => {
       const rows = payables.filter((p) => p.month === i + 1);
       return {
         month: i + 1,
-        revenue: m.executedRevenue,
+        revenue: fiscalBasis.available ? fiscalBasis.monthly[i]!.confirmed : m.executedRevenue,
         expenses: Math.round(rows.filter((p) => !isMarketing(p.category)).reduce((t, p) => t + p.total, 0)),
         marketing: Math.round(rows.filter((p) => isMarketing(p.category)).reduce((t, p) => t + p.total, 0)),
       };
@@ -488,7 +495,8 @@ export class BiReadingController {
         previousYear: base.months.map((m) => m.previousRevenue),
         baseline: base.baseline,
       },
-      actuals: { firstDataMonth, currentMonth, months: actualMonths },
+      fiscalBasis,
+      actuals: { firstDataMonth: fiscalBasis.available ? fiscalBasis.firstDataMonth : firstDataMonth, currentMonth, months: actualMonths },
       scenarios: scenarios.map((x) => ({ ...x, assumptions: sanitizeAssumptions(x.assumptions), appliedAt: x.appliedAt ? new Date(x.appliedAt).toISOString() : null, updatedAt: new Date(x.updatedAt).toISOString() })),
     };
   }
