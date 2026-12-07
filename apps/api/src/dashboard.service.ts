@@ -33,6 +33,9 @@ const periodCapacityKg = (period: Period) => {
   if (period === "year") return INSTALLED_MONTHLY_CAPACITY_KG * 12;
   return INSTALLED_MONTHLY_CAPACITY_KG;
 };
+/** 00:00 de hoje em São Paulo: o que vence hoje ainda não está vencido. */
+export const startOfTodaySaoPaulo = (now = new Date()) =>
+  new Date(`${now.toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" })}T03:00:00Z`);
 const periodStart = (period: Period) => {
   const now = new Date();
   const start = new Date(now);
@@ -230,7 +233,7 @@ export class DashboardService implements OnModuleDestroy {
             ? { customer: customerPortfolioWhere(portfolioPartnerId) }
             : {}),
           status: { notIn: ["PAID", "CANCELLED"] },
-          dueDate: { lt: now },
+          dueDate: { lt: startOfTodaySaoPaulo(now) },
           openAmount: { gt: 0 },
         },
         _sum: { openAmount: true },
@@ -844,7 +847,7 @@ export class DashboardService implements OnModuleDestroy {
         where: {
           companyId,
           status: { notIn: ["PAID", "CANCELLED"] },
-          dueDate: { lt: now },
+          dueDate: { lt: startOfTodaySaoPaulo(now) },
           openAmount: { gt: 0 },
         },
         _sum: { openAmount: true },
