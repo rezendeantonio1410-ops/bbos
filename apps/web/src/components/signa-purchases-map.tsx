@@ -79,7 +79,7 @@ export function SignaPurchasesMap({ states, deliveryOnly = false }: { states: Si
       ) : (
         <div className="grid gap-4 p-4 sm:p-5 lg:grid-cols-[minmax(0,1.6fr)_minmax(260px,1fr)]">
           <div className="relative">
-            <svg viewBox={map.viewBox} role="img" aria-label="Mapa do Brasil com compras por estado" className="h-auto w-full max-h-[560px]" data-testid="signa-purchases-map">
+            <svg viewBox={map.viewBox} role="group" aria-label="Mapa do Brasil com compras por estado" className="h-auto w-full max-h-[560px]" data-testid="signa-purchases-map">
               <g>
                 {map.locations.map((location) => {
                   const uf = location.id.toUpperCase();

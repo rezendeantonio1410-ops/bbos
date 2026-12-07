@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { signaStateSales } from "./signa-region-map";
+import { signaStateSales, signaStatePurchases } from "./signa-region-map";
 
 test("agrupa cidades por UF, ignora UF ausente/inválida e não inventa metas", () => {
   const result = signaStateSales([
@@ -24,4 +24,12 @@ test("totais por UF com pedidos e principais cidades", async () => {
   const [pr, sp] = [result[0]!, result[1]!];
   assert.deepEqual([pr.uf, pr.orders, pr.cities.map((c) => c.city)], ["PR", 3, ["Londrina", "Maringá"]]);
   assert.equal(sp.uf, "SP");
+});
+
+
+test("preserva cidades para ordenar por volume sem descartar as fora do top 5 de valor", () => {
+  const rows = Array.from({ length: 6 }, (_, i) => ({ state: "PR", city: `Cidade ${i}`, orders: 1, orderValue: 100 - i, kilograms: i === 5 ? 1000 : 1 }));
+  const states = signaStatePurchases(rows);
+  assert.equal(states[0]?.cities.length, 6);
+  assert.equal([...states[0]!.cities].sort((a,b)=>b.volumeKg-a.volumeKg)[0]?.city, "Cidade 5");
 });
