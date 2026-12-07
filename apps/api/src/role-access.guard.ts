@@ -152,6 +152,7 @@ const HANDLER_ROLE_POLICY: Readonly<
   DashboardController: {
     home: [...CORE, "ACCOUNTANT"],
     executive: LEADERSHIP,
+    executiveTrends: LEADERSHIP,
     industrial: OPERATIONS,
     salesGeography: ["ADMIN", "EXECUTIVE", "SALES", "FINANCE", "ACCOUNTANT"],
     salesGeoPoints: ["ADMIN", "EXECUTIVE", "SALES", "FINANCE", "ACCOUNTANT"],
