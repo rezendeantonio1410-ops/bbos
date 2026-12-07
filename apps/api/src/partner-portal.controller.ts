@@ -1383,6 +1383,14 @@ export class PartnerPortalController {
     };
   }
 
+  @Get("fiscal-history")
+  async historicalInvoices(@Req() request:any){
+    const {actor,partner}=await this.context(request);
+    if(partner.portalAccessLevel!=='DISTRIBUTOR')return {rows:[]};
+    const rows=await this.database.$queryRawUnsafe<any[]>(`SELECT so.id,so.number,so.series,so."issueDay",so.amount,so."recipientName",so.items,so.classification FROM "BlingFiscalHistory" so WHERE so."companyId"=$1 AND so.status='AUTHORIZED' AND so.classification='SALE' AND so."matchedSalesOrderId" IS NULL AND (EXISTS (SELECT 1 FROM "StorefrontPartnerCustomer" link WHERE link."partnerId"=$2 AND link."customerId"=so."customerId") OR ${this.signaHistoricalOrderScope()}) ORDER BY so."issueDay" DESC,so.number`,actor.companyId,partner.id);
+    return {rows};
+  }
+
   @Get("commercial-reports")
   async commercialReports(
     @Req() request: { user?: PartnerActor },

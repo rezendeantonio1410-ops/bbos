@@ -260,6 +260,7 @@ export default function AccountingPage() {
           </nav>
 
           <main className="min-w-0">
+      <Link href="/contabilidade/historico" className="inline-flex rounded border border-blue-700 px-3 py-2 text-sm font-semibold text-blue-700">Histórico fiscal completo · Bling</Link>
             {blocked.length > 0 && (
               <div className="flex gap-3 rounded-[4px] border border-[#d9d9d9] border-l-[3px] border-l-[#bb0000] bg-[#ffffff] px-4 py-3">
                 <AlertTriangle size={18} className="mt-0.5 shrink-0 text-[#bb0000]" />
