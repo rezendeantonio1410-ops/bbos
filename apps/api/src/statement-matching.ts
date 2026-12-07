@@ -3,7 +3,8 @@
  * 1. ALREADY: já registrado no BBOS (mesmo valor, data próxima);
  * 2. SETTLE: paga uma conta em aberto (conta a pagar, parcela de compra,
  *    comissão do corretor) ou recebe uma conta a receber em aberto,
- *    inclusive dois Pix no mesmo dia somados;
+ *    inclusive dois Pix no mesmo dia somados e pagamento parcial (o título
+ *    fica parcialmente pago e o resto continua em aberto);
  * 3. EXPENSE: saída sem conta no BBOS, com categoria sugerida;
  * 4. INCOME: entrada sem conta a receber, com classificação sugerida.
  */
@@ -172,14 +173,32 @@ export function planStatement(
       }
       if (picked.length && cents(sum) === cents(total)) chosen = picked;
     }
-    if (!chosen.length) continue;
+    let allocations: Allocation[];
+    if (chosen.length) {
+      allocations = chosen.map((r) => ({ kind: "RECEIVABLE" as const, id: r.id, label: r.label, amount: r.left, open: r.left }));
+      for (const r of chosen) r.left = 0;
+    } else {
+      // Pagamento parcial: o cliente pagou menos que o aberto. Baixa os títulos
+      // mais antigos primeiro; o último fica parcial e o resto continua em aberto.
+      const ordered = [...candidates].sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+      const open = ordered.reduce((sum, r) => sum + r.left, 0);
+      if (!ordered.length || cents(total) > cents(open)) continue;
+      allocations = [];
+      let rest = total;
+      for (const r of ordered) {
+        if (cents(rest) <= 0) break;
+        const amount = Math.round(Math.min(r.left, rest) * 100) / 100;
+        allocations.push({ kind: "RECEIVABLE", id: r.id, label: r.label, amount, open: r.left });
+        r.left = Math.round((r.left - amount) * 100) / 100;
+        rest = Math.round((rest - amount) * 100) / 100;
+      }
+    }
     const settlement: Settlement = {
       lines: group.map((l) => l.externalId),
-      allocations: chosen.map((r) => ({ kind: "RECEIVABLE" as const, id: r.id, label: r.label, amount: r.left, open: r.left })),
+      allocations,
       extra: 0,
       extraCategory: "",
     };
-    for (const r of chosen) r.left = 0;
     for (const line of group) plans.set(line.externalId, { line, group: "SETTLE", settlement });
   }
 

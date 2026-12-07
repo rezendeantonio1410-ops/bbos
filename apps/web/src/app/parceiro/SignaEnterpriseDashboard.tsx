@@ -5,6 +5,7 @@ import { normalizeCnpj } from "@bbos/shared";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { AlertCircle, BarChart3, CheckCircle2, ChevronRight, Clock3, CreditCard, Download, LayoutDashboard, MapPinned, Package, Plus, Search, ShoppingCart, Users } from "lucide-react";
 import { brazilianCepDigits, formatBrazilianCep } from "@/lib/brazil-address";
+import { SignaFiscalHistory } from "@/components/signa-fiscal-history";
 import { SignaPurchasesMap } from "@/components/signa-purchases-map";
 import { signaStatePurchases } from "@/lib/signa-region-map";
 import { BispoSeal } from "@/components/bispo-seal";
@@ -483,6 +484,8 @@ export function SignaEnterpriseDashboard({orders:receivedOrders,partnerName,even
           {filtered.length>visibleOrders.length&&<div className="border-t border-[#d9d9d9] p-2 text-center"><button type="button" onClick={()=>setShowAllOrders(true)} className="h-8 rounded-[4px] px-4 text-[13px] font-bold text-[#0a6ed1] hover:bg-[#ebf5fe]">Ver todos os {filtered.length} pedidos</button></div>}
         </SapCard>
       </div>}
+
+      {page==="pedidos-signa"&&<SignaFiscalHistory/>}
 
       {page==="pagamentos-signa"&&<section id="pagamentos-signa" aria-labelledby="pagamentos-title" className="space-y-4">
         <SapPageHeader title="Pagamentos" sub="O que falta pagar e como você paga"/>

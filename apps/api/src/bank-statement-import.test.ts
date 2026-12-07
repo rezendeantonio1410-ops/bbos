@@ -142,6 +142,33 @@ test("open receivables are settled, payments in another account are recognized, 
   assert.equal(by.early!.group, "EXPENSE");
 });
 
+test("pagamento parcial do cliente baixa parte do título e o resto fica em aberto", () => {
+  const lines = [
+    L("half", "2026-12-07", 500, "DISTRIBUIDOR EXEMPLO LTDA", "88888888000188"),
+    L("more", "2026-12-07", 900, "OUTRO CLIENTE LTDA", "99999999000199"),
+  ];
+  const plans = planStatement(lines, {
+    payments: [],
+    payables: [],
+    installments: [],
+    receivables: [
+      { id: "r-old", label: "P-2099-000001 · Distribuidor", amount: 200, dueDate: "2099-01-01", taxId: "88888888000188", name: "Distribuidor Exemplo" },
+      { id: "r-new", label: "P-2099-000002 · Distribuidor", amount: 1000, dueDate: "2099-01-05", taxId: "88888888000188", name: "Distribuidor Exemplo" },
+      { id: "r-small", label: "P-2099-000003 · Outro", amount: 400, dueDate: "2099-01-05", taxId: "99999999000199", name: "Outro Cliente" },
+    ],
+    customers: [],
+    accountId: "itau",
+    companyTaxId: "77777777000100",
+    ownerNames: [],
+    learned: new Map(),
+  });
+  const by = Object.fromEntries(plans.map((p) => [p.line.externalId, p]));
+  // Mais antigo pago inteiro; o seguinte fica parcial (300 de 1.000).
+  assert.deepEqual(by.half!.settlement!.allocations.map((a) => [a.id, a.amount, a.open]), [["r-old", 200, 200], ["r-new", 300, 1000]]);
+  // Pagou mais do que deve: não baixa nada sozinho, fica para classificar.
+  assert.equal(by.more!.group, "INCOME");
+});
+
 test("transferência do Mercado Pago vira repasse do Mercado Livre e da loja, não venda no cartão", async () => {
   const { suggestIncome } = await import("./statement-matching");
   const line = { description: "PIX RECEBIDO", counterparty: "MERCADO PAGO INSTITUICAO DE PAGAMENTO", taxId: "10573521000191", amount: 1200, date: "2026-12-12" } as never;

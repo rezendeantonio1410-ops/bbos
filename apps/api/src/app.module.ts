@@ -47,6 +47,7 @@ import { RoleAccessGuard } from "./role-access.guard";
 import { AdminCoffeeReferenceController } from "./admin-coffee-reference.controller";
 import { AdminUsersController } from "./admin-users.controller";
 import { StaffPasswordController } from "./staff-password.controller";
+import { FiscalHistoryController } from "./fiscal-history.controller";
 import { AccountingController } from "./accounting.controller";
 import { RoastCostController } from "./roast-cost.controller";
 import { PayableAttachmentController } from "./payable-attachment.controller";
@@ -163,6 +164,7 @@ import { BillingEmailService } from "./billing-email.service";
     AdminUsersController,
     StaffPasswordController,
     AccountingController,
+    FiscalHistoryController,
     RoastCostController,
     PayableAttachmentController,
     IntegrationsController,
