@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ForbiddenException,
   Body,
   Controller,
   Delete,
@@ -181,6 +182,35 @@ export class ProductsController {
     } catch (error) {
       throwProductError(error);
     }
+  }
+
+  @Get("management/variants")
+  async managementVariants(@Req() req: Request) {
+    const actor = await requireSession(req, this.auth);
+    if (!["ADMIN", "EXECUTIVE"].includes(actor.role))
+      throw new ForbiddenException();
+    return this.products.managementVariants(actor.companyId);
+  }
+
+  @Patch(":id/catalog-status")
+  async updateCatalogStatus(
+    @Param("id") id: string,
+    @Body() input: { name?: string; active?: boolean },
+    @Req() req: Request,
+  ) {
+    const actor = await requireSession(req, this.auth);
+    if (!["ADMIN", "EXECUTIVE"].includes(actor.role))
+      throw new ForbiddenException();
+    if (
+      input.name !== undefined &&
+      (typeof input.name !== "string" ||
+        !input.name.trim() ||
+        input.name.trim().length > 200)
+    )
+      throw new BadRequestException("Informe um nome de até 200 caracteres.");
+    if (input.active !== undefined && typeof input.active !== "boolean")
+      throw new BadRequestException("Situação inválida.");
+    return this.products.updateCatalogStatus(id, input, actor.companyId);
   }
 
   @Patch(":id")
