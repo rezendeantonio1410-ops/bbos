@@ -96,7 +96,8 @@ const OFFICIAL_LINES: Record<
   SUPERIOR: {
     name: "Superior",
     slug: "superior",
-    description: "Cafés de entrada, bem torrados, para o dia a dia com o melhor custo.",
+    description:
+      "Cafés de entrada, bem torrados, para o dia a dia com o melhor custo.",
     positioning: "Entrada e custo",
     sortOrder: 5,
   },
@@ -308,6 +309,42 @@ export class ProductsRepository implements OnModuleDestroy {
     );
   }
 
+  async managementVariants(companyId: string) {
+    const variants = await this.database.productVariant.findMany({
+      where: { product: { productLine: { companyId } } },
+      include: { product: { include: { productLine: true } } },
+      orderBy: [{ product: { name: "asc" } }, { netWeightGrams: "asc" }],
+    });
+    return variants.map((v) => ({
+      productId: v.productId,
+      productVariantId: v.id,
+      product: v.product.name,
+      active: v.product.active,
+      sku: v.sku,
+      line: v.product.productLine.name,
+      presentationGrams: v.netWeightGrams,
+    }));
+  }
+
+  async updateCatalogStatus(
+    id: string,
+    input: { name?: string; active?: boolean },
+    companyId: string,
+  ) {
+    const current = await this.database.product.findFirst({
+      where: { id, productLine: { companyId } },
+    });
+    if (!current) throw new Error("Produto não encontrado.");
+    return this.database.product.update({
+      where: { id: current.id },
+      data: {
+        ...(input.name !== undefined ? { name: input.name.trim() } : {}),
+        ...(input.active !== undefined ? { active: input.active } : {}),
+      },
+      select: { id: true, name: true, active: true },
+    });
+  }
+
   async updateProduct(
     id: string,
     input: {
@@ -339,9 +376,7 @@ export class ProductsRepository implements OnModuleDestroy {
       );
     if (baseCoffeeProductId) {
       if (baseCoffeeProductId === current.id)
-        throw new Error(
-          "O produto não pode usar a si mesmo como café-base.",
-        );
+        throw new Error("O produto não pode usar a si mesmo como café-base.");
       const baseCoffeeProduct = await this.database.product.findFirst({
         where: {
           id: baseCoffeeProductId,

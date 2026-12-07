@@ -7,7 +7,11 @@ import {
 } from "@nestjs/common";
 import { randomUUID } from "node:crypto";
 import { isSignaPackagingOrder } from "./order-packaging-policy";
-import { nextSignaStage, recordSignaStage, type SignaAction } from "./signa-operational-flow";
+import {
+  nextSignaStage,
+  recordSignaStage,
+  type SignaAction,
+} from "./signa-operational-flow";
 import {
   FinishedGoodsMovementType,
   InventoryReservationStatus,
@@ -388,14 +392,20 @@ export class SalesOrdersService implements OnModuleInit, OnModuleDestroy {
   ) {
     const notReady = (reason: string): { advanced: false; reason: string } => {
       const messages: Record<string, string> = {
-        NOT_FOUND: "pedido não encontrado", NOT_ELIGIBLE: "o pedido não está na etapa de embalagem",
+        NOT_FOUND: "pedido não encontrado",
+        NOT_ELIGIBLE: "o pedido não está na etapa de embalagem",
         WAITING_GREEN_COFFEE: "há café verde ainda sem reserva completa",
-        WAITING_ROASTED_COFFEE: "o saldo de café torrado reservado ainda não cobre o pedido",
+        WAITING_ROASTED_COFFEE:
+          "o saldo de café torrado reservado ainda não cobre o pedido",
         NO_FINISHED_WAREHOUSE: "configure o armazém de produto acabado",
         WAITING_FINISHED_STOCK: "o saldo de pacotes ainda não cobre o pedido",
         WAITING_RESERVATIONS: "há itens sem reserva completa",
       };
-      if (manualActor) throw new BadRequestException({ code: reason, message: `Embalagem não confirmada: ${messages[reason] ?? "confira a etapa, o estoque e as reservas"}.` });
+      if (manualActor)
+        throw new BadRequestException({
+          code: reason,
+          message: `Embalagem não confirmada: ${messages[reason] ?? "confira a etapa, o estoque e as reservas"}.`,
+        });
       return { advanced: false, reason };
     };
     const result = await this.database.$transaction(
@@ -431,18 +441,47 @@ export class SalesOrdersService implements OnModuleInit, OnModuleDestroy {
             },
           },
         });
-        if (!order?.items.length)
-          return notReady("NOT_ELIGIBLE");
+        if (!order?.items.length) return notReady("NOT_ELIGIBLE");
 
-        const signaOrder = order.orderType !== "SAMPLE" && isSignaPackagingOrder(order.customer?.name, order.createdByStorefrontPartner);
-        if (manualActor && !signaOrder) throw new BadRequestException("Este fluxo é exclusivo dos pedidos Signa.");
-        if (manualActor && order.status === SalesOrderStatus.PICKING && order.signaOperationalStage === "PACKED") return { advanced: true, reason: "ALREADY_PACKED" };
-        if (![SalesOrderStatus.CONFIRMED, SalesOrderStatus.IN_PRODUCTION].includes(order.status as "CONFIRMED" | "IN_PRODUCTION")) return notReady("NOT_ELIGIBLE");
-        if (signaOrder && !manualActor) return notReady("WAITING_MANUAL_PACKAGING_CONFIRMATION");
+        const signaOrder =
+          order.orderType !== "SAMPLE" &&
+          isSignaPackagingOrder(
+            order.customer?.name,
+            order.createdByStorefrontPartner,
+          );
+        if (manualActor && !signaOrder)
+          throw new BadRequestException(
+            "Este fluxo é exclusivo dos pedidos Signa.",
+          );
+        if (
+          manualActor &&
+          order.status === SalesOrderStatus.PICKING &&
+          order.signaOperationalStage === "PACKED"
+        )
+          return { advanced: true, reason: "ALREADY_PACKED" };
+        if (
+          ![
+            SalesOrderStatus.CONFIRMED,
+            SalesOrderStatus.IN_PRODUCTION,
+          ].includes(order.status as "CONFIRMED" | "IN_PRODUCTION")
+        )
+          return notReady("NOT_ELIGIBLE");
+        if (signaOrder && !manualActor)
+          return notReady("WAITING_MANUAL_PACKAGING_CONFIRMATION");
         if (manualActor) {
-          if (!signaOrder) throw new BadRequestException("Este fluxo é exclusivo dos pedidos Signa.");
-          try { nextSignaStage(order.status, order.signaOperationalStage, "CONFIRM_PACKED"); }
-          catch (error) { throw new BadRequestException((error as Error).message); }
+          if (!signaOrder)
+            throw new BadRequestException(
+              "Este fluxo é exclusivo dos pedidos Signa.",
+            );
+          try {
+            nextSignaStage(
+              order.status,
+              order.signaOperationalStage,
+              "CONFIRM_PACKED",
+            );
+          } catch (error) {
+            throw new BadRequestException((error as Error).message);
+          }
         }
 
         await this.allocateRoastedWipForOrder(
@@ -718,10 +757,14 @@ export class SalesOrdersService implements OnModuleInit, OnModuleDestroy {
         await transaction.salesOrder.update({
           where: { id: salesOrderId },
           data: manualActor
-            ? { status: SalesOrderStatus.PICKING, signaOperationalStage: "PACKED" }
+            ? {
+                status: SalesOrderStatus.PICKING,
+                signaOperationalStage: "PACKED",
+              }
             : { status: SalesOrderStatus.READY_TO_SHIP },
         });
-        if (manualActor) await recordSignaStage(transaction, order, "PACKED", manualActor);
+        if (manualActor)
+          await recordSignaStage(transaction, order, "PACKED", manualActor);
         return { advanced: true, reason: "READY_TO_INVOICE" };
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
@@ -845,7 +888,12 @@ export class SalesOrdersService implements OnModuleInit, OnModuleDestroy {
             { salesChannelId: null },
             {
               salesChannel: {
-                is: { OR: [{ type: { not: "ECOMMERCE" }, platformCode: null }, { platformCode: "BISPO_STORE" }] },
+                is: {
+                  OR: [
+                    { type: { not: "ECOMMERCE" }, platformCode: null },
+                    { platformCode: "BISPO_STORE" },
+                  ],
+                },
               },
             },
           ],
@@ -1125,7 +1173,9 @@ export class SalesOrdersService implements OnModuleInit, OnModuleDestroy {
           where: {
             productVariantId: { not: null },
             productVariant: {
+              active: true,
               product: {
+                active: true,
                 productLine: { companyId, code: { not: "GREEN_COFFEE" } },
               },
             },
@@ -1268,16 +1318,18 @@ export class SalesOrdersService implements OnModuleInit, OnModuleDestroy {
       unitPrice:
         orderType === "SAMPLE" ? SAMPLE_FISCAL_PACKAGE_VALUE : item.unitPrice,
     }));
-    const createInTransaction = async (transaction: Prisma.TransactionClient) => {
-        const customer = await transaction.customer.findFirst({
-          where: { id: input.customerId, companyId },
-        });
-        if (!customer) throw new BadRequestException("Cliente não encontrado.");
-        const fiscalError = customerFiscalReadinessMessage(customer);
-        if (fiscalError) throw new BadRequestException(fiscalError);
-        if (input.brokerId) {
-          const brokers = await transaction.$queryRaw<Array<{ id: string }>>(
-            Prisma.sql`
+    const createInTransaction = async (
+      transaction: Prisma.TransactionClient,
+    ) => {
+      const customer = await transaction.customer.findFirst({
+        where: { id: input.customerId, companyId },
+      });
+      if (!customer) throw new BadRequestException("Cliente não encontrado.");
+      const fiscalError = customerFiscalReadinessMessage(customer);
+      if (fiscalError) throw new BadRequestException(fiscalError);
+      if (input.brokerId) {
+        const brokers = await transaction.$queryRaw<Array<{ id: string }>>(
+          Prisma.sql`
               SELECT broker.id
                 FROM "Broker" broker
                 JOIN "StorefrontPartner" partner
@@ -1289,163 +1341,159 @@ export class SalesOrdersService implements OnModuleInit, OnModuleDestroy {
                  AND partner."isSalesBroker" = TRUE
                LIMIT 1
             `,
-          );
-          if (!brokers.length)
-            throw new BadRequestException(
-              "Corretor inválido ou inativo para esta empresa.",
-            );
-        }
-        const salesChannel = input.salesChannelId
-          ? await transaction.salesChannel.findFirst({
-              where: {
-                id: input.salesChannelId,
-                companyId: customer.companyId,
-                active: true,
-              },
-            })
-          : null;
-        if (input.salesChannelId && !salesChannel)
-          throw new BadRequestException(
-            "Canal de venda inválido para a empresa.",
-          );
-        const isInternationalSample =
-          orderType === "SAMPLE" && salesChannel?.type === "EXPORTACAO";
-        const customsDeclaredValue = Number(input.customsDeclaredValue);
-        if (
-          isInternationalSample &&
-          (!Number.isFinite(customsDeclaredValue) || customsDeclaredValue <= 0)
-        ) {
-          throw new BadRequestException(
-            "A amostra internacional exige valor aduaneiro declarado positivo.",
-          );
-        }
-        const variants = await transaction.productVariant.findMany({
-          where: {
-            id: { in: pricedItems.map((item) => item.productVariantId) },
-          },
-          include: { product: { include: { productLine: true } } },
-        });
-        if (variants.length !== pricedItems.length)
-          throw new BadRequestException(
-            "Um ou mais ProductVariants não foram encontrados.",
-          );
-        const invalid = variants.find(
-          (item) =>
-            !item.active ||
-            !item.product.active ||
-            !item.product.productLine.active,
         );
-        if (invalid)
-          throw new BadRequestException(`SKU ${invalid.sku} está inativo.`);
-        if (
-          variants.some(
-            (item) => item.product.productLine.companyId !== customer.companyId,
-          )
+        if (!brokers.length)
+          throw new BadRequestException(
+            "Corretor inválido ou inativo para esta empresa.",
+          );
+      }
+      const salesChannel = input.salesChannelId
+        ? await transaction.salesChannel.findFirst({
+            where: {
+              id: input.salesChannelId,
+              companyId: customer.companyId,
+              active: true,
+            },
+          })
+        : null;
+      if (input.salesChannelId && !salesChannel)
+        throw new BadRequestException(
+          "Canal de venda inválido para a empresa.",
+        );
+      const isInternationalSample =
+        orderType === "SAMPLE" && salesChannel?.type === "EXPORTACAO";
+      const customsDeclaredValue = Number(input.customsDeclaredValue);
+      if (
+        isInternationalSample &&
+        (!Number.isFinite(customsDeclaredValue) || customsDeclaredValue <= 0)
+      ) {
+        throw new BadRequestException(
+          "A amostra internacional exige valor aduaneiro declarado positivo.",
+        );
+      }
+      const variants = await transaction.productVariant.findMany({
+        where: {
+          id: { in: pricedItems.map((item) => item.productVariantId) },
+        },
+        include: { product: { include: { productLine: true } } },
+      });
+      if (variants.length !== pricedItems.length)
+        throw new BadRequestException(
+          "Um ou mais ProductVariants não foram encontrados.",
+        );
+      const invalid = variants.find(
+        (item) =>
+          !item.active ||
+          !item.product.active ||
+          !item.product.productLine.active,
+      );
+      if (invalid)
+        throw new BadRequestException(`SKU ${invalid.sku} está inativo.`);
+      if (
+        variants.some(
+          (item) => item.product.productLine.companyId !== customer.companyId,
         )
-          throw new BadRequestException(
-            "Cliente e produtos devem pertencer à mesma empresa.",
-          );
-        const discount = orderType === "SAMPLE" ? 0 : (input.discount ?? 0);
-        const freight = orderType === "SAMPLE" ? 0 : (input.freight ?? 0);
-        const totalQuantity = pricedItems.reduce(
-          (sum, item) => sum + item.quantity,
-          0,
+      )
+        throw new BadRequestException(
+          "Cliente e produtos devem pertencer à mesma empresa.",
         );
-        const totalAmount = pricedItems.reduce(
-          (sum, item) => sum + item.quantity * item.unitPrice,
-          0,
-        );
-        return transaction.salesOrder.create({
-          data: {
-            companyId: customer.companyId,
-            customerId: customer.id,
-            createdByStorefrontPartnerId:
-              input.createdByStorefrontPartnerId ?? undefined,
-            brokerId: input.brokerId,
-            brokerCommissionMode:
-              orderType === "SAMPLE" ? undefined : input.brokerCommissionMode,
-            brokerCommissionPercent:
-              orderType === "SAMPLE"
-                ? undefined
-                : input.brokerCommissionPercent,
-            brokerCommissionPerPackage:
-              orderType === "SAMPLE"
-                ? undefined
-                : input.brokerCommissionPerPackage,
-            brokerCommissionAmount:
-              orderType === "SAMPLE" ? undefined : input.brokerCommissionAmount,
-            salesChannelId: salesChannel?.id,
-            currency:
-              String(input.currency ?? salesChannel?.currency ?? "BRL")
-                .trim()
-                .toUpperCase() || "BRL",
-            exchangeRateToBrl: input.exchangeRateToBrl,
-            exchangeRateDate: input.exchangeRateDate
-              ? new Date(input.exchangeRateDate)
-              : undefined,
-            customsDeclaredValue: isInternationalSample
-              ? customsDeclaredValue
-              : undefined,
-            exportDepartureLocation: input.exportDepartureLocation,
-            exportDepartureState: input.exportDepartureState,
-            code: input.code,
-            orderNumber: input.orderNumber ?? input.code,
-            orderType,
-            quantity: totalQuantity,
-            unitPrice: totalQuantity ? totalAmount / totalQuantity : 0,
-            totalAmount: totalAmount - discount + freight,
-            subtotal: totalAmount,
-            discount,
-            freight,
-            notes: input.notes,
-            orderDate: new Date(),
-            expectedDeliveryDate: input.expectedDeliveryDate
-              ? new Date(input.expectedDeliveryDate)
-              : undefined,
-            status: SalesOrderStatus.DRAFT,
-            items: {
-              create: pricedItems.map((item) => {
-                const variant = variants.find(
-                  (candidate) => candidate.id === item.productVariantId,
-                )!;
-                return {
-                  companyId: customer.companyId,
-                  productVariantId: variant.id,
-                  productName: variant.product.name,
-                  sku: variant.sku,
-                  quantity: item.quantity,
-                  unitPrice: item.unitPrice,
-                  totalAmount: item.quantity * item.unitPrice,
-                  pricingSource:
+      const discount = orderType === "SAMPLE" ? 0 : (input.discount ?? 0);
+      const freight = orderType === "SAMPLE" ? 0 : (input.freight ?? 0);
+      const totalQuantity = pricedItems.reduce(
+        (sum, item) => sum + item.quantity,
+        0,
+      );
+      const totalAmount = pricedItems.reduce(
+        (sum, item) => sum + item.quantity * item.unitPrice,
+        0,
+      );
+      return transaction.salesOrder.create({
+        data: {
+          companyId: customer.companyId,
+          customerId: customer.id,
+          createdByStorefrontPartnerId:
+            input.createdByStorefrontPartnerId ?? undefined,
+          brokerId: input.brokerId,
+          brokerCommissionMode:
+            orderType === "SAMPLE" ? undefined : input.brokerCommissionMode,
+          brokerCommissionPercent:
+            orderType === "SAMPLE" ? undefined : input.brokerCommissionPercent,
+          brokerCommissionPerPackage:
+            orderType === "SAMPLE"
+              ? undefined
+              : input.brokerCommissionPerPackage,
+          brokerCommissionAmount:
+            orderType === "SAMPLE" ? undefined : input.brokerCommissionAmount,
+          salesChannelId: salesChannel?.id,
+          currency:
+            String(input.currency ?? salesChannel?.currency ?? "BRL")
+              .trim()
+              .toUpperCase() || "BRL",
+          exchangeRateToBrl: input.exchangeRateToBrl,
+          exchangeRateDate: input.exchangeRateDate
+            ? new Date(input.exchangeRateDate)
+            : undefined,
+          customsDeclaredValue: isInternationalSample
+            ? customsDeclaredValue
+            : undefined,
+          exportDepartureLocation: input.exportDepartureLocation,
+          exportDepartureState: input.exportDepartureState,
+          code: input.code,
+          orderNumber: input.orderNumber ?? input.code,
+          orderType,
+          quantity: totalQuantity,
+          unitPrice: totalQuantity ? totalAmount / totalQuantity : 0,
+          totalAmount: totalAmount - discount + freight,
+          subtotal: totalAmount,
+          discount,
+          freight,
+          notes: input.notes,
+          orderDate: new Date(),
+          expectedDeliveryDate: input.expectedDeliveryDate
+            ? new Date(input.expectedDeliveryDate)
+            : undefined,
+          status: SalesOrderStatus.DRAFT,
+          items: {
+            create: pricedItems.map((item) => {
+              const variant = variants.find(
+                (candidate) => candidate.id === item.productVariantId,
+              )!;
+              return {
+                companyId: customer.companyId,
+                productVariantId: variant.id,
+                productName: variant.product.name,
+                sku: variant.sku,
+                quantity: item.quantity,
+                unitPrice: item.unitPrice,
+                totalAmount: item.quantity * item.unitPrice,
+                pricingSource:
+                  orderType === "SAMPLE"
+                    ? "SAMPLE"
+                    : (item.pricingSource ?? "CHANNEL"),
+                baseProductPriceId:
+                  orderType === "SAMPLE" ? undefined : item.baseProductPriceId,
+                customerProductPriceId:
+                  orderType === "SAMPLE"
+                    ? undefined
+                    : item.customerProductPriceId,
+                priceSnapshot: item.priceSnapshot ?? {
+                  capturedAt: new Date().toISOString(),
+                  source:
                     orderType === "SAMPLE"
                       ? "SAMPLE"
                       : (item.pricingSource ?? "CHANNEL"),
-                  baseProductPriceId:
-                    orderType === "SAMPLE"
-                      ? undefined
-                      : item.baseProductPriceId,
-                  customerProductPriceId:
-                    orderType === "SAMPLE"
-                      ? undefined
-                      : item.customerProductPriceId,
-                  priceSnapshot: item.priceSnapshot ?? {
-                    capturedAt: new Date().toISOString(),
-                    source:
-                      orderType === "SAMPLE"
-                        ? "SAMPLE"
-                        : (item.pricingSource ?? "CHANNEL"),
-                    effectiveUnitPrice: item.unitPrice,
-                    currency:
-                      String(input.currency ?? salesChannel?.currency ?? "BRL")
-                        .trim()
-                        .toUpperCase() || "BRL",
-                  },
-                };
-              }) as Prisma.SalesOrderItemUncheckedCreateWithoutSalesOrderInput[],
-            },
+                  effectiveUnitPrice: item.unitPrice,
+                  currency:
+                    String(input.currency ?? salesChannel?.currency ?? "BRL")
+                      .trim()
+                      .toUpperCase() || "BRL",
+                },
+              };
+            }) as Prisma.SalesOrderItemUncheckedCreateWithoutSalesOrderInput[],
           },
-          include: this.orderInclude,
-        });
+        },
+        include: this.orderInclude,
+      });
     };
     // When called as part of partner submission, the caller owns commit/rollback.
     // Existing callers retain the same standalone transaction and isolation level.
@@ -1456,7 +1504,11 @@ export class SalesOrdersService implements OnModuleInit, OnModuleDestroy {
         });
   }
 
-  async confirm(companyId: string, id: string, operator?: { id: string; name: string }) {
+  async confirm(
+    companyId: string,
+    id: string,
+    operator?: { id: string; name: string },
+  ) {
     const result = await this.database.$transaction(async (transaction) => {
       const order = await transaction.salesOrder.findFirst({
         where: { id, companyId },
@@ -1471,8 +1523,20 @@ export class SalesOrdersService implements OnModuleInit, OnModuleDestroy {
       if (!order) throw new NotFoundException("Pedido não encontrado.");
       const productionToOrder =
         order.createdByStorefrontPartner?.portalAccessLevel === "DISTRIBUTOR";
-      const signaOrder = order.orderType !== "SAMPLE" && isSignaPackagingOrder(order.customer?.name, order.createdByStorefrontPartner);
-      if (signaOrder && order.status === SalesOrderStatus.DRAFT && !order.expectedDeliveryDate) throw new BadRequestException("Defina a previsão de retirada ou entrega antes de aceitar o pedido Signa.");
+      const signaOrder =
+        order.orderType !== "SAMPLE" &&
+        isSignaPackagingOrder(
+          order.customer?.name,
+          order.createdByStorefrontPartner,
+        );
+      if (
+        signaOrder &&
+        order.status === SalesOrderStatus.DRAFT &&
+        !order.expectedDeliveryDate
+      )
+        throw new BadRequestException(
+          "Defina a previsão de retirada ou entrega antes de aceitar o pedido Signa.",
+        );
       await this.termApprovals?.assertApproved(transaction, companyId, id);
       if (
         order.status === SalesOrderStatus.CONFIRMED ||
@@ -1499,7 +1563,13 @@ export class SalesOrdersService implements OnModuleInit, OnModuleDestroy {
           ...(signaOrder ? { signaOperationalStage: "ACCEPTED" } : {}),
         },
       });
-      if (signaOrder) await recordSignaStage(transaction, order, "ACCEPTED", operator ?? { id: "BBOS", name: "Equipe Bispo" });
+      if (signaOrder)
+        await recordSignaStage(
+          transaction,
+          order,
+          "ACCEPTED",
+          operator ?? { id: "BBOS", name: "Equipe Bispo" },
+        );
       await this.allocateRoastedWipForOrder(transaction, companyId, id);
       await this.allocateGreenCoffeeForOrder(transaction, companyId, id);
       return {
@@ -1977,7 +2047,11 @@ export class SalesOrdersService implements OnModuleInit, OnModuleDestroy {
     options: {
       allowMissingCarrierLabel?: boolean;
       skipCustomerNotification?: boolean;
-      unpaidReleaseAuthorizedBy?: { actorId: string; name: string; role: string };
+      unpaidReleaseAuthorizedBy?: {
+        actorId: string;
+        name: string;
+        role: string;
+      };
     } = {},
   ) {
     let carrierHandover = false;
@@ -2097,7 +2171,11 @@ export class SalesOrdersService implements OnModuleInit, OnModuleDestroy {
           );
           if (!paymentRows[0]?.paid) {
             const authorizedBy = options.unpaidReleaseAuthorizedBy;
-            if (!authorizedBy?.actorId || !authorizedBy.name || !["ADMIN", "EXECUTIVE"].includes(authorizedBy.role)) {
+            if (
+              !authorizedBy?.actorId ||
+              !authorizedBy.name ||
+              !["ADMIN", "EXECUTIVE"].includes(authorizedBy.role)
+            ) {
               throw new BadRequestException(
                 "Venda à vista com pagamento pendente exige autorização administrativa de expedição.",
               );
@@ -2268,12 +2346,16 @@ export class SalesOrdersService implements OnModuleInit, OnModuleDestroy {
               metadata=COALESCE(metadata,'{}'::jsonb) || jsonb_build_object('carrierHandoverConfirmedAt',NOW()),"updatedAt"=NOW()
              WHERE id=(SELECT id FROM "Shipment" WHERE "companyId"=$1 AND "salesOrderId"=$2
                AND provider='MELHOR_ENVIO' AND status NOT IN ('CANCELLED','DELIVERED')
-               ORDER BY "createdAt" DESC LIMIT 1)`, companyId, id,
+               ORDER BY "createdAt" DESC LIMIT 1)`,
+            companyId,
+            id,
           );
           await transaction.$executeRawUnsafe(
             `UPDATE "StorefrontOrder" SET status='SHIPPED',"updatedAt"=NOW()
               WHERE "companyId"=$1 AND id IN (SELECT "storefrontOrderId" FROM "Shipment"
-                WHERE "companyId"=$1 AND "salesOrderId"=$2) AND status='INVOICED'`, companyId, id,
+                WHERE "companyId"=$1 AND "salesOrderId"=$2) AND status='INVOICED'`,
+            companyId,
+            id,
           );
         }
         await transaction.salesOrder.update({
@@ -2294,7 +2376,9 @@ export class SalesOrdersService implements OnModuleInit, OnModuleDestroy {
         id,
         carrierHandover ? "CARRIER_HANDOVER" : "SHIPPED",
         carrierHandover ? "Entregue à transportadora" : "Pedido a caminho",
-        carrierHandover ? "A Bispo entregou o pedido à transportadora. Acompanhe o rastreamento até a entrega ao destinatário." : "Seu pedido foi expedido pela Bispo Coffees e está a caminho.",
+        carrierHandover
+          ? "A Bispo entregou o pedido à transportadora. Acompanhe o rastreamento até a entrega ao destinatário."
+          : "Seu pedido foi expedido pela Bispo Coffees e está a caminho.",
         "BBOS",
         `sales-order:shipped:${id}`,
       );
@@ -2302,29 +2386,100 @@ export class SalesOrdersService implements OnModuleInit, OnModuleDestroy {
     return result;
   }
 
-  async advanceSignaOperation(companyId: string, id: string, action: SignaAction, actor: { id: string; name: string }) {
+  async advanceSignaOperation(
+    companyId: string,
+    id: string,
+    action: SignaAction,
+    actor: { id: string; name: string },
+  ) {
     if (action === "CONFIRM_PACKED") {
-      const result = await this.automaticallyPackageReadyOrder(companyId, id, actor);
-      if (!result.advanced) throw new BadRequestException(`Embalagem não confirmada: estoque, lotes ou reservas ainda pendentes (${result.reason}).`);
+      const result = await this.automaticallyPackageReadyOrder(
+        companyId,
+        id,
+        actor,
+      );
+      if (!result.advanced)
+        throw new BadRequestException(
+          `Embalagem não confirmada: estoque, lotes ou reservas ainda pendentes (${result.reason}).`,
+        );
       return { ok: true, signaOperationalStage: "PACKED" };
     }
     return this.database.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM "SalesOrder" WHERE id=${id} AND "companyId"=${companyId} FOR UPDATE`;
-      const order = await tx.salesOrder.findFirst({ where: { id, companyId }, include: { customer: true, createdByStorefrontPartner: true, items: { include: { productVariant: { include: { product: { include: { productLine: true } } } }, greenCoffeeSalesReservations: { where: { status: InventoryReservationStatus.ACTIVE } } } } } });
+      const order = await tx.salesOrder.findFirst({
+        where: { id, companyId },
+        include: {
+          customer: true,
+          createdByStorefrontPartner: true,
+          items: {
+            include: {
+              productVariant: {
+                include: { product: { include: { productLine: true } } },
+              },
+              greenCoffeeSalesReservations: {
+                where: { status: InventoryReservationStatus.ACTIVE },
+              },
+            },
+          },
+        },
+      });
       if (!order) throw new NotFoundException("Pedido não encontrado.");
-      if (order.orderType === "SAMPLE" || !isSignaPackagingOrder(order.customer.name, order.createdByStorefrontPartner)) throw new BadRequestException("Este fluxo é exclusivo dos pedidos Signa.");
+      if (
+        order.orderType === "SAMPLE" ||
+        !isSignaPackagingOrder(
+          order.customer.name,
+          order.createdByStorefrontPartner,
+        )
+      )
+        throw new BadRequestException(
+          "Este fluxo é exclusivo dos pedidos Signa.",
+        );
       let next;
-      try { next = nextSignaStage(order.status, order.signaOperationalStage, action); }
-      catch (error) { throw new BadRequestException((error as Error).message); }
+      try {
+        next = nextSignaStage(
+          order.status,
+          order.signaOperationalStage,
+          action,
+        );
+      } catch (error) {
+        throw new BadRequestException((error as Error).message);
+      }
       if (action === "RELEASE_INVOICE") {
         const fiscalError = customerFiscalReadinessMessage(order.customer);
         if (fiscalError) throw new BadRequestException(fiscalError);
-        const reservations = await tx.inventoryReservation.findMany({ where: { companyId, salesOrderId: id, status: InventoryReservationStatus.ACTIVE } });
-        if (order.items.some(item => item.productVariant?.product?.productLine?.code === "GREEN_COFFEE"
-          ? !this.greenCoffeeReservationComplete(item, item.greenCoffeeSalesReservations)
-          : reservations.filter(r => r.salesOrderItemId === item.id).reduce((s,r) => s + r.quantity,0) < item.quantity)) throw new BadRequestException("Confira as quantidades embaladas e reservadas antes de liberar a NF-e.");
+        const reservations = await tx.inventoryReservation.findMany({
+          where: {
+            companyId,
+            salesOrderId: id,
+            status: InventoryReservationStatus.ACTIVE,
+          },
+        });
+        if (
+          order.items.some((item) =>
+            item.productVariant?.product?.productLine?.code === "GREEN_COFFEE"
+              ? !this.greenCoffeeReservationComplete(
+                  item,
+                  item.greenCoffeeSalesReservations,
+                )
+              : reservations
+                  .filter((r) => r.salesOrderItemId === item.id)
+                  .reduce((s, r) => s + r.quantity, 0) < item.quantity,
+          )
+        )
+          throw new BadRequestException(
+            "Confira as quantidades embaladas e reservadas antes de liberar a NF-e.",
+          );
       }
-      const updated = await tx.salesOrder.update({ where: { id }, data: { status: action === "START_PRODUCTION" ? SalesOrderStatus.IN_PRODUCTION : SalesOrderStatus.READY_TO_SHIP, signaOperationalStage: next } });
+      const updated = await tx.salesOrder.update({
+        where: { id },
+        data: {
+          status:
+            action === "START_PRODUCTION"
+              ? SalesOrderStatus.IN_PRODUCTION
+              : SalesOrderStatus.READY_TO_SHIP,
+          signaOperationalStage: next,
+        },
+      });
       await recordSignaStage(tx, order, next, actor);
       return { ok: true, status: updated.status, signaOperationalStage: next };
     });
@@ -2337,22 +2492,41 @@ export class SalesOrdersService implements OnModuleInit, OnModuleDestroy {
       method: "PICKUP" | "MANUAL_DELIVERY";
       actorName?: string | null;
       actorRole?: string | null;
-      unpaidReleaseAuthorizedBy?: { actorId: string; name: string; role: string };
+      unpaidReleaseAuthorizedBy?: {
+        actorId: string;
+        name: string;
+        role: string;
+      };
     },
   ) {
     const current = await this.database.salesOrder.findFirst({
       where: { id, companyId },
-      select: { id: true, status: true, shippingProvider: true, freightResponsibility: true },
+      select: {
+        id: true,
+        status: true,
+        shippingProvider: true,
+        freightResponsibility: true,
+      },
     });
     if (!current) throw new NotFoundException("Pedido não encontrado.");
-    if (current.shippingProvider === "MELHOR_ENVIO" && current.freightResponsibility !== "PICKUP") {
-      const tracked = await this.database.$queryRawUnsafe<Array<{ id: string }>>(
+    if (
+      current.shippingProvider === "MELHOR_ENVIO" &&
+      current.freightResponsibility !== "PICKUP"
+    ) {
+      const tracked = await this.database.$queryRawUnsafe<
+        Array<{ id: string }>
+      >(
         `SELECT id FROM "Shipment" WHERE "companyId"=$1 AND "salesOrderId"=$2
           AND provider='MELHOR_ENVIO' AND status<>'CANCELLED'
           AND (NULLIF("labelUrl",'') IS NOT NULL OR NULLIF("trackingCode",'') IS NOT NULL)
-          ORDER BY "createdAt" DESC LIMIT 1`, companyId, id,
+          ORDER BY "createdAt" DESC LIMIT 1`,
+        companyId,
+        id,
       );
-      if (tracked.length) throw new BadRequestException("Este pedido é acompanhado pela transportadora. Confirme a entrega à transportadora em Expedição; a entrega ao cliente será confirmada pelo rastreamento.");
+      if (tracked.length)
+        throw new BadRequestException(
+          "Este pedido é acompanhado pela transportadora. Confirme a entrega à transportadora em Expedição; a entrega ao cliente será confirmada pelo rastreamento.",
+        );
     }
     if (current.status === SalesOrderStatus.CANCELLED) {
       throw new BadRequestException(
@@ -2502,7 +2676,10 @@ export class SalesOrdersService implements OnModuleInit, OnModuleDestroy {
         },
       });
       if (!order) throw new NotFoundException("Pedido não encontrado.");
-      if (order.signaOperationalStage && target !== "INVOICED") throw new BadRequestException("Use os botões de produção, embalagem e liberação fiscal do pedido Signa.");
+      if (order.signaOperationalStage && target !== "INVOICED")
+        throw new BadRequestException(
+          "Use os botões de produção, embalagem e liberação fiscal do pedido Signa.",
+        );
       if (order.status === status)
         return { orderId: id, idempotent: true, status };
       if (!allowed[target]!.includes(order.status))
@@ -2564,7 +2741,10 @@ export class SalesOrdersService implements OnModuleInit, OnModuleDestroy {
         include: { items: { include: { reservations: true } } },
       });
       if (!order) throw new NotFoundException("Pedido não encontrado.");
-      if (order.signaOperationalStage) throw new BadRequestException("Use Liberar para emissão da NF-e no fluxo do pedido Signa.");
+      if (order.signaOperationalStage)
+        throw new BadRequestException(
+          "Use Liberar para emissão da NF-e no fluxo do pedido Signa.",
+        );
       if (order.status === SalesOrderStatus.READY_TO_SHIP)
         return { orderId: id, idempotent: true, status: order.status };
       if (order.status !== SalesOrderStatus.PICKING)

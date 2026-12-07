@@ -46,6 +46,18 @@ export class ProductsService {
     return this.repository.createVariant(productId, input, companyId);
   }
 
+  managementVariants(companyId: string) {
+    return this.repository.managementVariants(companyId);
+  }
+
+  updateCatalogStatus(
+    id: string,
+    input: { name?: string; active?: boolean },
+    companyId: string,
+  ) {
+    return this.repository.updateCatalogStatus(id, input, companyId);
+  }
+
   updateProduct(
     id: string,
     input: {
