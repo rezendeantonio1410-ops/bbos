@@ -29,3 +29,13 @@ test('importação escreve somente o registro histórico, preservando o snapshot
  assert.doesNotMatch(calls[0]!.sql,/(?:INSERT INTO|UPDATE) "(?:SalesOrder|AccountsReceivable|InventoryReservation|IntegrationOutbox)"/);
  assert.ok(calls[0]!.values.includes(JSON.stringify(note())));
 });
+
+test('amostra comercial identificada no BBOS não vira receita mesmo com CFOP antigo de venda',async()=>{
+ const {AccountingController}=await import('./accounting.controller');
+ const auth={readToken:()=>'',resolve:async()=>({id:'admin',companyId:'company-a',role:'ADMIN'})};
+ const controller=new AccountingController(auth as any,{request:async()=>({data:note()})} as any);
+ const calls:unknown[][]=[];
+ (controller as any).db={company:{findUniqueOrThrow:async()=>({taxId:issuer})},$queryRawUnsafe:async(sql:string)=>sql.includes('FROM "FiscalDocument"')?[{id:'fiscal',orderType:'SAMPLE'}]:[],$executeRawUnsafe:async(_sql:string,...values:unknown[])=>{calls.push(values);return 1;}};
+ const result=await controller.importHistory({} as any,{ids:['123']});
+ assert.equal(result.imported[0]?.classification,'OTHER');assert.ok(calls[0]?.includes('OTHER'));
+});
