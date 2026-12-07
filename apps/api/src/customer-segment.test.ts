@@ -42,3 +42,10 @@ test("Food Service compartilha tabela; Cliente Final e revenda permanecem separa
   assert.equal(normalizeCustomerSegment("Restaurante / Hotel"), "Restaurante / Hotel");
   assert.equal(CUSTOMER_PRICE_TABLES.length, 5);
 });
+
+
+test("private White Label lookup retains exact company/customer/SKU/currency validity guards", async () => {
+ const {customerPriceProfilePredicate} = await import("./customer-price-profile-sql");
+ const sql=customerPriceProfilePredicate();
+ for(const clause of ['negotiated."companyId"=c."companyId"','negotiated."customerId"=c.id','negotiated."productVariantId"=pp."productVariantId"','negotiated.currency=pp.currency','negotiated.active=true','negotiated."validFrom"','negotiated."validUntil"']) assert.ok(sql.includes(clause),clause);
+});

@@ -227,7 +227,7 @@ export class PartnerPortalController {
          )
          SELECT cpp.id AS "customerProductPriceId",
                 cpp.price AS "customerPrice",cpp.currency,
-                sc.id AS "salesChannelId",CASE sc.code WHEN 'VAREJO' THEN 'Food Service' WHEN 'CONSUMIDOR_FINAL' THEN 'Cliente Final' ELSE sc.name END AS "salesChannelName",
+                sc.id AS "salesChannelId",sc.name AS "salesChannelName",
                 sc.type AS "salesChannelType",
                 pp.id AS "productPriceId",pp.price AS "channelPrice"
            FROM customer_price cpp
