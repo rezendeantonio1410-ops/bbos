@@ -21,6 +21,8 @@ type Plan = {
   settlement?: Settlement;
   suggestion?: { category: string; sure: boolean; note?: string };
   alreadyApplied: boolean;
+  /** Já entrou como entrada avulsa; aplicar troca pela baixa do pedido. */
+  replacesIncome?: boolean;
 };
 type Preview = {
   account: { id: string; name: string; bank: string };
@@ -244,6 +246,7 @@ export default function ImportStatementPage() {
             render={(p) => (
               <div>
                 <span className="rounded-md bg-emerald-50 px-2 py-0.5 text-xs font-bold text-emerald-800">→ {p.settlement!.allocations.map((a) => `${a.label} · ${brl.format(a.amount)}${a.amount < a.open ? ` de ${brl.format(a.open)} (parcial · fica ${brl.format(Math.round((a.open - a.amount) * 100) / 100)} em aberto)` : ""}`).join(" + ")}</span>
+                {p.replacesIncome && <div className="mt-1 text-xs font-bold text-amber-800">Já entrou como entrada avulsa · aplicar troca pela baixa do pedido (o caixa não muda)</div>}
                 {p.settlement!.lines.length > 1 && p.settlement!.lines[0] === p.line.externalId && <div className="mt-1 text-xs text-[var(--bbos-text-secondary)]">{p.settlement!.lines.length} lançamentos somados</div>}
                 {p.settlement!.extra > 0 && p.settlement!.lines[0] === p.line.externalId && (
                   <div className="mt-1 text-xs font-bold text-amber-800">Diferença de {brl.format(p.settlement!.extra)} · <select className={select} value={choices[p.line.externalId]?.extraCategory ?? ""} onChange={(e) => { for (const id of p.settlement!.lines) set(id, { extraCategory: e.target.value }); }}>{preview.categories.expense.map((c) => <option key={c}>{c}</option>)}</select></div>

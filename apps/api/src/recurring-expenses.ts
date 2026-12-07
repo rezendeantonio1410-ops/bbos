@@ -61,6 +61,17 @@ export function statementStartBalance(closingBalance: number, lines: Array<{ dat
   return Math.round((closingBalance - sameDay) * 100) / 100;
 }
 
+/**
+ * Saldo de partida do caixa a partir do extrato: o saldo final do banco menos o que
+ * o sistema já registrou desde o começo do dia final. Assim o caixa fica igual ao
+ * banco no momento da importação, mesmo quando um Pix foi confirmado à mão com a
+ * data do dia anterior e o banco só creditou no dia final.
+ */
+export function statementCashStart(closingBalance: number, movements: Array<{ type: string; amount: number }>) {
+  const net = movements.reduce((sum, m) => sum + (m.type === "PAYMENT" || m.type === "TRANSFER_OUT" ? -m.amount : m.amount), 0);
+  return Math.round((closingBalance - net) * 100) / 100;
+}
+
 /** Validação de valor, dia e nome ao editar ou cadastrar. */
 export function validateRecurring(body: { label?: string; category?: string; amount?: number; dayOfMonth?: number } | undefined, required: boolean) {
   const out: { label?: string; category?: string; amount?: number; dayOfMonth?: number } = {};

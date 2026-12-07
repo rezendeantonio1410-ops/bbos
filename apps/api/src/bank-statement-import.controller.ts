@@ -21,7 +21,7 @@ import {
   type OpenReceivable,
   type RecordedPayment,
 } from "./statement-matching";
-import { recurringCandidates, recurringKey, statementStartBalance, type PaidExpense } from "./recurring-expenses";
+import { recurringCandidates, recurringKey, statementCashStart, type PaidExpense } from "./recurring-expenses";
 import { upsertRecurring } from "./recurring-expense.controller";
 
 const MAX_BYTES = 1_400_000;
@@ -177,6 +177,24 @@ export class BankStatementImportController {
     };
   }
 
+  /**
+   * Linhas já aplicadas como entrada avulsa (sem título) que agora batem com um título
+   * de cliente em aberto: podem ser trocadas pela baixa. Devolve linha → movimento avulso.
+   */
+  private async replaceableIncomes(companyId: string, plans: Array<{ line: StatementLine; group: string; settlement?: { allocations: Array<{ kind: string }> } | null }>, ctx: { imported: Map<string, any> }) {
+    const candidates = plans
+      .filter((plan) => plan.line.amount > 0 && plan.group === "SETTLE" && plan.settlement?.allocations.length && plan.settlement.allocations.every((a) => a.kind === "RECEIVABLE"))
+      .map((plan) => ({ externalId: plan.line.externalId, amount: plan.line.amount, item: ctx.imported.get(plan.line.externalId)?.reconciliationItem }))
+      .filter((c) => c.item?.status === ReconciliationStatus.MATCHED && c.item.financialTransactionId);
+    if (!candidates.length) return new Map<string, string>();
+    const txs = await prisma.financialTransaction.findMany({
+      where: { companyId, id: { in: candidates.map((c) => c.item.financialTransactionId) }, paymentId: null, type: FinancialTransactionType.RECEIPT, description: { startsWith: LEARN_PREFIX } },
+      select: { id: true, amount: true },
+    });
+    const byId = new Map(txs.map((t) => [t.id, Number(t.amount)]));
+    return new Map(candidates.filter((c) => Math.abs((byId.get(c.item.financialTransactionId) ?? -1) - c.amount) < 0.005).map((c) => [c.externalId, c.item.financialTransactionId as string]));
+  }
+
   @Post("preview")
   async preview(@Body() body: { financialAccountId?: string; fileName?: string; contentBase64?: string }, @Req() req: Request) {
     const actor = await this.actor(req);
@@ -184,6 +202,7 @@ export class BankStatementImportController {
     const statement = await readStatement(String(body?.fileName ?? "extrato"), String(body?.contentBase64 ?? ""));
     const ctx = await this.context(actor.companyId, account.id, statement);
     const plans = planStatement(statement.lines, ctx);
+    const replaceable = await this.replaceableIncomes(actor.companyId, plans, ctx);
     return {
       account: { id: account.id, name: account.name, bank: account.financialInstitution?.name ?? statement.bank },
       statement: { bank: statement.bank, agency: statement.agency, account: statement.account, from: statement.from, to: statement.to, openingBalance: statement.openingBalance, closingBalance: statement.closingBalance },
@@ -193,7 +212,8 @@ export class BankStatementImportController {
       categories: { expense: EXPENSE_CATEGORIES, income: INCOME_CATEGORIES },
       lines: plans.map((plan) => {
         const done = ctx.imported.get(plan.line.externalId)?.reconciliationItem;
-        return { ...plan, alreadyApplied: done ? done.status === ReconciliationStatus.MATCHED || done.status === ReconciliationStatus.IGNORED : false };
+        const replacesIncome = replaceable.has(plan.line.externalId);
+        return { ...plan, replacesIncome, alreadyApplied: done && !replacesIncome ? done.status === ReconciliationStatus.MATCHED || done.status === ReconciliationStatus.IGNORED : false };
       }),
     };
   }
@@ -204,7 +224,9 @@ export class BankStatementImportController {
     const account = await this.account(actor.companyId, body?.financialAccountId ?? "");
     const statement = await readStatement(String(body?.fileName ?? "extrato"), String(body?.contentBase64 ?? ""));
     const ctx = await this.context(actor.companyId, account.id, statement);
-    const plans = new Map(planStatement(statement.lines, ctx).map((plan) => [plan.line.externalId, plan]));
+    const planList = planStatement(statement.lines, ctx);
+    const plans = new Map(planList.map((plan) => [plan.line.externalId, plan]));
+    const replaceable = await this.replaceableIncomes(actor.companyId, planList, ctx);
     const decisions = Array.isArray(body?.decisions) ? body!.decisions : [];
     const source = statement.bank === "Itaú" ? "OTHER" : "OFX";
     const results: Array<{ externalId: string; status: "OK" | "SKIPPED" | "ERROR"; message: string }> = [];
@@ -232,7 +254,9 @@ export class BankStatementImportController {
         });
         const item = await prisma.reconciliationItem.findUnique({ where: { bankTransactionId: imported.transaction.id } });
         if (!item) throw new Error("Linha do extrato sem conciliação.");
-        if (item.status === ReconciliationStatus.MATCHED || item.status === ReconciliationStatus.IGNORED) {
+        // Entrada avulsa que na verdade é pagamento de pedido: troca pela baixa do título.
+        const replacing = decision.action === "SETTLE" ? replaceable.get(line.externalId) : undefined;
+        if (!replacing && (item.status === ReconciliationStatus.MATCHED || item.status === ReconciliationStatus.IGNORED)) {
           results.push({ externalId: line.externalId, status: "SKIPPED", message: "Já aplicado antes." });
           continue;
         }
@@ -293,6 +317,11 @@ export class BankStatementImportController {
             }
           }
           note = `Baixa: ${settlement.allocations.map((a) => a.label).join(", ")}${settlement.extra > 0 ? ` + ${settlement.extra.toFixed(2)} em despesa` : ""}`;
+          if (replacing) {
+            // A baixa já gerou o movimento no caixa: a entrada avulsa sai para não contar duas vezes.
+            await prisma.financialTransaction.delete({ where: { id: replacing } });
+            note = `${note} · substitui a entrada avulsa`;
+          }
         } else if (decision.action === "EXPENSE") {
           if (line.amount >= 0) throw new Error("Entrada não pode virar despesa.");
           const category = String((decision as any).category ?? "").trim();
@@ -362,7 +391,11 @@ export class BankStatementImportController {
     if (body?.useClosingBalance && statement.closingBalance !== null && statement.to && ["ADMIN", "EXECUTIVE"].includes(String((actor as any).role))) {
       const current = await this.finance.getSettings(actor.companyId);
       if (!current.cashStartDate || current.cashStartDate <= statement.to) {
-        const balance = statementStartBalance(statement.closingBalance, statement.lines, statement.to);
+        // Tudo o que o sistema já tem desde o começo do dia final (00:00 em São Paulo)
+        // entra como movimento; o saldo de partida é o que falta para bater com o banco.
+        const since = new Date(`${statement.to}T03:00:00Z`);
+        const totals = await prisma.financialTransaction.groupBy({ by: ["type"], where: { companyId: actor.companyId, occurredAt: { gte: since } }, _sum: { amount: true } });
+        const balance = statementCashStart(statement.closingBalance, totals.map((t) => ({ type: String(t.type), amount: Number(t._sum.amount ?? 0) })));
         await this.finance.updateSettings(actor.companyId, actor.name, { cashStartDate: statement.to, cashStartBalance: balance });
         balanceUpdated = { date: statement.to, balance: statement.closingBalance };
       }
