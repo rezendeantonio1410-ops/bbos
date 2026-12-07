@@ -32,6 +32,18 @@ test("mensagem informa cliente, pedido, valor e dias de atraso", () => {
   assert.match(message, /4 dia/);
 });
 
+test("pagamento parcial mantém o alerta com o que falta e o que já foi pago", () => {
+  const message = salesOverdueMessage({
+    customerName: "Distribuidor Exemplo",
+    orderNumber: "P-2099-000001",
+    openAmount: 600,
+    amount: 1000,
+    daysOverdue: 3,
+  });
+  assert.match(message, /R\$\s600,00 vencidos há 3 dia/);
+  assert.match(message, /Pagamento parcial: recebido R\$\s400,00 de R\$\s1\.000,00; falta R\$\s600,00/);
+});
+
 test("notificações mostram somente a decisão de crédito atual por cliente", () => {
   const items = keepCurrentCreditDecisions([
     { id: "new", type: "CREDIT_DECISION:customer-1:event-new" },

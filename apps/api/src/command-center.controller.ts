@@ -431,7 +431,7 @@ export class CommandCenterController {
       this.database.$queryRawUnsafe<Array<{ week: string; amount: number; count: number; overdue: boolean }>>(
         `SELECT to_char(date_trunc('week',"dueDate"),'YYYY-MM-DD') AS week,SUM("openAmount")::float AS amount,COUNT(*)::int AS count,
                 bool_or("dueDate"::date < (now() AT TIME ZONE 'America/Sao_Paulo')::date) AS overdue
-           FROM "AccountsReceivable" WHERE "companyId"=$1 AND status::text IN ('OPEN','PARTIAL','OVERDUE') AND "openAmount">0
+           FROM "AccountsReceivable" WHERE "companyId"=$1 AND status::text IN ('OPEN','PARTIALLY_PAID','OVERDUE') AND "openAmount">0
           GROUP BY 1 ORDER BY 1 LIMIT 12`,
         actor.companyId,
       ),
