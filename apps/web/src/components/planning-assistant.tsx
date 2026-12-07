@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Plus, Save, Send, SlidersHorizontal, Trash2 } from "lucide-react";
 import { applyActuals, computePlan, type PlanningActuals, type PlanningAssumptions, type PlanningMonthStatus, type PlanningResult } from "@bbos/shared";
 import { formatPlanningNumber, parsePlanningNumber } from "@/lib/planning-number";
+import { planningExpenseBreakdown } from "@/lib/planning-drilldown";
 import { getApiBaseUrl } from "@/lib/api-url";
 
 /**
@@ -39,6 +40,7 @@ type PlanningData = {
     available: boolean; confirmedRevenue: number; authorizedSales: number; pendingAmount: number; cancelledAmount: number; otherAmount: number;
     monthly: Array<{ month: string; confirmed: number; commercial: number; difference: number }>; costStatus: "ESTIMATED";
   };
+  expenseEntries?: Array<{ month: number; category: string; total: number }>;
   actuals?: PlanningActuals;
   scenarios: Scenario[];
 };
@@ -305,6 +307,7 @@ function CostBasis({ a, data, update, dirty, busy, onSave }: { a: PlanningAssump
 }
 
 function DreTab({ a, result, data }: { a: PlanningAssumptions; result: PlanningResult & { statuses?: PlanningMonthStatus[] }; data: PlanningData }) {
+  const [detail, setDetail] = React.useState<string | null>(null);
   const statuses = result.statuses ?? result.months.map(() => "plan" as const);
   const hasActual = statuses.some((st) => st !== "plan");
   const rows: Array<[string, (m: PlanningResult["months"][number]) => number, string?]> = [
@@ -323,21 +326,22 @@ function DreTab({ a, result, data }: { a: PlanningAssumptions; result: PlanningR
   const maxAbs = Math.max(1, ...result.months.map((m) => Math.abs(m.result)));
   return (
     <div className="space-y-3">
-      <Panel title="Árvore de metas" sub="Como o resultado do ano é formado. Mude os números nas abas e a árvore recalcula.">
+      <Panel title="Árvore de metas" sub="Clique em um card para conferir os valores que formam o resultado.">
         <div className="grid items-stretch gap-2 text-center text-[12px] md:grid-cols-[1fr_auto_1fr_auto_1fr]">
-          <TreeBox title="Resultado do ano" value={brlK(result.totals.result)} tone={result.totals.result >= 0 ? "good" : "bad"} />
+          <TreeBox onClick={() => setDetail("result")} selected={detail === "result"} title="Resultado do ano" value={brlK(result.totals.result)} tone={result.totals.result >= 0 ? "good" : "bad"} />
           <span className="self-center text-[18px] text-[#556b82]">=</span>
           <div className="grid gap-2">
-            <TreeBox title="Margem de contribuição" value={brlK(result.totals.contribution)} note={`${brlK(result.totals.revenue)} × ${result.marginPercent.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%`} />
-            <div className="grid grid-cols-2 gap-2">{a.channels.slice(0, 4).map((c, i) => <TreeBox key={c.key} small title={c.label} value={brlK(result.months.reduce((t, m) => t + (m.byChannel[c.key] ?? 0), 0))} color={color(i)} />)}</div>
+            <TreeBox onClick={() => setDetail("margin")} selected={detail === "margin"} title="Margem de contribuição" value={brlK(result.totals.contribution)} note={`${brlK(result.totals.revenue)} × ${result.marginPercent.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%`} />
+            <div className="grid grid-cols-2 gap-2">{a.channels.slice(0, 4).map((c, i) => <TreeBox key={c.key} onClick={() => setDetail(`channel:${c.key}`)} selected={detail === `channel:${c.key}`} small title={c.label} value={brlK(result.months.reduce((t, m) => t + (m.byChannel[c.key] ?? 0), 0))} color={color(i)} />)}</div>
           </div>
           <span className="self-center text-[18px] text-[#556b82]">−</span>
           <div className="grid gap-2">
-            <TreeBox title="Pessoas e pró-labore" value={brlK(result.totals.people + result.totals.proLabore)} note={`${result.headcount} pessoa(s)`} />
-            <TreeBox title="Despesas e marketing" value={brlK(result.totals.expenses + result.totals.marketing)} />
+            <TreeBox onClick={() => setDetail("people")} selected={detail === "people"} title="Pessoas e pró-labore" value={brlK(result.totals.people + result.totals.proLabore)} note={`${result.headcount} pessoa(s)`} />
+            <TreeBox onClick={() => setDetail("expenses")} selected={detail === "expenses"} title="Despesas e marketing" value={brlK(result.totals.expenses + result.totals.marketing)} />
           </div>
         </div>
       </Panel>
+      {detail && <PlanningTreeDetail key={`${data.year}-${detail}`} detail={detail} a={a} result={result} data={data} onClose={() => setDetail(null)} />}
       <div className="grid gap-3 lg:grid-cols-2">
         <Panel title="Receita por mês" sub="Total dos meses fechados pela fonte indicada; distribuição por canal e kg estimados pelas premissas.">
           <div className="flex h-40 items-end gap-1.5 border-b border-[#d9e1e8]">
@@ -392,13 +396,43 @@ function DreTab({ a, result, data }: { a: PlanningAssumptions; result: PlanningR
 const STATUS_LABEL: Record<PlanningMonthStatus, string> = { actual: "Receita fechada", current: "Em curso", plan: "Proj.", nodata: "Sem dados" };
 const STATUS_TONE: Record<PlanningMonthStatus, string> = { actual: "text-[#0a6ed1]", current: "text-[#e76500]", plan: "text-[#556b82]", nodata: "text-[#a8b3bd]" };
 
-function TreeBox({ title, value, note, tone, color, small }: { title: string; value: string; note?: string; tone?: "good" | "bad"; color?: string; small?: boolean }) {
+function PlanningTreeDetail({ detail, a, result, data, onClose }: { detail: string; a: PlanningAssumptions; result: PlanningResult & { statuses?: PlanningMonthStatus[] }; data: PlanningData; onClose: () => void }) {
+  const section = React.useRef<HTMLElement>(null);
+  React.useEffect(() => { section.current?.scrollIntoView({ behavior: "smooth", block: "center" }); }, []);
+  const money = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+  const expenses = planningExpenseBreakdown(a, result);
+  const channel = detail.startsWith("channel:") ? a.channels.find(c => c.key === detail.slice(8)) : null;
+  const title = channel ? `Receita estimada · ${channel.label}` : ({ expenses: "Despesas e marketing", people: "Pessoas e pró-labore", margin: "Margem de contribuição", result: "Resultado do ano" }[detail] ?? "Detalhamento");
+  const row = (label: string, value: number, note?: string) => <tr key={label} className="border-t border-[#eef1f4]"><td className="px-3 py-2"><b>{label}</b>{note && <span className="mt-0.5 block text-[11px] text-[#556b82]">{note}</span>}</td><td className="px-3 py-2 text-right tabular-nums">{money(value)}</td></tr>;
+  return <section ref={section} id="planning-tree-detail" role="region" aria-label={`Detalhamento: ${title}`} className="rounded-xl border-2 border-[#0a6ed1] bg-white p-4 text-left text-[12.5px]" aria-live="polite">
+    <div className="mb-3 flex items-center justify-between gap-3"><h3 className="text-base font-bold">{title} · {data.year}</h3><button type="button" onClick={onClose} className="rounded-md border px-3 py-1.5 font-semibold text-[#0a6ed1]">Fechar detalhes</button></div>
+    {detail === "expenses" ? <>
+      <p className="mb-3 text-[#556b82]">Composição do total mostrado no card, somente nos meses considerados no cenário. Premissas e lançamentos não são somados novamente: cada mês usa o maior valor entre eles.</p>
+      <table className="w-full"><caption className="mb-2 text-left font-semibold">Despesas fixas e marketing incluídos no cenário</caption><thead><tr className="text-left text-[#556b82]"><th className="px-3 py-2">Item / origem</th><th className="px-3 py-2 text-right">Valor no cenário</th></tr></thead><tbody>
+        {expenses.rows.map(e => row(e.label, e.amount, `${money(e.monthly)} por mês × ${e.months} mês(es) · premissa${data.history.fixedItems?.find(f => f.category === e.label)?.label ? ` · ${data.history.fixedItems.find(f => f.category === e.label)!.label}` : ""}`))}
+        {expenses.expenseAdjustment !== 0 && row("Diferença das despesas lançadas / arredondamento", expenses.expenseAdjustment, "Parcela acima das premissas mensais, conforme o maior valor adotado em cada mês.")}
+        {row("Marketing nas premissas", expenses.marketingPremise, `${money(a.marketingMonthly)} fixos por mês + ${a.marketingPercentOfRevenue}% da receita projetada.`)}
+        {expenses.marketingAdjustment !== 0 && row("Diferença do marketing lançado / arredondamento", expenses.marketingAdjustment, "Parcela acima das premissas mensais, sem duplicar os lançamentos.")}
+      </tbody><tfoot><tr className="border-t-2 font-bold"><td className="px-3 py-2">Total do card</td><td className="px-3 py-2 text-right">{money(expenses.total)}</td></tr></tfoot></table>
+      {data.expenseEntries?.length ? <details className="mt-3 rounded-lg border p-3"><summary className="cursor-pointer font-semibold text-[#0a6ed1]">Ver despesas lançadas por categoria e mês</summary><p className="my-2 text-[11px] text-[#556b82]">Lançamentos usados como referência no cálculo, por vencimento. Não são somados outra vez ao cenário e não comprovam pagamento.</p><table className="w-full"><thead><tr><th className="p-2 text-left">Categoria</th><th className="p-2 text-left">Mês</th><th className="p-2 text-right">Lançado</th></tr></thead><tbody>{data.expenseEntries.filter(e => expenses.months.some(m => m.month === e.month)).map((e, i) => <tr key={i} className="border-t"><td className="p-2">{e.category}</td><td className="p-2">{MONTHS[e.month - 1]}</td><td className="p-2 text-right">{money(e.total)}</td></tr>)}</tbody></table></details> : <p className="mt-3 text-[#556b82]">Não há detalhamento de lançamentos carregado para este ano. Os valores acima mostram as premissas do cenário.</p>}
+      <p className="mt-3"><Link className="font-bold text-[#0a6ed1] underline" href="/financeiro/pagar">Abrir contas a pagar e conferir os documentos</Link></p>
+    </> : detail === "people" ? <>
+      <p className="mb-3 text-[#556b82]">{a.people.length === 0 ? a.payrollConfirmedZero ? "Ausência de salários confirmada para este ano." : "Nenhuma pessoa cadastrada; confirme se houve custo de pessoal." : "Pessoas cadastradas nesta versão, com encargos e mês de início."}</p>
+      <table className="w-full"><tbody>{a.people.map(p => row(p.name || p.role || "Pessoa cadastrada", p.monthlySalary, `Salário mensal · encargos ${p.chargesPercent}% · início ${MONTHS[p.startMonth - 1]}${p.endMonth ? ` · fim ${MONTHS[p.endMonth - 1]}` : ""}`))}{row("Salários e encargos no cenário", result.totals.people)}{row("Pró-labore no cenário", result.totals.proLabore, `${money(a.proLaboreMonthly)} por mês nas premissas.`)}{row("Total do card", result.totals.people + result.totals.proLabore)}</tbody></table>
+    </> : channel ? <p className="mb-3 text-[#556b82]">Distribuição estimada pela participação e sazonalidade deste canal nas premissas. Não representa uma lista conciliada das NF-e do canal. Participação informada: {channel.sharePercent}%.</p> : <table className="mb-3 w-full"><tbody>{row("Receita do cenário", result.totals.revenue)}{row("Custos variáveis estimados", result.totals.revenue - result.totals.contribution)}{row("Margem de contribuição", result.totals.contribution, `${result.marginPercent}% sobre a receita do cenário.`)}{detail === "result" && <>{row("Pessoas e pró-labore (dedução)", -(result.totals.people + result.totals.proLabore))}{row("Despesas e marketing (dedução)", -expenses.total)}{row("Resultado estimado", result.totals.result)}</>}</tbody></table>}
+    <div className="mt-3 overflow-x-auto"><table className="w-full min-w-[600px]"><caption className="mb-2 text-left font-semibold">Conferência mês a mês</caption><thead><tr className="text-left text-[#556b82]"><th className="p-2">Mês</th>{(detail === "expenses" ? ["Despesas", "Marketing", "Total"] : detail === "people" ? ["Pessoas", "Pró-labore", "Total"] : channel ? ["Receita estimada do canal"] : ["Receita", "Contribuição", "Resultado estimado"]).map(label => <th key={label} className="p-2 text-right">{label}</th>)}</tr></thead><tbody>{expenses.months.map(m => <tr key={m.month} className="border-t border-[#eef1f4]"><td className="p-2">{MONTHS[m.month - 1]}</td>{(detail === "expenses" ? [m.expenses, m.marketing, m.expenses + m.marketing] : detail === "people" ? [m.people, m.proLabore, m.people + m.proLabore] : channel ? [m.byChannel[channel.key] ?? 0] : [m.revenue, m.contribution, m.result]).map((v, i) => <td key={i} className="p-2 text-right tabular-nums">{money(v)}</td>)}</tr>)}</tbody></table></div>
+    <p className="mt-3 text-[11px] text-[#556b82]">Detalhamento do cenário selecionado. Custos e resultado continuam estimados; esta consulta não altera lançamentos financeiros.</p>
+  </section>;
+}
+
+function TreeBox({ title, value, note, tone, color, small, onClick, selected }: { title: string; value: string; note?: string; tone?: "good" | "bad"; color?: string; small?: boolean; onClick?: () => void; selected?: boolean }) {
   return (
-    <div className={`flex flex-col justify-center rounded-lg border border-[#d9e1e8] bg-white ${small ? "px-2 py-1.5" : "px-3 py-2.5"}`} style={color ? { borderLeft: `4px solid ${color}` } : undefined}>
+    <button type="button" onClick={onClick} aria-expanded={selected === true} aria-controls={selected ? "planning-tree-detail" : undefined} className={`flex w-full flex-col items-center justify-center rounded-lg border border-[#d9e1e8] bg-white text-center hover:bg-[#f0f7ff] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#0a6ed1] ${selected ? "ring-2 ring-[#0a6ed1]" : ""} ${small ? "px-2 py-1.5" : "px-3 py-2.5"}`} style={color ? { borderLeft: `4px solid ${color}` } : undefined}>
       <span className={`${small ? "text-[10.5px]" : "text-[11px]"} font-bold uppercase tracking-[.05em] text-[#556b82]`}>{title}</span>
       <b className={`${small ? "text-[13px]" : "text-[17px]"} ${tone === "good" ? "text-[#256f3a]" : tone === "bad" ? "text-[#aa0808]" : ""}`}>{value}</b>
       {note && <span className="text-[11px] text-[#556b82]">{note}</span>}
-    </div>
+      <span className="mt-1 text-[10px] font-semibold text-[#0a6ed1]">Ver detalhes</span>
+    </button>
   );
 }
 
