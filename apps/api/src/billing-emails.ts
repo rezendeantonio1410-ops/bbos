@@ -8,6 +8,7 @@ export const BILLING_EMAIL_TEMPLATES = [
   "RECEIVABLE_REMINDER",
   "RECEIVABLE_PAID",
   "BOLETO_ISSUED",
+  "RECEIVABLE_PARTIAL",
 ] as const;
 export type BillingEmailTemplate = (typeof BILLING_EMAIL_TEMPLATES)[number];
 
@@ -86,6 +87,7 @@ export const billingEmailKeys = {
   paid: (receivableId: string) =>
     `notify:email:receivable:${receivableId}:paid`,
   boleto: (boletoId: string) => `notify:email:boleto:${boletoId}:issued`,
+  partial: (paymentId: string) => `notify:email:payment:${paymentId}:partial`,
 };
 
 /** Only Bling's own HTTPS links are downloaded (no arbitrary URLs). */
@@ -124,6 +126,8 @@ export type BillingEmailContent = {
   dueDate?: string | null;
   openCents?: number;
   paidCents?: number;
+  /** Pagamento parcial: valor desta baixa, data e total já pago. */
+  partial?: { paymentCents: number; paidAt: string; totalPaidCents: number; overdueDays: number } | null;
   pixCode?: string | null;
   /** Boleto registrado no Itaú: quando existe, substitui o Pix avulso. */
   boleto?: { digitableLine: string; pixCopyPaste?: string | null } | null;
@@ -306,6 +310,34 @@ export function renderReceivablePaidEmail(
   });
 }
 
+export function renderReceivablePartialEmail(
+  content: BillingEmailContent,
+  assets: Assets,
+) {
+  const hello = greeting(content.customerName);
+  const partial = content.partial ?? { paymentCents: 0, paidAt: "", totalPaidCents: 0, overdueDays: 0 };
+  const nf = content.invoiceNumber ? `, nota fiscal nº ${content.invoiceNumber}` : "";
+  const due = formatDueDate(content.dueDate);
+  const late = partial.overdueDays > 0 ? `, vencido desde ${due}` : due ? `, com vencimento em ${due}` : "";
+  const intro = `${hello} Recebemos ${formatMoney(partial.paymentCents)} referente ao pedido ${content.orderCode}${nf}. Obrigado! Ainda ficam pendentes ${formatMoney(content.openCents)}${late}.`;
+  const body = `<tr><td style="padding:0 42px 26px">${factsTable([
+    ["Pedido", content.orderCode],
+    ["Nota fiscal", content.invoiceNumber ? `nº ${content.invoiceNumber}` : ""],
+    ["Valor total", formatMoney(content.totalCents)],
+    [`Pago em ${formatDueDate(partial.paidAt)}`, formatMoney(partial.paymentCents)],
+    ["Total já pago", partial.totalPaidCents !== partial.paymentCents ? formatMoney(partial.totalPaidCents) : ""],
+    ["Vencimento", due],
+  ])}</td></tr><tr><td style="padding:0 42px 26px"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#FFF6E8;border-left:3px solid #B86E00"><tr><td style="padding:18px 20px">${label("Saldo pendente")}<div style="padding-top:8px;font:26px Georgia,'Times New Roman',serif;color:#0E191D">${escapeHtml(formatMoney(content.openCents))}</div>${partial.overdueDays > 0 ? `<div style="padding-top:6px;font:13px/20px Arial,sans-serif;color:#8A5300">Vencido há ${escapeHtml(partial.overdueDays)} dia(s).</div>` : ""}</td></tr></table></td></tr>${paymentBlock(content)}`;
+  return shell({
+    assets,
+    preheader: `Recebemos ${formatMoney(partial.paymentCents)}. Saldo pendente: ${formatMoney(content.openCents)}.`,
+    eyebrow: "Pagamento parcial recebido",
+    headline: "Recebemos parte do pagamento.",
+    intro,
+    body,
+  });
+}
+
 export function renderBoletoIssuedEmail(
   content: BillingEmailContent,
   assets: Assets,
@@ -340,6 +372,8 @@ export function billingEmailSubject(
       : `Sua nota fiscal${nf} · pedido ${content.orderCode}`;
   if (template === "BOLETO_ISSUED")
     return `Boleto${nf ? ` da NF${nf}` : ""} · pedido ${content.orderCode}`;
+  if (template === "RECEIVABLE_PARTIAL")
+    return `Pagamento parcial recebido${nf ? ` · NF${nf}` : ""} · saldo pendente ${formatMoney(content.openCents)} · pedido ${content.orderCode}`;
   if (template === "RECEIVABLE_REMINDER")
     return `Sua fatura vence em ${REMINDER_DAYS_BEFORE_DUE} dias · pedido ${content.orderCode}`;
   return `Fatura recebida, obrigado! · pedido ${content.orderCode}`;

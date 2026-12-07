@@ -32,6 +32,18 @@ test("mensagem informa cliente, pedido, valor e dias de atraso", () => {
   assert.match(message, /4 dia/);
 });
 
+test("pagamento parcial mantém o alerta com pedido, NF, o que foi pago e o que falta", () => {
+  const message = salesOverdueMessage({
+    customerName: "Distribuidor Exemplo",
+    orderNumber: "P-2099-000001",
+    invoiceNumber: "999",
+    openAmount: 600,
+    amount: 1000,
+    daysOverdue: 3,
+  });
+  assert.match(message, /^Pedido P-2099-000001 · NF 999 · Distribuidor Exemplo: pago R\$\s400,00 de R\$\s1\.000,00; ainda pendente R\$\s600,00, vencido há 3 dia/);
+});
+
 test("notificações mostram somente a decisão de crédito atual por cliente", () => {
   const items = keepCurrentCreditDecisions([
     { id: "new", type: "CREDIT_DECISION:customer-1:event-new" },

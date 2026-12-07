@@ -10,6 +10,8 @@ type OverdueReceivable = {
   orderNumber: string | null;
   dueDate: Date;
   openAmount: unknown;
+  amount?: unknown;
+  invoiceNumber?: string | null;
   daysOverdue: number;
 };
 
@@ -18,18 +20,34 @@ export const salesOverdueNotificationType = (
   receivableId: string,
 ) => `SALES_RECEIVABLE_OVERDUE:${customerId}:${receivableId}`;
 
-export const salesOverdueMessage = (item: {
+const brl = (value: unknown) =>
+  Number(value ?? 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+
+type OverdueMessageInput = {
   customerName: string;
   orderNumber?: string | null;
+  invoiceNumber?: string | null;
   openAmount: unknown;
+  amount?: unknown;
   daysOverdue: number;
-}) => {
-  const amount = Number(item.openAmount ?? 0).toLocaleString("pt-BR", {
-    style: "currency",
-    currency: "BRL",
-  });
-  const order = item.orderNumber ? `Pedido ${item.orderNumber} · ` : "";
-  return `${order}${item.customerName} possui ${amount} vencidos há ${item.daysOverdue} dia(s). Consulte o histórico antes do próximo atendimento.`;
+};
+
+const isPartial = (item: OverdueMessageInput) => Number(item.amount ?? 0) > Number(item.openAmount ?? 0) + 0.004;
+
+/** Trecho que muda quando o valor em aberto muda (serve para atualizar o alerta). */
+export const salesOverdueAmountMarker = (item: OverdueMessageInput) =>
+  isPartial(item) ? `ainda pendente ${brl(item.openAmount)}` : `possui ${brl(item.openAmount)} vencidos`;
+
+export const salesOverdueMessage = (item: OverdueMessageInput) => {
+  const head = [item.orderNumber ? `Pedido ${item.orderNumber}` : "", item.invoiceNumber ? `NF ${item.invoiceNumber}` : ""].filter(Boolean).join(" · ");
+  const prefix = head ? `${head} · ` : "";
+  // Pagamento parcial: o alerta continua, com o que já foi pago e o que falta.
+  if (isPartial(item)) {
+    const total = Number(item.amount ?? 0);
+    const open = Number(item.openAmount ?? 0);
+    return `${prefix}${item.customerName}: pago ${brl(total - open)} de ${brl(total)}; ${salesOverdueAmountMarker(item)}, vencido há ${item.daysOverdue} dia(s). Consulte o histórico antes do próximo atendimento.`;
+  }
+  return `${prefix}${item.customerName} ${salesOverdueAmountMarker(item)} há ${item.daysOverdue} dia(s). Consulte o histórico antes do próximo atendimento.`;
 };
 
 @Injectable()
@@ -43,7 +61,9 @@ export class SalesReceivableAlertService {
 
     const overdue = await this.db.$queryRawUnsafe<OverdueReceivable[]>(
       `SELECT ar.id,ar."companyId",ar."customerId",c.name AS "customerName",
-              COALESCE(so."orderNumber",so.code) AS "orderNumber",ar."dueDate",ar."openAmount",
+              COALESCE(so."orderNumber",so.code) AS "orderNumber",ar."dueDate",ar."openAmount",ar.amount,
+              (SELECT fd.number FROM "FiscalDocument" fd WHERE fd."salesOrderId"=ar."salesOrderId" AND fd.direction='OUTBOUND'
+                  AND fd.status='AUTHORIZED' ORDER BY fd."createdAt" DESC LIMIT 1) AS "invoiceNumber",
               GREATEST(1,FLOOR(EXTRACT(EPOCH FROM (NOW()-ar."dueDate"))/86400))::int AS "daysOverdue"
          FROM "AccountsReceivable" ar
          JOIN "Customer" c ON c.id=ar."customerId" AND c."companyId"=ar."companyId"
@@ -69,6 +89,18 @@ export class SalesReceivableAlertService {
         salesOverdueMessage(item),
       );
       created += inserted;
+      if (!inserted) {
+        // O valor em aberto mudou (ex.: pagamento parcial): atualiza o alerta e
+        // volta a mostrá-lo como não lido. O registro do alerta continua o mesmo.
+        await this.db.$executeRawUnsafe(
+          `UPDATE "OperationalNotification" SET message=$3,"readAt"=NULL
+            WHERE "companyId"=$1 AND type=$2 AND position($4 in message)=0`,
+          item.companyId,
+          type,
+          salesOverdueMessage(item),
+          salesOverdueAmountMarker(item),
+        );
+      }
     }
     this.nextSyncAt = Date.now() + 15 * 60_000;
     return created;
