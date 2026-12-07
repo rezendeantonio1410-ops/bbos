@@ -1,3 +1,4 @@
+import { CUSTOMER_PRICE_TABLES, customerPriceTableLabel } from "@bbos/shared";
 import {
   BadRequestException,
   Injectable,
@@ -16,11 +17,12 @@ export class CommerceService implements OnModuleDestroy {
     return this.database.$disconnect();
   }
 
-  listChannels(companyId?: string) {
-    return this.database.salesChannel.findMany({
+  async listChannels(companyId?: string) {
+    const channels = await this.database.salesChannel.findMany({
       where: { companyId, active: true },
       orderBy: [{ type: "asc" }, { name: "asc" }],
     });
+    return channels.map(channel => ({...channel, name: CUSTOMER_PRICE_TABLES.some(table => table[0] === channel.code) ? customerPriceTableLabel(channel.code) : channel.name}));
   }
 
   async multichannel(companyId: string) {

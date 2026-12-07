@@ -3,21 +3,12 @@
 import * as React from "react";
 import Link from "next/link";
 import { ArrowLeft, LockKeyhole, Save, UsersRound } from "lucide-react";
+import { CUSTOMER_PRICE_TABLES } from "@bbos/shared";
 import { getApiBaseUrl } from "@/lib/api-url";
 
 const API = getApiBaseUrl();
 
-const PROFILES = [
-  ["DISTRIBUIDOR", "Distribuidor"],
-  ["CAFETERIA", "Cafeteria"],
-  ["ESCRITORIO", "Escritório"],
-  ["VAREJO", "Varejo"],
-  ["RESTAURANTE_HOTEL", "Restaurante / Hotel"],
-  ["WHITE_LABEL", "White Label"],
-  ["EXPORTACAO", "Exportação"],
-  ["CONSUMIDOR_FINAL", "Consumidor final"],
-  ["OUTRO", "Outro"],
-] as const;
+const PROFILES = CUSTOMER_PRICE_TABLES;
 
 type Channel = {
   id: string;
@@ -165,7 +156,7 @@ export default function PriceMatrixPage() {
       setMessage(payload.message ?? "Não foi possível salvar o preço.");
     else {
       setMessage(
-        `${variant.product} · ${formatWeight(variant.presentationGrams)} · ${channel.name} atualizado.`,
+        `${variant.product} · ${formatWeight(variant.presentationGrams)} · ${PROFILES.find(profile => profile[0] === profileCode)?.[1] ?? channel.name} atualizado.`,
       );
       await load();
     }
@@ -187,7 +178,7 @@ export default function PriceMatrixPage() {
           </p>
           <h1 className="mt-1 text-3xl font-bold">Matriz de preços</h1>
           <p className="mt-2 text-sm text-stone-500">
-            Um produto por linha. Todos os perfis comerciais lado a lado.
+            Um produto por linha. Distribuidor, Food Service, White Label, Exportação e Cliente Final em tabelas separadas.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -205,6 +196,7 @@ export default function PriceMatrixPage() {
         </div>
       </header>
 
+      <p className="mt-4 rounded-xl border border-emerald-100 bg-emerald-50 p-3 text-sm text-emerald-900">Food Service: Cafeteria, Conveniência, Padaria, Escritório, Restaurante, Hotel, Empório e Varejo compartilham esta tabela. Os segmentos continuam separados no cadastro. Os valores atuais foram preservados para sua revisão.</p>
       {message && (
         <div className="mt-5 rounded-xl border border-emerald-100 bg-emerald-50 px-4 py-3 text-xs font-semibold text-emerald-800">
           {message}
@@ -212,8 +204,8 @@ export default function PriceMatrixPage() {
       )}
 
       <section className="mt-6 overflow-x-auto rounded-2xl border bg-white shadow-sm">
-        <div className="min-w-[1650px]">
-          <div className="sticky top-0 z-10 grid grid-cols-[270px_repeat(9,150px)] gap-px border-b bg-stone-100 text-[10px] font-bold uppercase tracking-wide text-stone-500">
+        <div className="min-w-[1100px]">
+          <div className="sticky top-0 z-10 grid grid-cols-[270px_repeat(5,minmax(150px,1fr))] gap-px border-b bg-stone-100 text-[10px] font-bold uppercase tracking-wide text-stone-500">
             <div className="bg-white px-4 py-4">Produto / apresentação</div>
             {PROFILES.map(([code, label]) => (
               <div key={code} className="bg-white px-3 py-4 text-center">
@@ -226,7 +218,7 @@ export default function PriceMatrixPage() {
             {variants.map((variant) => (
               <div
                 key={variant.productVariantId}
-                className="grid grid-cols-[270px_repeat(9,150px)] gap-px bg-stone-100"
+                className="grid grid-cols-[270px_repeat(5,minmax(150px,1fr))] gap-px bg-stone-100"
               >
                 <div className="bg-white px-4 py-3">
                   <p className="text-sm font-bold text-stone-900">
@@ -254,6 +246,7 @@ export default function PriceMatrixPage() {
                             {currency === "USD" ? "$" : "R$"}
                           </span>
                           <input
+                            aria-label={`Preço de ${variant.product} · ${formatWeight(variant.presentationGrams)} · ${PROFILES.find(profile => profile[0] === profileCode)?.[1] ?? profileCode}`}
                             value={drafts[key] ?? ""}
                             onChange={(event) =>
                               setDrafts((current) => ({
@@ -267,11 +260,12 @@ export default function PriceMatrixPage() {
                           />
                           <button
                             title="Salvar preço"
+                            aria-label={`Salvar preço de ${variant.product} · ${formatWeight(variant.presentationGrams)} · ${PROFILES.find(profile => profile[0] === profileCode)?.[1] ?? profileCode}`}
                             disabled={saving === key || !channel}
                             onClick={() => void saveCell(variant, profileCode)}
-                            className="grid size-7 place-items-center rounded-lg bg-stone-900 text-white disabled:opacity-30"
+                            className="inline-flex items-center gap-1 rounded-lg bg-stone-900 px-2 py-2 text-[10px] font-bold text-white disabled:opacity-30"
                           >
-                            <Save size={12} />
+                            <Save size={12} /> {saving === key ? "Salvando…" : "Salvar"}
                           </button>
                         </div>
                       ) : (

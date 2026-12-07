@@ -1,4 +1,5 @@
 "use client";
+import { CUSTOMER_PRICE_TABLES, customerPriceTableLabel } from "@bbos/shared";
 
 import * as React from "react";
 import Link from "next/link";
@@ -125,19 +126,7 @@ export function CommerceVNext() {
   }, []);
 
   const activeChannels = channels.filter((channel) => channel.active);
-  const profileChannels = activeChannels.filter((channel) =>
-    [
-      "DISTRIBUIDOR",
-      "CAFETERIA",
-      "ESCRITORIO",
-      "VAREJO",
-      "RESTAURANTE_HOTEL",
-      "WHITE_LABEL",
-      "EXPORTACAO",
-      "CONSUMIDOR_FINAL",
-      "OUTRO",
-    ].includes(channel.code),
-  );
+  const profileChannels = activeChannels.filter(channel => CUSTOMER_PRICE_TABLES.some(table => table[0] === channel.code));
   const activePrices = prices.filter((price) => price.active);
   const possibleCells = Math.max(
     variants.length * Math.max(profileChannels.length, 1),
@@ -261,7 +250,7 @@ export function CommerceVNext() {
                   className="rounded-2xl border border-stone-200 bg-white p-4"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <strong className="text-xs">{channel.name}</strong>
+                    <strong className="text-xs">{customerPriceTableLabel(channel.code)}</strong>
                     <span className="text-[10px] font-bold text-stone-400">
                       {pct}%
                     </span>

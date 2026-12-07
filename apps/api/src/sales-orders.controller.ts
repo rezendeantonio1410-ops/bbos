@@ -1,3 +1,4 @@
+import { customerPriceProfilePredicate } from "./customer-price-profile-sql";
 import { transportDetails } from "./transport-details";
 import {
   BadRequestException,
@@ -174,7 +175,7 @@ export class SalesOrdersController {
          SELECT pp.id AS "productPriceId", pp.price AS "channelPrice", pp.currency,
                 pp."maxRequestDiscountPercent", pp."maxApprovalDiscountPercent",
                 pp."minimumPrice", pp."minimumMarginPercent", pp."minimumRoiPercent",
-                sc.id AS "salesChannelId", sc.name AS "salesChannelName", sc.type AS "salesChannelType",
+                sc.id AS "salesChannelId", CASE sc.code WHEN 'VAREJO' THEN 'Food Service' WHEN 'CONSUMIDOR_FINAL' THEN 'Cliente Final' ELSE sc.name END AS "salesChannelName", sc.type AS "salesChannelType",
                 pv."unitCost", c.segment
            FROM "Customer" c
            JOIN "ProductPrice" pp
@@ -187,11 +188,7 @@ export class SalesOrdersController {
             AND pp.active = true
             AND (pp."validFrom" IS NULL OR pp."validFrom" <= NOW())
             AND (pp."validUntil" IS NULL OR pp."validUntil" >= NOW())
-            AND (
-              c.segment IS NULL
-              OR c.segment NOT ILIKE '%varejo%'
-              OR sc.code = 'VAREJO'
-            )
+            AND (${customerPriceProfilePredicate()})
           ORDER BY CASE
             WHEN c.segment ILIKE '%distrib%' AND sc.type = 'DISTRIBUIDOR' THEN 0
             WHEN c.segment ILIKE '%cafeter%' AND sc.type = 'CAFETERIA' THEN 0

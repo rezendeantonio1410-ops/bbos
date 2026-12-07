@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { CUSTOMER_SEGMENTS, normalizeCustomerSegment, segmentFamily } from "@bbos/shared";
+import { CUSTOMER_SEGMENTS, normalizeCustomerSegment, segmentFamily, customerPriceProfile, CUSTOMER_PRICE_TABLES } from "@bbos/shared";
 
 test("unifica grafias e códigos de prospect no nome canônico", () => {
   assert.equal(normalizeCustomerSegment("CAFETERIA"), "Cafeteria");
   assert.equal(normalizeCustomerSegment("Cafeteria"), "Cafeteria");
   assert.equal(normalizeCustomerSegment("POSTO_CONVENIENCIA"), "Conveniência");
   assert.equal(normalizeCustomerSegment("Posto / conveniência"), "Conveniência");
-  assert.equal(normalizeCustomerSegment("PADARIA_CONFEITARIA"), "Padaria / confeitaria");
+  assert.equal(normalizeCustomerSegment("PADARIA_CONFEITARIA"), "Padaria");
   assert.equal(normalizeCustomerSegment("Restaurante / Hotel"), "Restaurante / Hotel");
   assert.equal(normalizeCustomerSegment("EMPRESA"), "Escritório");
   assert.equal(normalizeCustomerSegment("white label"), "White Label");
@@ -24,4 +24,21 @@ test("famílias: revenda, pontos de consumo e consumidor final", () => {
   assert.equal(segmentFamily("Restaurante / Hotel"), "CONSUMO");
   assert.equal(segmentFamily("E-commerce"), "CONSUMIDOR");
   assert.equal(segmentFamily(null), "OUTRO");
+});
+
+
+test("Food Service compartilha tabela; Cliente Final e revenda permanecem separados", () => {
+  for (const segment of ["Cafeteria", "Conveniência", "Padaria", "PADARIA_CONFEITARIA", "Escritórios", "Restaurante", "Hotel", "Restaurante / Hotel", "Empório / mercado", "Varejo"])
+    assert.equal(customerPriceProfile(segment), "VAREJO", segment);
+  assert.equal(customerPriceProfile("Distribuidor"), "DISTRIBUIDOR");
+  assert.equal(customerPriceProfile("White Label"), "WHITE_LABEL");
+  assert.equal(customerPriceProfile("Exportação"), "EXPORTACAO");
+  assert.equal(customerPriceProfile("Cliente Final"), "CONSUMIDOR_FINAL");
+  assert.equal(customerPriceProfile("Consumidor final"), "CONSUMIDOR_FINAL");
+  assert.equal(customerPriceProfile("E-commerce"), "CONSUMIDOR_FINAL");
+  assert.equal(customerPriceProfile("Outro"), null);
+  assert.equal(normalizeCustomerSegment("Restaurante"), "Restaurante");
+  assert.equal(normalizeCustomerSegment("Hotel"), "Hotel");
+  assert.equal(normalizeCustomerSegment("Restaurante / Hotel"), "Restaurante / Hotel");
+  assert.equal(CUSTOMER_PRICE_TABLES.length, 5);
 });

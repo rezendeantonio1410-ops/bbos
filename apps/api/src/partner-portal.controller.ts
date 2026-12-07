@@ -1,3 +1,4 @@
+import { customerPriceProfilePredicate } from "./customer-price-profile-sql";
 import {
   BadRequestException,
   Body,
@@ -226,7 +227,7 @@ export class PartnerPortalController {
          )
          SELECT cpp.id AS "customerProductPriceId",
                 cpp.price AS "customerPrice",cpp.currency,
-                sc.id AS "salesChannelId",sc.name AS "salesChannelName",
+                sc.id AS "salesChannelId",CASE sc.code WHEN 'VAREJO' THEN 'Food Service' WHEN 'CONSUMIDOR_FINAL' THEN 'Cliente Final' ELSE sc.name END AS "salesChannelName",
                 sc.type AS "salesChannelType",
                 pp.id AS "productPriceId",pp.price AS "channelPrice"
            FROM customer_price cpp
@@ -275,7 +276,7 @@ export class PartnerPortalController {
     const rows = await this.database.$queryRawUnsafe<any[]>(
       `WITH base_price AS (
          SELECT pp.id AS "productPriceId",pp.price AS "channelPrice",pp.currency,
-                sc.id AS "salesChannelId",sc.name AS "salesChannelName",
+                sc.id AS "salesChannelId",CASE sc.code WHEN 'VAREJO' THEN 'Food Service' WHEN 'CONSUMIDOR_FINAL' THEN 'Cliente Final' ELSE sc.name END AS "salesChannelName",
                 sc.type::text AS "salesChannelType",c.segment
            FROM "Customer" c
            JOIN "ProductPrice" pp
@@ -284,11 +285,7 @@ export class PartnerPortalController {
           WHERE c.id=$1 AND c."companyId"=$3 AND pp.active=true
             AND (pp."validFrom" IS NULL OR pp."validFrom" <= NOW())
             AND (pp."validUntil" IS NULL OR pp."validUntil" >= NOW())
-            AND (
-              c.segment IS NULL
-              OR c.segment NOT ILIKE '%varejo%'
-              OR sc.code='VAREJO'
-            )
+            AND (${customerPriceProfilePredicate()})
           ORDER BY CASE
             WHEN c.segment ILIKE '%distrib%' AND sc.type='DISTRIBUIDOR' THEN 0
             WHEN c.segment ILIKE '%cafeter%' AND sc.type='CAFETERIA' THEN 0

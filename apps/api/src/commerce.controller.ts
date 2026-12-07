@@ -1,3 +1,4 @@
+import { customerPriceProfilePredicate } from "./customer-price-profile-sql";
 import {
   BadRequestException,
   Body,
@@ -43,7 +44,7 @@ export class CommerceController {
     const rows = await this.commerce.database.$queryRawUnsafe<any[]>(
       `SELECT pp.id AS "productPriceId", pp.price, pp.currency,
               pp."minimumPrice", pp."minimumMarginPercent", pp."minimumRoiPercent",
-              sc.id AS "salesChannelId", sc.name AS "salesChannelName", sc.type AS "salesChannelType",
+              sc.id AS "salesChannelId", CASE sc.code WHEN 'VAREJO' THEN 'Food Service' WHEN 'CONSUMIDOR_FINAL' THEN 'Cliente Final' ELSE sc.name END AS "salesChannelName", sc.type AS "salesChannelType",
               pv."unitCost", c.segment
          FROM "Customer" c
          JOIN "ProductPrice" pp
@@ -55,7 +56,7 @@ export class CommerceController {
           AND pp.active=true
           AND (pp."validFrom" IS NULL OR pp."validFrom" <= NOW())
           AND (pp."validUntil" IS NULL OR pp."validUntil" >= NOW())
-          AND (c.segment IS NULL OR c.segment NOT ILIKE '%varejo%' OR sc.code='VAREJO')
+          AND (${customerPriceProfilePredicate()})
         ORDER BY CASE
           WHEN c.segment ILIKE '%distrib%' AND sc.type='DISTRIBUIDOR' THEN 0
           WHEN c.segment ILIKE '%cafeter%' AND sc.type='CAFETERIA' THEN 0
@@ -202,14 +203,14 @@ export class CommerceController {
          LEFT JOIN LATERAL (
            SELECT pp.id AS "productPriceId", pp.price, pp.currency,
                   pp."minimumPrice", pp."minimumMarginPercent", pp."minimumRoiPercent",
-                  sc.id AS "salesChannelId", sc.name AS "salesChannelName", sc.type AS "salesChannelType",
+                  sc.id AS "salesChannelId", CASE sc.code WHEN 'VAREJO' THEN 'Food Service' WHEN 'CONSUMIDOR_FINAL' THEN 'Cliente Final' ELSE sc.name END AS "salesChannelName", sc.type AS "salesChannelType",
                   pv."unitCost"
              FROM "ProductPrice" pp
              JOIN "SalesChannel" sc ON sc.id=pp."salesChannelId" AND sc.active=true
             WHERE pp."companyId"=$1 AND pp."productVariantId"=pv.id AND pp.active=true
               AND (pp."validFrom" IS NULL OR pp."validFrom" <= NOW())
               AND (pp."validUntil" IS NULL OR pp."validUntil" >= NOW())
-              AND (c.segment IS NULL OR c.segment NOT ILIKE '%varejo%' OR sc.code='VAREJO')
+              AND (${customerPriceProfilePredicate()})
             ORDER BY CASE
               WHEN c.segment ILIKE '%distrib%' AND sc.type='DISTRIBUIDOR' THEN 0
               WHEN c.segment ILIKE '%cafeter%' AND sc.type='CAFETERIA' THEN 0
