@@ -54,7 +54,7 @@ export function SignaOrderPanel({ order, stageLabel, events, onClose }: { order:
   const invoiceAvailable = order.invoiceStatus === "AUTHORIZED" && order.invoicePdfAvailable;
   return (
     <div className="fixed inset-0 z-50 flex justify-end bg-black/25" onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}>
-      <aside role="dialog" aria-modal="true" aria-labelledby="order-panel-title" className="flex h-full w-full max-w-[30rem] flex-col bg-white shadow-2xl motion-safe:animate-[slideIn_.22s_ease]">
+      <aside role="dialog" aria-modal="true" aria-labelledby="order-panel-title" className="flex h-full w-full max-w-[44rem] flex-col bg-white shadow-2xl motion-safe:animate-[slideIn_.22s_ease]">
         <div className="flex shrink-0 flex-wrap items-start justify-between gap-3 border-b border-[#ececE7] px-5 py-4">
           <div className="min-w-0 flex-1">
             <p className="text-[11px] font-semibold uppercase tracking-[.14em] text-[#6b6b66]">Pedido</p>
@@ -68,7 +68,7 @@ export function SignaOrderPanel({ order, stageLabel, events, onClose }: { order:
                 href={`/api/partner-portal/orders/${order.id}/invoice/pdf`}
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex min-h-12 min-w-0 items-center justify-center gap-2 rounded-xl bg-gradient-to-l from-blue-700 to-emerald-700 px-3 py-3 text-sm font-semibold text-white shadow-md transition hover:from-blue-800 hover:to-emerald-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
+                className="inline-flex min-h-12 min-w-0 items-center justify-center gap-2 rounded-xl bg-blue-700 px-3 py-3 text-sm font-semibold text-white shadow-md transition hover:bg-blue-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
               >
                 <FileText size={20} className="shrink-0" aria-hidden />
                 <span>Ver nota fiscal{order.invoiceNumber && <span className="block text-xs font-medium">NF-e {order.invoiceNumber}</span>}</span>
