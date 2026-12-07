@@ -104,6 +104,8 @@ type SalesOrderPaymentSummary = {
   expiresAt: Date | null;
   paidAt: Date | null;
   dueDate?: Date | null;
+  /** Saldo em aberto do título (centavos); menor que amountCents quando houve pagamento parcial. */
+  openCents?: number | null;
 };
 
 @Injectable()
@@ -914,7 +916,8 @@ export class SalesOrdersService implements OnModuleInit, OnModuleDestroy {
                 ROUND(COALESCE(receivable.amount,orders."totalAmount")*100)::int AS "amountCents",
                 attempt."expiresAt",
                 COALESCE(receivable."paymentDate",attempt."paidAt") AS "paidAt",
-                CASE WHEN receivable.status::text IN ('OPEN','PARTIALLY_PAID','OVERDUE') THEN receivable."dueDate" END AS "dueDate"
+                CASE WHEN receivable.status::text IN ('OPEN','PARTIALLY_PAID','OVERDUE') THEN receivable."dueDate" END AS "dueDate",
+                CASE WHEN receivable.status::text IN ('OPEN','PARTIALLY_PAID','OVERDUE') THEN ROUND(receivable."openAmount"*100)::int END AS "openCents"
            FROM "SalesOrder" orders
            LEFT JOIN "AccountsReceivable" receivable ON receivable."salesOrderId"=orders.id
            LEFT JOIN LATERAL (
@@ -987,7 +990,8 @@ export class SalesOrdersService implements OnModuleInit, OnModuleDestroy {
                 ROUND(COALESCE(receivable.amount,orders."totalAmount")*100)::int AS "amountCents",
                 attempt."expiresAt",
                 COALESCE(receivable."paymentDate",attempt."paidAt") AS "paidAt",
-                CASE WHEN receivable.status::text IN ('OPEN','PARTIALLY_PAID','OVERDUE') THEN receivable."dueDate" END AS "dueDate"
+                CASE WHEN receivable.status::text IN ('OPEN','PARTIALLY_PAID','OVERDUE') THEN receivable."dueDate" END AS "dueDate",
+                CASE WHEN receivable.status::text IN ('OPEN','PARTIALLY_PAID','OVERDUE') THEN ROUND(receivable."openAmount"*100)::int END AS "openCents"
            FROM "SalesOrder" orders
            LEFT JOIN "AccountsReceivable" receivable ON receivable."salesOrderId"=orders.id
            LEFT JOIN LATERAL (
