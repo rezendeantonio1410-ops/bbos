@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   billingEmailKeys,
   billingEmailSubject,
+  isBillingEmailTemplate,
   billingEmailsActivation,
   replacedByInvoiceEmail,
   formatDueDate,
@@ -10,6 +11,7 @@ import {
   reminderDueDate,
   renderInvoiceIssuedEmail,
   renderReceivablePaidEmail,
+  renderReceivablePartialEmail,
   renderReceivableReminderEmail,
 } from "./billing-emails";
 import {
@@ -193,4 +195,26 @@ test("NF status e-mail is skipped only when the invoice e-mail replaces it", () 
   assert.equal(replacedByInvoiceEmail({ ...nf, createdAt: "2026-11-25T12:00:00Z" }, on), false, "before activation");
   assert.equal(replacedByInvoiceEmail({ ...nf, payload: { eventType: "SHIPPED" } }, on), false);
   assert.equal(replacedByInvoiceEmail({ ...nf, template: "INVOICE_ISSUED" }, on), false);
+});
+
+test("pagamento parcial: e-mail traz pedido, NF, valor pago e saldo pendente", () => {
+  const content = {
+    customerName: "Distribuidor Exemplo",
+    orderCode: "P-2099-000001",
+    invoiceNumber: "999",
+    totalCents: 100000,
+    openCents: 60000,
+    dueDate: "2099-03-01T00:00:00.000Z",
+    partial: { paymentCents: 40000, paidAt: "2099-03-04T12:00:00.000Z", totalPaidCents: 40000, overdueDays: 3 },
+  };
+  const html = renderReceivablePartialEmail(content, { logoUrl: "https://example.test/l.png", sealUrl: "https://example.test/s.png" });
+  assert.match(html, /Recebemos parte do pagamento/);
+  assert.match(html, /P-2099-000001/);
+  assert.match(html, /nº 999/);
+  assert.match(html, /Pago em 04\/03\/2099/);
+  assert.match(html, /Saldo pendente/);
+  assert.match(html, /600,00/);
+  assert.match(html, /Vencido há 3 dia/);
+  assert.match(billingEmailSubject("RECEIVABLE_PARTIAL", content), /saldo pendente R\$\s600,00 · pedido P-2099-000001/);
+  assert.equal(isBillingEmailTemplate("RECEIVABLE_PARTIAL"), true);
 });

@@ -13,6 +13,7 @@ import {
   reminderDueDate,
   renderInvoiceIssuedEmail,
   renderReceivablePaidEmail,
+  renderReceivablePartialEmail,
   renderReceivableReminderEmail,
   renderBoletoIssuedEmail,
 } from "./billing-emails";
@@ -310,6 +311,36 @@ export async function composeBillingEmail(
     };
   }
 
+  if (row.template === "RECEIVABLE_PARTIAL") {
+    // Só faz sentido enquanto ainda falta pagar; quitado, vai o e-mail de pago.
+    if (receivable.status === "CANCELLED" || Number(receivable.openAmount) <= 0)
+      throw new NotificationSkipped("Título já quitado.");
+    const payments = await database.$queryRawUnsafe(
+      `SELECT id,amount::float AS amount,"paidAt" FROM "Payment" WHERE "accountsReceivableId"=$1 ORDER BY "paidAt" ASC`,
+      receivable.id,
+    );
+    const payment = payments.find((p: any) => p.id === payload.paymentId);
+    if (!payment) throw new NotificationSkipped("Pagamento não encontrado.");
+    const totalPaid = payments.reduce((sum: number, p: any) => sum + Number(p.amount), 0);
+    const today = new Date(Date.now() - 3 * 3_600_000).toISOString().slice(0, 10);
+    const due = receivable.dueDate ? new Date(receivable.dueDate).toISOString().slice(0, 10) : today;
+    content.totalCents = Math.round(Number(receivable.amount) * 100);
+    content.openCents = Math.round(Number(receivable.openAmount) * 100);
+    content.partial = {
+      paymentCents: Math.round(Number(payment.amount) * 100),
+      paidAt: new Date(payment.paidAt).toISOString(),
+      totalPaidCents: Math.round(totalPaid * 100),
+      overdueDays: Math.max(0, Math.round((Date.parse(today) - Date.parse(due)) / 86_400_000)),
+    };
+    const boleto = await openProductionBoleto(database, receivable.id);
+    if (boleto) content.boleto = { digitableLine: boleto.digitableLine, pixCopyPaste: boleto.pixCopyPaste };
+    return {
+      subject: billingEmailSubject("RECEIVABLE_PARTIAL", content),
+      html: renderReceivablePartialEmail(content, deps.assets),
+      attachments: boleto ? [boletoAttachment(boleto, order, receivable, content.invoiceNumber ?? null)] : [],
+    };
+  }
+
   if (receivable.status !== "PAID")
     throw new NotificationSkipped("O título não está mais pago.");
   content.paidCents = Math.round(Number(receivable.amount) * 100);
@@ -418,6 +449,26 @@ export class BillingEmailService {
     for (const item of paid)
       queued += await this.enqueue(item, "RECEIVABLE_PAID", billingEmailKeys.paid(item.id), {
         receivableId: item.id,
+      });
+
+    // Pagamento parcial confirmado pelo financeiro: avisa o comprador do
+    // valor recebido e do saldo que continua pendente (um e-mail por baixa).
+    const partials = await this.database.$queryRawUnsafe(
+      `SELECT p.id AS "paymentId",ar.id,ar."companyId",ar."salesOrderId",c.email
+         FROM "Payment" p
+         JOIN "AccountsReceivable" ar ON ar.id=p."accountsReceivableId"
+         JOIN "SalesOrder" so ON so.id=ar."salesOrderId" AND so."companyId"=ar."companyId"
+         JOIN "Customer" c ON c.id=ar."customerId"
+        WHERE p."createdAt" >= $1::timestamptz AND p.amount>0
+          AND ar.status='PARTIALLY_PAID' AND ar."openAmount">0
+          AND so."orderType"<>'SAMPLE' AND so.status<>'CANCELLED'
+        LIMIT 200`,
+      activation,
+    ).catch(() => []);
+    for (const item of partials)
+      queued += await this.enqueue(item, "RECEIVABLE_PARTIAL", billingEmailKeys.partial(item.paymentId), {
+        receivableId: item.id,
+        paymentId: item.paymentId,
       });
 
     if (queued) this.logger.log(`${queued} e-mail(s) de faturamento na fila.`);
