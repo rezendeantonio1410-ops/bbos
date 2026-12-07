@@ -4,6 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import { Plus, Save, Send, SlidersHorizontal, Trash2 } from "lucide-react";
 import { applyActuals, computePlan, type PlanningActuals, type PlanningAssumptions, type PlanningMonthStatus, type PlanningResult } from "@bbos/shared";
+import { formatPlanningNumber, parsePlanningNumber } from "@/lib/planning-number";
 import { getApiBaseUrl } from "@/lib/api-url";
 
 /**
@@ -33,6 +34,10 @@ type PlanningData = {
     lines: Line[];
     previousYear: Array<number | null>;
     baseline: { lockedAt: string; lockedBy: string | null } | null;
+  };
+  fiscalBasis?: {
+    available: boolean; confirmedRevenue: number; authorizedSales: number; pendingAmount: number; cancelledAmount: number; otherAmount: number;
+    monthly: Array<{ month: string; confirmed: number; commercial: number; difference: number }>; costStatus: "ESTIMATED";
   };
   actuals?: PlanningActuals;
   scenarios: Scenario[];
@@ -157,11 +162,11 @@ export function PlanningAssistant({ focus }: { focus?: "result" } = {}) {
   const peopleYear = result.totals.people + result.totals.proLabore;
   const costYear = result.totals.expenses + result.totals.marketing;
   const kpis = [
-    { label: "Receita do ano", value: brlK(result.totals.revenue), note: `${brlK(result.totals.revenue / counted)} ${perMonth} · ${Math.round(result.totals.kg).toLocaleString("pt-BR")} kg` },
-    { label: "Margem de contribuição", value: `${result.marginPercent.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%`, note: brlK(result.totals.contribution) },
+    { label: "Receita do cenário", value: brlK(result.totals.revenue), note: `${brlK(result.totals.revenue / counted)} ${perMonth} · ${Math.round(result.totals.kg).toLocaleString("pt-BR")} kg estimados` },
+    { label: "Margem estimada", value: `${result.marginPercent.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%`, note: brlK(result.totals.contribution) },
     { label: "Pessoas e pró-labore", value: brlK(peopleYear), note: `${result.headcount} pessoa(s) + pró-labore` },
     { label: "Despesas e marketing", value: brlK(costYear), note: "no ano" },
-    { label: "Resultado do ano", value: brlK(result.totals.result), note: `${brlK(result.totals.result / counted)} ${perMonth}`, tone: result.totals.result >= 0 ? "good" : "bad" },
+    { label: "Resultado estimado", value: brlK(result.totals.result), note: `${brlK(result.totals.result / counted)} ${perMonth}`, tone: result.totals.result >= 0 ? "good" : "bad" },
     { label: "Ponto de equilíbrio", value: brlK(result.breakEvenMonthly), note: "receita mínima por mês" },
   ];
 
@@ -219,6 +224,7 @@ export function PlanningAssistant({ focus }: { focus?: "result" } = {}) {
 
       {message && <p className="rounded-lg border border-[#b9dcc3] bg-[#e7f4ea] px-3 py-2 text-[12.5px] text-[#256f3a]">{message}</p>}
       {error && <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[12.5px] text-red-700">{error}</p>}
+      {data.fiscalBasis && <FiscalBasis data={data} />}
       {result.warnings.map((w) => <p key={w} className="rounded-lg border border-[#f5c48a] bg-[#fff8ef] px-3 py-2 text-[12.5px]"><b className="text-[#e76500]">Atenção: </b>{w}</p>)}
 
       {focus === "result" && <CostBasis a={a} data={data} update={update} dirty={dirty} busy={busy} onSave={() => void save()} />}
@@ -247,12 +253,12 @@ function Panel({ title, sub, children, right }: { title: string; sub?: string; c
 }
 
 function Num({ value, onChange, suffix, prefix, width = "w-28", label, step }: { value: number | null; onChange: (v: number) => void; suffix?: string; prefix?: string; width?: string; label: string; step?: number }) {
-  const [text, setText] = React.useState(value == null ? "" : String(value));
-  React.useEffect(() => { setText(value == null ? "" : String(Math.round(value * 100) / 100)); }, [value]);
+  const [text, setText] = React.useState(formatPlanningNumber(value));
+  React.useEffect(() => { setText(formatPlanningNumber(value)); }, [value]);
   return (
     <span className={`inline-flex items-center rounded-md border border-[#d9e1e8] bg-[#f7faff] px-2 py-1 ${width}`}>
       {prefix && <span className="mr-1 text-[11px] text-[#556b82]">{prefix}</span>}
-      <input aria-label={label} inputMode="decimal" step={step} value={text} onChange={(e) => setText(e.target.value)} onBlur={() => { const n = Number(text.replace(/\./g, "").replace(",", ".")); if (Number.isFinite(n)) onChange(n); else setText(value == null ? "" : String(value)); }} onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }} className="w-full min-w-0 bg-transparent text-right text-[12.5px] font-semibold outline-none" />
+      <input aria-label={label} inputMode="decimal" step={step} value={text} onChange={(e) => setText(e.target.value)} onBlur={() => { const n = parsePlanningNumber(text); if (n !== null) onChange(n); else setText(formatPlanningNumber(value)); }} onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }} className="w-full min-w-0 bg-transparent text-right text-[12.5px] font-semibold outline-none" />
       {suffix && <span className="ml-1 text-[11px] text-[#556b82]">{suffix}</span>}
     </span>
   );
@@ -264,11 +270,14 @@ function CostBasis({ a, data, update, dirty, busy, onSave }: { a: PlanningAssump
   const total = items.reduce((t, f) => t + f.monthly, 0);
   const missing = [
     ...(a.proLaboreMonthly > 0 ? [] : ["pró-labore"]),
-    ...(a.people.length > 0 ? [] : ["salários da equipe"]),
+    ...(a.people.length > 0 || a.payrollConfirmedZero ? [] : ["salários da equipe"]),
   ];
   return (
     <Panel title="Custos fixos usados" sub="Do seu cadastro de despesas fixas; categorias sem cadastro entram pela média dos últimos 90 dias.">
-      {missing.length > 0 && <p className="mb-2 rounded-lg border border-[#f5c48a] bg-[#fff8ef] px-3 py-2 text-[12.5px]"><b className="text-[#e76500]">Falta informar: </b>{missing.join(" e ")}. Sem isso o resultado sai maior do que o real.</p>}
+      {missing.length > 0 && <p className="mb-2 rounded-lg border border-[#f5c48a] bg-[#fff8ef] px-3 py-2 text-[12.5px]"><b className="text-[#e76500]">Falta informar: </b>{missing.join(" e ")}. Confirme se houve esse custo antes de tratar o resultado como apurado.</p>}
+      {a.people.length === 0 && <label className="mb-3 flex items-center gap-2 text-[12.5px]"><input type="checkbox" checked={a.payrollConfirmedZero === true} onChange={(e) => update({ payrollConfirmedZero: e.target.checked })} />Confirmar que não houve salários em {data.year}</label>}
+      <p className="mb-3 text-[12px] text-[#556b82]">A confirmação vale somente para o ano desta versão. Salários dos próximos anos devem ser cadastrados na versão correspondente.</p>
+      <p className="mb-3 rounded-lg border border-[#d9e1e8] bg-[#f7faff] px-3 py-2 text-[12px]"><b>Aportes dos sócios:</b> devem aparecer no caixa e no patrimônio, separados das vendas. Não aumentam a receita nem reduzem o prejuízo operacional desta DRE. Empréstimos dos sócios precisam de classificação própria.</p>
       <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border border-[#d9e1e8] bg-[#fafbfc] px-3 py-2 text-[12.5px]">
         <span className="flex items-center gap-2 font-semibold">Pró-labore por mês <Num label="Pró-labore por mês" prefix="R$" width="w-36" value={a.proLaboreMonthly} onChange={(v) => update({ proLaboreMonthly: v })} /></span>
         <span className="text-[#556b82]">Equipe: {a.people.length ? `${a.people.length} pessoa(s)` : "nenhuma cadastrada"} · <Link href="/bi?aba=assistente" className="font-bold text-[#0a6ed1] hover:underline">{a.people.length ? "Editar salários" : "Adicionar salários"}</Link></span>
@@ -330,7 +339,7 @@ function DreTab({ a, result, data }: { a: PlanningAssumptions; result: PlanningR
         </div>
       </Panel>
       <div className="grid gap-3 lg:grid-cols-2">
-        <Panel title="Receita por mês" sub="Barras = plano por canal · traço cinza = mesmo mês do ano anterior">
+        <Panel title="Receita por mês" sub="Total dos meses fechados pela fonte indicada; distribuição por canal e kg estimados pelas premissas.">
           <div className="flex h-40 items-end gap-1.5 border-b border-[#d9e1e8]">
             {result.months.map((m, i) => (
               <div key={m.month} className="relative flex h-full flex-1 flex-col justify-end" title={`${MONTHS[i]}: ${brl(m.revenue)}`}>
@@ -355,7 +364,7 @@ function DreTab({ a, result, data }: { a: PlanningAssumptions; result: PlanningR
           <div className="flex gap-1.5 pt-1 text-center text-[10.5px] text-[#556b82]">{MONTHS.map((m) => <span key={m} className="flex-1">{m}</span>)}</div>
         </Panel>
       </div>
-      <Panel title={hasActual ? "DRE: realizado + projetado" : "DRE projetada"} sub={hasActual ? "Meses que já passaram com as vendas reais; os seguintes, projetados" : "Mês a mês, em reais"}>
+      <Panel title="DRE estimada · receita confirmada + projeção" sub="Receita dos meses fechados pela fonte indicada; margem e custos ainda contêm estimativas. Não é lucro contábil apurado.">
         <div className="-mx-4 overflow-x-auto sm:-mx-5">
           <table className="w-full min-w-[980px] text-[12px]">
             <thead><tr className="bg-[#f5f6f7] text-right text-[10.5px] uppercase tracking-[.05em] text-[#556b82]"><th className="px-3 py-2 text-left font-bold">Linha</th>{MONTHS.map((m, i) => <th key={m} className={`px-2 py-2 font-bold ${statuses[i] === "nodata" ? "text-[#a8b3bd]" : ""}`}>{m}{hasActual && <span className={`block text-[9.5px] font-semibold normal-case tracking-normal ${STATUS_TONE[statuses[i]!]}`}>{STATUS_LABEL[statuses[i]!]}</span>}</th>)}<th className="px-3 py-2 font-bold">Ano</th></tr></thead>
@@ -374,13 +383,13 @@ function DreTab({ a, result, data }: { a: PlanningAssumptions; result: PlanningR
             </tbody>
           </table>
         </div>
-        <p className="mt-2 text-[11px] text-[#556b82]">{hasActual && "Real = vendas do mês fechado · Em curso = o maior entre o já vendido e o projetado · Sem dados = antes do sistema, fica fora da conta. "}Valores em milhares de reais (mil). Custos variáveis = café, torra, embalagem, frete, comissão e impostos, pela margem de contribuição.</p>
+        <p className="mt-2 text-[11px] text-[#556b82]">{hasActual && "Receita fechada = NF-e de venda autorizadas quando há histórico fiscal, senão pedidos comerciais · Em curso = o maior entre confirmado e projetado · Sem dados = meses sem base histórica, fora deste cenário. "}Valores em milhares de reais (mil). Custos variáveis estimados pela margem de contribuição; despesas usam o maior entre lançamento e premissa. Canais e kg seguem o mix das premissas, não a composição fiscal de cada mês.</p>
       </Panel>
     </div>
   );
 }
 
-const STATUS_LABEL: Record<PlanningMonthStatus, string> = { actual: "Real", current: "Em curso", plan: "Proj.", nodata: "Sem dados" };
+const STATUS_LABEL: Record<PlanningMonthStatus, string> = { actual: "Receita fechada", current: "Em curso", plan: "Proj.", nodata: "Sem dados" };
 const STATUS_TONE: Record<PlanningMonthStatus, string> = { actual: "text-[#0a6ed1]", current: "text-[#e76500]", plan: "text-[#556b82]", nodata: "text-[#a8b3bd]" };
 
 function TreeBox({ title, value, note, tone, color, small }: { title: string; value: string; note?: string; tone?: "good" | "bad"; color?: string; small?: boolean }) {
@@ -607,4 +616,25 @@ function ScenariosTab({ a, update }: { a: PlanningAssumptions; update: (p: Parti
       </div>
     </div>
   );
+}
+
+function FiscalBasis({ data }: { data: PlanningData }) {
+  const f = data.fiscalBasis!;
+  const money = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+  return <section className="rounded-xl border border-[#d9e1e8] bg-white p-4 text-[12.5px] sm:p-5" aria-label="Conciliação da base de cálculo">
+    <div className="flex flex-wrap items-start justify-between gap-3"><div>
+      <h3 className="text-[16px] font-bold">Base de cálculo · conciliação fiscal</h3>
+      <p className="mt-1 text-[#556b82]">{f.available ? `${f.authorizedSales} NF-e de venda autorizadas · data de emissão · sem somar novamente os pedidos.` : "Histórico fiscal não importado para este ano. O cenário usa pedidos comerciais."}</p>
+    </div><Link href="/contabilidade/historico" className="font-bold text-[#0a6ed1]">Conferir notas</Link></div>
+    {f.available && <div className="mt-3 grid gap-3 sm:grid-cols-3">
+      <div><p>Faturamento fiscal bruto confirmado</p><p className="mt-1 text-[22px] font-bold">{money(f.confirmedRevenue)}</p><p className="text-[#556b82]">Não equivale a recebimentos ou receita líquida.</p></div>
+      <div><p>Sem autorização confirmada</p><p className="mt-1 text-[18px] font-bold">{money(f.pendingAmount)}</p><p className="text-[#556b82]">Fora do faturamento fiscal.</p></div>
+      <div><p>Resultado contábil real</p><p className="mt-1 text-[18px] font-bold text-[#a44900]">Não apurado</p><p className="text-[#556b82]">Custos, tributos e pessoal ainda precisam de conciliação.</p></div>
+    </div>}
+    <p className="mt-3 rounded-lg bg-[#fff8ef] p-3 text-[#7c4200]">O resultado acima é uma estimativa. A margem de referência usa custos médios, fretes, comissões e uma premissa de imposto de 5% sobre vendas a CNPJ; essa premissa não é apuração tributária. Salários e pró-labore sem cadastro não comprovam custo zero. O mês atual também inclui projeção.</p>
+    {f.available && <details className="mt-3"><summary className="cursor-pointer font-bold text-[#0a6ed1]">Conferir receita mês a mês e diferenças de origem</summary>
+      <div className="mt-2 overflow-x-auto"><table className="w-full min-w-[540px] text-right"><thead><tr><th className="p-2 text-left">Mês</th><th className="p-2">NF-e autorizadas</th><th className="p-2">Pedidos / marketplace</th><th className="p-2">Diferença</th></tr></thead><tbody>{f.monthly.map((m) => <tr key={m.month} className="border-t border-[#eef1f4]"><td className="p-2 text-left">{m.month}</td><td className="p-2">{money(m.confirmed)}</td><td className="p-2">{money(m.commercial)}</td><td className="p-2">{money(m.difference)}</td></tr>)}</tbody></table></div>
+      <p className="mt-2 text-[#556b82]">Diferenças incluem datas de pedido e emissão, frete, pedidos sem nota e notas históricas sem pedido. Não são somadas como receita adicional.</p>
+    </details>}
+  </section>;
 }
