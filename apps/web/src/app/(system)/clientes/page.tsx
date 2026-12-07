@@ -1202,9 +1202,10 @@ export default function CustomersPage() {
                     setForm({ ...form, segment: e.target.value })
                   }
                 >
-                  <option value="">Escolha o perfil</option>
+                  <option value="">Escolha o segmento</option>
+                  {form.segment && !segments.includes(form.segment) && <option value={form.segment}>{form.segment} (cadastro anterior)</option>}
                   {segments.map((s) => (
-                    <option key={s}>{s}</option>
+                    <option key={s} value={s}>{s === "Consumidor final" ? "Cliente Final" : s}</option>
                   ))}
                 </select>
               </Field>
@@ -1337,7 +1338,7 @@ export default function CustomersPage() {
                   >
                     <option value="">Estado</option>
                     {states.map((s) => (
-                      <option key={s}>{s}</option>
+                      <option key={s} value={s}>{s === "Consumidor final" ? "Cliente Final" : s}</option>
                     ))}
                   </select>
                 ) : (
@@ -1698,9 +1699,10 @@ export default function CustomersPage() {
                     setForm({ ...form, segment: e.target.value })
                   }
                 >
-                  <option value="">Escolha o perfil</option>
+                  <option value="">Escolha o segmento</option>
+                  {form.segment && !segments.includes(form.segment) && <option value={form.segment}>{form.segment} (cadastro anterior)</option>}
                   {segments.map((s) => (
-                    <option key={s}>{s}</option>
+                    <option key={s} value={s}>{s === "Consumidor final" ? "Cliente Final" : s}</option>
                   ))}
                 </select>
               </Field>
@@ -1828,7 +1830,7 @@ export default function CustomersPage() {
                   >
                     <option value="">Estado</option>
                     {states.map((s) => (
-                      <option key={s}>{s}</option>
+                      <option key={s} value={s}>{s === "Consumidor final" ? "Cliente Final" : s}</option>
                     ))}
                   </select>
                 ) : (
