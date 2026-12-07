@@ -300,6 +300,7 @@ type Order = {
     expiresAt?: string | null;
     paidAt?: string | null;
     dueDate?: string | null;
+    openCents?: number | null;
   } | null;
 };
 
@@ -578,6 +579,14 @@ type OrderSortKey = "code" | "orderedAt" | "customer" | "totalAmount";
 const openPayment = (order: Order, now = new Date()): OrderPaymentDue | null =>
   order.status === "CANCELLED" || order.payment?.status === "PAID" ? null : orderPaymentDue(order.payment?.dueDate, now);
 
+// Quanto falta receber: o saldo do título (pagamento parcial) ou o total do pedido.
+const amountDue = (order: Order) =>
+  order.payment?.openCents != null ? order.payment.openCents / 100 : Number(order.totalAmount);
+const partialPaid = (order: Order) =>
+  order.payment?.openCents != null && order.payment.openCents > 0 && order.payment.openCents < order.payment.amountCents
+    ? (order.payment.amountCents - order.payment.openCents) / 100
+    : 0;
+
 // Visões da lista: as abas e os 4 cartões do topo filtram por uma delas.
 type OrderView = "OPEN" | "ACTION" | "DELIVERED" | "ALL" | "DUE7" | "OVERDUE";
 const orderViews: Record<OrderView, (order: Order) => boolean> = {
@@ -613,9 +622,12 @@ function PaymentCell({ order }: { order: Order }) {
   }
   const due = openPayment(order);
   if (!due) return <span className="text-stone-400">—</span>;
+  const paidPart = partialPaid(order);
+  const partial = paidPart > 0 ? <span className="mt-0.5 block whitespace-nowrap text-xs text-stone-500">pago {money.format(paidPart)} · falta <b className="text-stone-800">{money.format(amountDue(order))}</b></span> : null;
   if (due.tone === "overdue") {
-    return <span title="Conta a receber vencida" className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-red-50 px-2 py-0.5 font-bold text-red-700"><AlertTriangle size={12} /> {due.label}</span>;
+    return <span><span title="Conta a receber vencida" className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-red-50 px-2 py-0.5 font-bold text-red-700"><AlertTriangle size={12} /> {due.label}</span>{partial}</span>;
   }
+  if (partial) return <span><span title="Conta a receber em aberto" className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-amber-50 px-2 py-0.5 font-semibold text-amber-800"><Clock3 size={12} /> {due.label}</span>{partial}</span>;
   if (due.tone === "later") return <span title="Conta a receber em aberto" className="whitespace-nowrap text-stone-500">{due.label}</span>;
   return <span title="Conta a receber em aberto" className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-amber-50 px-2 py-0.5 font-semibold text-amber-800"><Clock3 size={12} /> {due.label}</span>;
 }
@@ -925,6 +937,7 @@ export default function OrdersPage() {
         : { key, dir: key === "orderedAt" || key === "totalAmount" ? "desc" : "asc" },
     );
   const sum = (list: Order[]) => list.reduce((total, item) => total + Number(item.totalAmount), 0);
+  const sumDue = (list: Order[]) => list.reduce((total, item) => total + amountDue(item), 0);
   const inProgress = orders.filter(orderViews.OPEN);
   const needAction = orders.filter(orderViews.ACTION);
   const dueSoon = orders.filter(orderViews.DUE7);
@@ -1019,8 +1032,8 @@ export default function OrdersPage() {
       <div className="mt-4 grid grid-cols-2 gap-3 xl:grid-cols-4">
         <OrderKpi icon={<Truck size={13} />} label="Em andamento" value={String(inProgress.length)} note={`${money.format(sum(inProgress))} a entregar`} active={stage === "OPEN"} onClick={() => pick("OPEN")} />
         <OrderKpi icon={<AlertTriangle size={13} />} label="Precisam de ação" value={String(needAction.length)} note={actionNote} tone={needAction.length ? "amber" : undefined} active={stage === "ACTION"} onClick={() => pick("ACTION")} />
-        <OrderKpi icon={<Clock3 size={13} />} label="A receber em 7 dias" value={money.format(sum(dueSoon))} note={`${dueSoon.length} pedido${dueSoon.length === 1 ? "" : "s"}`} active={stage === "DUE7"} onClick={() => pick("DUE7")} />
-        <OrderKpi icon={<Wallet size={13} />} label="Vencidos" value={money.format(sum(overdue))} note={overdue.length ? `${overdue.length} pedido${overdue.length === 1 ? "" : "s"} · cobrar` : "nenhum"} tone={overdue.length ? "red" : undefined} active={stage === "OVERDUE"} onClick={() => pick("OVERDUE")} />
+        <OrderKpi icon={<Clock3 size={13} />} label="A receber em 7 dias" value={money.format(sumDue(dueSoon))} note={`${dueSoon.length} pedido${dueSoon.length === 1 ? "" : "s"}`} active={stage === "DUE7"} onClick={() => pick("DUE7")} />
+        <OrderKpi icon={<Wallet size={13} />} label="Vencidos" value={money.format(sumDue(overdue))} note={overdue.length ? `${overdue.length} pedido${overdue.length === 1 ? "" : "s"} · cobrar` : "nenhum"} tone={overdue.length ? "red" : undefined} active={stage === "OVERDUE"} onClick={() => pick("OVERDUE")} />
       </div>
 
       <section className={`${card} mt-4 overflow-hidden`} aria-label="Lista de pedidos">
@@ -1223,7 +1236,7 @@ export default function OrdersPage() {
           <span><b>{visible.length} {visible.length === 1 ? "pedido" : "pedidos"}</b> nesta visão</span>
           <span>
             Total <b className="tabular-nums text-stone-900">{money.format(sum(visible))}</b> · a receber{" "}
-            <b className="tabular-nums text-stone-900">{money.format(sum(visible.filter((item) => openPayment(item))))}</b>
+            <b className="tabular-nums text-stone-900">{money.format(sumDue(visible.filter((item) => openPayment(item))))}</b>
           </span>
         </div>
       </section>
