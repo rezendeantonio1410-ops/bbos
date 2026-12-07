@@ -39,3 +39,23 @@ test('amostra comercial identificada no BBOS não vira receita mesmo com CFOP an
  const result=await controller.importHistory({} as any,{ids:['123']});
  assert.equal(result.imported[0]?.classification,'OTHER');assert.ok(calls[0]?.includes('OTHER'));
 });
+
+
+test('renumeração atualiza só a referência verificada, preserva origem e não refaz a venda',async()=>{
+ const {FiscalHistoryController}=await import('./fiscal-history.controller');
+ const auth={readToken:()=>'',resolve:async()=>({id:'admin',companyId:'company-a',role:'ADMIN'})};
+ const fresh=note({numero:'151',valorNota:360,contato:{nome:'Cliente',numeroDocumento:'12345678901'}});
+ const match={id:'fiscal',number:'121',status:'AUTHORIZED',direction:'OUTBOUND',externalProvider:'BLING',externalId:'123',totalAmount:'360.00',recipientTaxId:'12345678901'};
+ const writes:Array<{sql:string;values:unknown[]}>=[];
+ const controller=new FiscalHistoryController(auth as any,{request:async()=>({data:fresh})} as any);
+ (controller as any).db={company:{findUniqueOrThrow:async()=>({taxId:issuer})},$queryRawUnsafe:async(sql:string)=>sql.includes('FROM "FiscalDocument"')?[match]:[],$executeRawUnsafe:async(sql:string,...values:unknown[])=>{writes.push({sql,values});return 1;}};
+ const result=await controller.importHistory({} as any,{ids:['123']});
+ assert.equal(result.imported[0]?.referenceReconciled,true);
+ assert.equal(writes.length,2);
+ const repair=writes[1]!;
+ assert.match(repair.sql,/UPDATE "FiscalDocument"/);
+ assert.match(repair.sql,/"companyId"=\$2/);
+ assert.match(repair.sql,/fiscalReferencePrevious/);
+ assert.ok(repair.values.includes(JSON.stringify(fresh)));
+ assert.doesNotMatch(writes.map(w=>w.sql).join(' '),/(?:INSERT INTO|UPDATE) "(?:SalesOrder|AccountsReceivable|IntegrationOutbox|FinishedGoodsMovement)"/);
+});

@@ -5,6 +5,7 @@ import {AuthService} from "./auth.service";
 import {requireSession} from "./auth-context";
 import {BlingService} from "./integrations/bling/bling.service";
 import {normalizeFiscalHistory,fiscalHistorySummary} from "./fiscal-history";
+import {canReconcileFiscalReference} from "./fiscal-reference-reconciliation";
 
 /** Historical registry: no fiscal emission, payment, stock or operational commands. */
 @Controller("accounting/history")
@@ -42,13 +43,28 @@ export class FiscalHistoryController {
       const result=await this.bling.request(actor.companyId,`/nfe/${id}`);let row;
       try{row=normalizeFiscalHistory(result.data,company.taxId);}catch(error){throw new BadRequestException(error instanceof Error?error.message:'Nota inválida.');}
       if(row.externalId!==id)throw new BadRequestException('Resposta fiscal não corresponde ao ID consultado.');
-      const matches=await this.db.$queryRawUnsafe<any[]>(`SELECT f.id,f."salesOrderId",f."customerId",sale."orderType",EXISTS(SELECT 1 FROM "SalesOrderReexpedition" re WHERE re."companyId"=f."companyId" AND re."replacementFiscalDocumentId"=f.id) AS reexpedition FROM "FiscalDocument" f LEFT JOIN "SalesOrder" sale ON sale.id=f."salesOrderId" AND sale."companyId"=f."companyId" WHERE f."companyId"=$1 AND ((f."externalProvider"='BLING' AND f."externalId"=$2) OR ($3::text IS NOT NULL AND f."accessKey"=$3)) ORDER BY f."createdAt" DESC LIMIT 1`,actor.companyId,id,row.accessKey);
+      const matches=await this.db.$queryRawUnsafe<any[]>(`SELECT f.id,f."salesOrderId",f."customerId",f.number,f.status,f.direction,f."externalProvider",f."externalId",f."totalAmount",COALESCE(NULLIF(f."recipientTaxId",''),recipient."taxId") AS "recipientTaxId",sale."orderType",EXISTS(SELECT 1 FROM "SalesOrderReexpedition" re WHERE re."companyId"=f."companyId" AND re."replacementFiscalDocumentId"=f.id) AS reexpedition FROM "FiscalDocument" f LEFT JOIN "Customer" recipient ON recipient.id=f."customerId" AND recipient."companyId"=f."companyId" LEFT JOIN "SalesOrder" sale ON sale.id=f."salesOrderId" AND sale."companyId"=f."companyId" WHERE f."companyId"=$1 AND ((f."externalProvider"='BLING' AND f."externalId"=$2) OR ($3::text IS NOT NULL AND f."accessKey"=$3)) ORDER BY f."createdAt" DESC LIMIT 1`,actor.companyId,id,row.accessKey);
       const match=matches[0];
       const customers=row.recipientTaxId?await this.db.$queryRawUnsafe<any[]>(`SELECT id FROM "Customer" WHERE "companyId"=$1 AND regexp_replace(COALESCE("taxId",''),'[^0-9]','','g')=$2 LIMIT 2`,actor.companyId,row.recipientTaxId):[];
       const customerId=customers.length===1?customers[0].id:(match?.customerId??null);
       const classification=match?.reexpedition?'REEXPEDITION':match?.orderType==='SAMPLE'?'OTHER':row.classification;
       await this.db.$executeRawUnsafe(`INSERT INTO "BlingFiscalHistory" (id,"companyId","externalId",number,series,"accessKey","issueDay","recipientName","recipientTaxId","customerId",amount,status,classification,cfops,items,"rawSnapshot","matchedFiscalDocumentId","matchedSalesOrderId","importedById") VALUES ($1,$2,$3,$4,$5,$6,$7::date,$8,$9,$10,$11,$12,$13,$14::jsonb,$15::jsonb,$16::jsonb,$17,$18,$19) ON CONFLICT ("companyId","externalId") DO UPDATE SET number=EXCLUDED.number,series=EXCLUDED.series,"accessKey"=EXCLUDED."accessKey","issueDay"=EXCLUDED."issueDay","recipientName"=EXCLUDED."recipientName","recipientTaxId"=EXCLUDED."recipientTaxId","customerId"=EXCLUDED."customerId",amount=EXCLUDED.amount,status=EXCLUDED.status,classification=EXCLUDED.classification,cfops=EXCLUDED.cfops,items=EXCLUDED.items,"rawSnapshot"=EXCLUDED."rawSnapshot","matchedFiscalDocumentId"=EXCLUDED."matchedFiscalDocumentId","matchedSalesOrderId"=EXCLUDED."matchedSalesOrderId","updatedAt"=NOW()`, `bling-history-${actor.companyId}-${id}`,actor.companyId,id,row.number,row.series,row.accessKey,row.issueDay,row.recipientName,row.recipientTaxId,customerId,row.amount,row.status,classification,JSON.stringify(row.cfops),JSON.stringify(row.items),JSON.stringify(result.data),match?.id??null,match?.salesOrderId??null,actor.id);
-      imported.push({id,number:row.number,status:row.status,classification});
+      let referenceReconciled=false;
+      if(canReconcileFiscalReference(match,row)) {
+        // No lifecycle handlers: this changes a cached reference, never the business transaction.
+        const changed=await this.db.$executeRawUnsafe(`UPDATE "FiscalDocument"
+          SET number=$4,series=$5,"accessKey"=$6,
+              "payloadSnapshot"=COALESCE("payloadSnapshot",'{}'::jsonb) || jsonb_build_object(
+                'blingNfe',$7::jsonb,
+                'fiscalReferencePrevious',COALESCE("payloadSnapshot"->'fiscalReferencePrevious',jsonb_build_object('number',number,'accessKey',"accessKey")),
+                'fiscalReferenceReconciledBy',$8::text,'fiscalReferenceReconciledAt',NOW()),
+              "updatedAt"=NOW()
+          WHERE id=$1 AND "companyId"=$2 AND "externalProvider"='BLING' AND "externalId"=$3
+            AND number=$9 AND status='AUTHORIZED' AND direction='OUTBOUND' AND "totalAmount"=$10::numeric`,
+          match.id,actor.companyId,id,row.number,row.series,row.accessKey,JSON.stringify(result.data),actor.id,match.number,match.totalAmount);
+        referenceReconciled=Number(changed)===1;
+      }
+      imported.push({id,number:row.number,status:row.status,classification,referenceReconciled});
     }
     return {imported};
   }
