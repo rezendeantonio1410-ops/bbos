@@ -10,18 +10,18 @@ test('remessas, devoluções, operações mistas e CFOP ausente não viram fatur
 test('total anual usa somente vendas autorizadas sem somar cancelamentos nem reexpedições',()=>{const summary=fiscalHistorySummary([{amount:5380,status:'AUTHORIZED',classification:'SALE',issueDay:'2026-08-28'},{amount:308,status:'AUTHORIZED',classification:'SALE',issueDay:'2026-09-21'},{amount:5380,status:'CANCELLED',classification:'SALE',issueDay:'2026-08-28'},{amount:100,status:'PENDING',classification:'SALE',issueDay:'2026-08-28'},{amount:164,status:'AUTHORIZED',classification:'REEXPEDITION',issueDay:'2026-11-09'}]);assert.equal(summary.sales,5688);assert.equal(summary.cancelled,5380);assert.equal(summary.pending,100);assert.equal(summary.other,164);assert.deepEqual(summary.months,[{month:'2026-08',value:5380},{month:'2026-09',value:308}]);});
 
 test('parceiro não pode executar importação ou consultar documentos de outra empresa',async()=>{
- const {AccountingController}=await import('./accounting.controller');
+ const {FiscalHistoryController}=await import('./fiscal-history.controller');
  let accessed=false;
  const auth={readToken:()=>'',resolve:async()=>({id:'partner',companyId:'company-a',role:'PARTNER'})};
- const controller=new AccountingController(auth as any,{request:async()=>{accessed=true;}} as any);
+ const controller=new FiscalHistoryController(auth as any,{request:async()=>{accessed=true;}} as any);
  await assert.rejects(()=>controller.importHistory({} as any,{ids:['123']}),/restrita/);
  assert.equal(accessed,false);
 });
 test('importação escreve somente o registro histórico, preservando o snapshot original',async()=>{
- const {AccountingController}=await import('./accounting.controller');
+ const {FiscalHistoryController}=await import('./fiscal-history.controller');
  const auth={readToken:()=>'',resolve:async()=>({id:'admin',companyId:'company-a',role:'ADMIN'})};
  const calls:Array<{sql:string;values:unknown[]}>=[];
- const controller=new AccountingController(auth as any,{request:async()=>({data:note()})} as any);
+ const controller=new FiscalHistoryController(auth as any,{request:async()=>({data:note()})} as any);
  (controller as any).db={company:{findUniqueOrThrow:async()=>({taxId:issuer})},$queryRawUnsafe:async()=>[],$executeRawUnsafe:async(sql:string,...values:unknown[])=>{calls.push({sql,values});return 1;}};
  const result=await controller.importHistory({} as any,{ids:['123','123']});
  assert.equal(result.imported.length,1);assert.equal(calls.length,1);
@@ -31,9 +31,9 @@ test('importação escreve somente o registro histórico, preservando o snapshot
 });
 
 test('amostra comercial identificada no BBOS não vira receita mesmo com CFOP antigo de venda',async()=>{
- const {AccountingController}=await import('./accounting.controller');
+ const {FiscalHistoryController}=await import('./fiscal-history.controller');
  const auth={readToken:()=>'',resolve:async()=>({id:'admin',companyId:'company-a',role:'ADMIN'})};
- const controller=new AccountingController(auth as any,{request:async()=>({data:note()})} as any);
+ const controller=new FiscalHistoryController(auth as any,{request:async()=>({data:note()})} as any);
  const calls:unknown[][]=[];
  (controller as any).db={company:{findUniqueOrThrow:async()=>({taxId:issuer})},$queryRawUnsafe:async(sql:string)=>sql.includes('FROM "FiscalDocument"')?[{id:'fiscal',orderType:'SAMPLE'}]:[],$executeRawUnsafe:async(_sql:string,...values:unknown[])=>{calls.push(values);return 1;}};
  const result=await controller.importHistory({} as any,{ids:['123']});
