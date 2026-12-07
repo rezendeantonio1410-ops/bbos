@@ -19,6 +19,8 @@ export type PlanningAssumptions = {
   /** Margem de contribuição média (depois de café, torra, embalagem, frete, comissão e impostos), em %. */
   contributionMarginPercent: number;
   proLaboreMonthly: number;
+  /** Explicit yearly confirmation; absence of people alone does not prove zero payroll. */
+  payrollConfirmedZero?: boolean;
   people: PlanningPerson[];
   expenses: PlanningExpense[];
   marketingMonthly: number;
@@ -173,6 +175,7 @@ export function sanitizeAssumptions(raw: unknown): PlanningAssumptions {
     desiredMonthlyProfit: num(r.desiredMonthlyProfit, 0, 1e8),
     contributionMarginPercent: num(r.contributionMarginPercent, 0, 95, 40),
     proLaboreMonthly: num(r.proLaboreMonthly, 0, 1e7),
+    payrollConfirmedZero: r.payrollConfirmedZero === true,
     people: arr(r.people, 200).map((p, i) => {
       const x = (p ?? {}) as Record<string, unknown>;
       return { id: text(x.id, 40) || `p${i}`, name: text(x.name), role: text(x.role), monthlySalary: num(x.monthlySalary, 0, 1e6), chargesPercent: num(x.chargesPercent, 0, 200, 70), startMonth: Math.round(num(x.startMonth, 1, 12, 1)), endMonth: x.endMonth == null || x.endMonth === "" ? null : Math.round(num(x.endMonth, 1, 12, 12)) };

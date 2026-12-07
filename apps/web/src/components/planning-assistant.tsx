@@ -4,6 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import { Plus, Save, Send, SlidersHorizontal, Trash2 } from "lucide-react";
 import { applyActuals, computePlan, type PlanningActuals, type PlanningAssumptions, type PlanningMonthStatus, type PlanningResult } from "@bbos/shared";
+import { formatPlanningNumber, parsePlanningNumber } from "@/lib/planning-number";
 import { getApiBaseUrl } from "@/lib/api-url";
 
 /**
@@ -252,12 +253,12 @@ function Panel({ title, sub, children, right }: { title: string; sub?: string; c
 }
 
 function Num({ value, onChange, suffix, prefix, width = "w-28", label, step }: { value: number | null; onChange: (v: number) => void; suffix?: string; prefix?: string; width?: string; label: string; step?: number }) {
-  const [text, setText] = React.useState(value == null ? "" : String(value));
-  React.useEffect(() => { setText(value == null ? "" : String(Math.round(value * 100) / 100)); }, [value]);
+  const [text, setText] = React.useState(formatPlanningNumber(value));
+  React.useEffect(() => { setText(formatPlanningNumber(value)); }, [value]);
   return (
     <span className={`inline-flex items-center rounded-md border border-[#d9e1e8] bg-[#f7faff] px-2 py-1 ${width}`}>
       {prefix && <span className="mr-1 text-[11px] text-[#556b82]">{prefix}</span>}
-      <input aria-label={label} inputMode="decimal" step={step} value={text} onChange={(e) => setText(e.target.value)} onBlur={() => { const n = Number(text.replace(/\./g, "").replace(",", ".")); if (Number.isFinite(n)) onChange(n); else setText(value == null ? "" : String(value)); }} onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }} className="w-full min-w-0 bg-transparent text-right text-[12.5px] font-semibold outline-none" />
+      <input aria-label={label} inputMode="decimal" step={step} value={text} onChange={(e) => setText(e.target.value)} onBlur={() => { const n = parsePlanningNumber(text); if (n !== null) onChange(n); else setText(formatPlanningNumber(value)); }} onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }} className="w-full min-w-0 bg-transparent text-right text-[12.5px] font-semibold outline-none" />
       {suffix && <span className="ml-1 text-[11px] text-[#556b82]">{suffix}</span>}
     </span>
   );
@@ -269,11 +270,14 @@ function CostBasis({ a, data, update, dirty, busy, onSave }: { a: PlanningAssump
   const total = items.reduce((t, f) => t + f.monthly, 0);
   const missing = [
     ...(a.proLaboreMonthly > 0 ? [] : ["pró-labore"]),
-    ...(a.people.length > 0 ? [] : ["salários da equipe"]),
+    ...(a.people.length > 0 || a.payrollConfirmedZero ? [] : ["salários da equipe"]),
   ];
   return (
     <Panel title="Custos fixos usados" sub="Do seu cadastro de despesas fixas; categorias sem cadastro entram pela média dos últimos 90 dias.">
-      {missing.length > 0 && <p className="mb-2 rounded-lg border border-[#f5c48a] bg-[#fff8ef] px-3 py-2 text-[12.5px]"><b className="text-[#e76500]">Falta informar: </b>{missing.join(" e ")}. Sem isso o resultado sai maior do que o real.</p>}
+      {missing.length > 0 && <p className="mb-2 rounded-lg border border-[#f5c48a] bg-[#fff8ef] px-3 py-2 text-[12.5px]"><b className="text-[#e76500]">Falta informar: </b>{missing.join(" e ")}. Confirme se houve esse custo antes de tratar o resultado como apurado.</p>}
+      {a.people.length === 0 && <label className="mb-3 flex items-center gap-2 text-[12.5px]"><input type="checkbox" checked={a.payrollConfirmedZero === true} onChange={(e) => update({ payrollConfirmedZero: e.target.checked })} />Confirmar que não houve salários em {data.year}</label>}
+      <p className="mb-3 text-[12px] text-[#556b82]">A confirmação vale somente para o ano desta versão. Salários dos próximos anos devem ser cadastrados na versão correspondente.</p>
+      <p className="mb-3 rounded-lg border border-[#d9e1e8] bg-[#f7faff] px-3 py-2 text-[12px]"><b>Aportes dos sócios:</b> devem aparecer no caixa e no patrimônio, separados das vendas. Não aumentam a receita nem reduzem o prejuízo operacional desta DRE. Empréstimos dos sócios precisam de classificação própria.</p>
       <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border border-[#d9e1e8] bg-[#fafbfc] px-3 py-2 text-[12.5px]">
         <span className="flex items-center gap-2 font-semibold">Pró-labore por mês <Num label="Pró-labore por mês" prefix="R$" width="w-36" value={a.proLaboreMonthly} onChange={(v) => update({ proLaboreMonthly: v })} /></span>
         <span className="text-[#556b82]">Equipe: {a.people.length ? `${a.people.length} pessoa(s)` : "nenhuma cadastrada"} · <Link href="/bi?aba=assistente" className="font-bold text-[#0a6ed1] hover:underline">{a.people.length ? "Editar salários" : "Adicionar salários"}</Link></span>

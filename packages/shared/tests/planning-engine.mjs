@@ -83,3 +83,14 @@ test("premissas da tela são limpas e limitadas", () => {
   assert.equal(a.seasonality.length, 12);
   assert.equal(a.channels[0].weights.length, 12);
 });
+
+
+test("confirmação explícita de folha zero é preservada sem ocultar salários cadastrados", () => {
+  assert.equal(sanitizeAssumptions(base).payrollConfirmedZero, false);
+  assert.equal(sanitizeAssumptions({ ...base, payrollConfirmedZero: "true" }).payrollConfirmedZero, false);
+  const zero = sanitizeAssumptions({ ...base, payrollConfirmedZero: true });
+  assert.equal(zero.payrollConfirmedZero, true);
+  assert.equal(computePlan(zero).totals.people, 0);
+  const staffed = sanitizeAssumptions({ ...base, payrollConfirmedZero: true, people: [{ id: "p", name: "Equipe", monthlySalary: 1000, chargesPercent: 0, startMonth: 1 }] });
+  assert.equal(computePlan(staffed).totals.people, 12000);
+});

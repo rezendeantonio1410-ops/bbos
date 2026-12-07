@@ -11,7 +11,7 @@ import { getApiBaseUrl } from "@/lib/api-url";
  * "Aplicar selecionados" (rascunho aprovado em 26/11).
  */
 
-type Allocation = { kind: "PAYABLE" | "INSTALLMENT"; id: string; label: string; amount: number; open: number };
+type Allocation = { kind: "PAYABLE" | "INSTALLMENT" | "RECEIVABLE"; id: string; label: string; amount: number; open: number };
 type Settlement = { lines: string[]; allocations: Allocation[]; extra: number; extraCategory: string };
 type Line = { externalId: string; date: string; description: string; counterparty: string; taxId: string; amount: number };
 type Plan = {
@@ -243,7 +243,7 @@ export default function ImportStatementPage() {
           }}
             render={(p) => (
               <div>
-                <span className="rounded-md bg-emerald-50 px-2 py-0.5 text-xs font-bold text-emerald-800">→ {p.settlement!.allocations.map((a) => `${a.label} · ${brl.format(a.amount)}${a.amount < a.open ? ` de ${brl.format(a.open)} (parcial)` : ""}`).join(" + ")}</span>
+                <span className="rounded-md bg-emerald-50 px-2 py-0.5 text-xs font-bold text-emerald-800">→ {p.settlement!.allocations.map((a) => `${a.label} · ${brl.format(a.amount)}${a.amount < a.open ? ` de ${brl.format(a.open)} (parcial · fica ${brl.format(Math.round((a.open - a.amount) * 100) / 100)} em aberto)` : ""}`).join(" + ")}</span>
                 {p.settlement!.lines.length > 1 && p.settlement!.lines[0] === p.line.externalId && <div className="mt-1 text-xs text-[var(--bbos-text-secondary)]">{p.settlement!.lines.length} lançamentos somados</div>}
                 {p.settlement!.extra > 0 && p.settlement!.lines[0] === p.line.externalId && (
                   <div className="mt-1 text-xs font-bold text-amber-800">Diferença de {brl.format(p.settlement!.extra)} · <select className={select} value={choices[p.line.externalId]?.extraCategory ?? ""} onChange={(e) => { for (const id of p.settlement!.lines) set(id, { extraCategory: e.target.value }); }}>{preview.categories.expense.map((c) => <option key={c}>{c}</option>)}</select></div>

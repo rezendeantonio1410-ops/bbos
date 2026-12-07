@@ -13,7 +13,7 @@
     "test:purchase-validation": "corepack pnpm --filter @bbos/database exec tsx --test ../../apps/api/src/purchase-validation.test.ts && TSX_TSCONFIG_PATH=../../apps/api/tsconfig.json corepack pnpm --filter @bbos/database exec node --import tsx --test ../../apps/api/src/supplier-origin-create.test.ts",
     "test:customer-fiscal-readiness": "corepack pnpm --filter @bbos/database exec tsx --test ../../apps/api/src/customer-fiscal-readiness.test.ts",
     "test:signa-ready-date": "corepack pnpm --filter @bbos/database exec node --import tsx --test ../../apps/api/src/partner-ready-date.test.ts ../../apps/api/src/partner-payment-date.test.ts",
-    "test:signa-report-period": "TSX_TSCONFIG_PATH=../../apps/api/tsconfig.json corepack pnpm --filter @bbos/database exec node --import tsx --test ../../apps/api/src/signa-report-period.test.ts ../../apps/api/src/bling-nfe-status.test.ts ../../apps/api/src/fiscal-history.test.ts",
+    "test:signa-report-period": "TSX_TSCONFIG_PATH=../../apps/api/tsconfig.json corepack pnpm --filter @bbos/database exec node --import tsx --test ../../apps/api/src/signa-report-period.test.ts ../../apps/api/src/bling-nfe-status.test.ts ../../apps/api/src/fiscal-history.test.ts ../../apps/api/src/fiscal-reference-reconciliation.test.ts",
     "test:partner-pix": "corepack pnpm --filter @bbos/database exec node --import tsx --test ../../apps/api/src/partner-pix.test.ts",
     "test:cnpj-registry": "corepack pnpm --filter @bbos/database exec node --import tsx --test ../../apps/api/src/cnpj-registry.test.ts",
     "test:signa-billing": "corepack pnpm --filter @bbos/database exec node --import tsx --test ../../apps/api/src/signa-billing-recipient.test.ts",
