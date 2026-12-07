@@ -233,7 +233,7 @@ export function reportInsights(rows: DailyLineRow[], today: string): Array<{ tit
   if (pace && pace.ratio != null && pace.previousWeeklyKg > 0) {
     const r = pace.ratio;
     const title = r >= 1.15 ? `O volume cresceu ${r >= 2 ? `${Math.floor(r)} vezes` : `${pct(r - 1)}%`}.` : r <= 0.85 ? `O volume caiu ${pct(1 - r)}%.` : "O volume está estável.";
-    out.push({ title, detail: `Média de ${fmtKg(pace.recentWeeklyKg)} kg por semana nas últimas 3 semanas, contra ${fmtKg(pace.previousWeeklyKg)} kg nas 4 anteriores.` });
+    out.push({ title, detail: `Média de ${fmtKg(pace.recentWeeklyKg)} kg por semana na janela recente de até 3 semanas, contra ${fmtKg(pace.previousWeeklyKg)} kg na janela anterior de até 4 semanas. Inclui a semana atual parcial; compara compras, não consumo.` });
   }
   const months = monthlyTotals(rows).filter((month) => month.kg > 0);
   const lines = reportLines(rows);
@@ -257,7 +257,7 @@ export function reportInsights(rows: DailyLineRow[], today: string): Array<{ tit
     const kgShare = base.kg / totalKg, valueShare = base.value / totalValue;
     out.push({
       title: `${base.line} é a base.`,
-      detail: `${pct(kgShare)}% de todos os quilos e ${pct(valueShare)}% do valor${kgShare - valueShare >= 0.05 ? ": é o café de giro" : ""}.`,
+      detail: `${pct(kgShare)}% de todos os quilos e ${pct(valueShare)}% do valor.`,
     });
   }
   return out.slice(0, 3);

@@ -73,7 +73,7 @@ export function signaStatePurchases(rows: readonly SignaRegionRow[]): SignaState
       ...state,
       revenue: Math.round(state.revenue * 100) / 100,
       volumeKg: Math.round(state.volumeKg * 1000) / 1000,
-      cities: state.cities.sort((a, b) => b.revenue - a.revenue).slice(0, 5),
+      cities: state.cities.sort((a, b) => b.revenue - a.revenue),
     }))
     .sort((a, b) => b.revenue - a.revenue);
 }
