@@ -21,7 +21,7 @@ import {
   type OpenReceivable,
   type RecordedPayment,
 } from "./statement-matching";
-import { recurringCandidates, recurringKey, statementStartBalance, type PaidExpense } from "./recurring-expenses";
+import { recurringCandidates, recurringKey, statementCashStart, type PaidExpense } from "./recurring-expenses";
 import { upsertRecurring } from "./recurring-expense.controller";
 
 const MAX_BYTES = 1_400_000;
@@ -362,7 +362,11 @@ export class BankStatementImportController {
     if (body?.useClosingBalance && statement.closingBalance !== null && statement.to && ["ADMIN", "EXECUTIVE"].includes(String((actor as any).role))) {
       const current = await this.finance.getSettings(actor.companyId);
       if (!current.cashStartDate || current.cashStartDate <= statement.to) {
-        const balance = statementStartBalance(statement.closingBalance, statement.lines, statement.to);
+        // Tudo o que o sistema já tem desde o começo do dia final (00:00 em São Paulo)
+        // entra como movimento; o saldo de partida é o que falta para bater com o banco.
+        const since = new Date(`${statement.to}T03:00:00Z`);
+        const totals = await prisma.financialTransaction.groupBy({ by: ["type"], where: { companyId: actor.companyId, occurredAt: { gte: since } }, _sum: { amount: true } });
+        const balance = statementCashStart(statement.closingBalance, totals.map((t) => ({ type: String(t.type), amount: Number(t._sum.amount ?? 0) })));
         await this.finance.updateSettings(actor.companyId, actor.name, { cashStartDate: statement.to, cashStartBalance: balance });
         balanceUpdated = { date: statement.to, balance: statement.closingBalance };
       }

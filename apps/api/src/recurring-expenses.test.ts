@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { readableLabel, recurringCandidates, recurringKey, statementStartBalance, validateRecurring as validate } from "./recurring-expenses";
+import { readableLabel, recurringCandidates, recurringKey, statementCashStart, statementStartBalance, validateRecurring as validate } from "./recurring-expenses";
 
 test("fixed expenses are learned per payee, summing bills of the same month", () => {
   const list = recurringCandidates([
@@ -31,4 +31,11 @@ test("editing a fixed expense validates amount and day", () => {
   assert.throws(() => validate({ dayOfMonth: 32 }, false), /1 a 31/);
   assert.throws(() => validate({ amount: -1 }, false), /Valor/);
   assert.throws(() => validate({}, true), /nome/);
+});
+
+test("caixa de partida bate com o banco mesmo com Pix confirmado antes do dia do extrato", () => {
+  // Extrato fecha em 5.000,00; no dia final o sistema só tem 1.200,00 (os outros Pix foram datados antes).
+  assert.equal(statementCashStart(5000, [{ type: "RECEIPT", amount: 1200 }]), 3800);
+  assert.equal(statementCashStart(1000, [{ type: "RECEIPT", amount: 300 }, { type: "PAYMENT", amount: 100 }]), 800);
+  assert.equal(statementCashStart(1000, []), 1000);
 });
