@@ -4192,6 +4192,7 @@ function OrderDrawer({
     amount?: number | null;
     openAmount?: number | null;
     status?: string | null;
+    payments?: Array<{ amount: number; paidAt: string; method?: string | null }>;
   } | null>(null);
   const [termCorrectionBusy, setTermCorrectionBusy] = useState(false);
   const [termCorrectionError, setTermCorrectionError] = useState("");
@@ -4537,6 +4538,9 @@ function OrderDrawer({
   const showNextAction = ["CONFIRMED", "RESERVED", "IN_PRODUCTION", "PICKING", "READY_TO_SHIP", "INVOICED", "SHIPPED"].includes(order.status);
   const paymentSettled = Boolean(manualPix?.paid || order.payment?.paidAt || order.payment?.status === "PAID" || (billingSummary?.openAmount != null && billingSummary.openAmount <= 0 && isTermPayment));
   const termOpen = Boolean(isTermPayment && paymentDue && billingSummary?.openAmount != null && billingSummary.openAmount > 0);
+  // Pagamento parcial: já entrou parte, ainda falta saldo.
+  const partialPayments = billingSummary?.openAmount != null && billingSummary.openAmount > 0 ? (billingSummary.payments ?? []) : [];
+  const isPartial = partialPayments.length > 0;
   const deliveryLabel = order.expectedDeliveryDate
     ? formatDeliveryDate(order.expectedDeliveryDate)
     : order.estimatedDeliveryDays
@@ -5290,7 +5294,7 @@ function OrderDrawer({
             {(pixPending || termOpen) && !showNextAction && (
               <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-[#f5c48a] bg-[#fff8ef] px-3 py-2 text-[12.5px] text-stone-800">
                 <span aria-hidden className="text-[#e76500]">⚠</span>
-                <span className="min-w-0 flex-1"><b className="text-[#e76500]">Próxima ação: </b>{pixPending ? `aguardando Pix de ${money.format(manualPix!.amount)}${paymentDue ? ` (vence ${paymentDue})` : ""}. O Pix pendente não trava o pedido.` : `receber ${billingSummary?.openAmount != null ? money.format(billingSummary.openAmount) : "o saldo"}${paymentDue ? ` até ${paymentDue}` : ""}. O PDF de cobrança traz QR Code Pix e copia e cola.`}</span>
+                <span className="min-w-0 flex-1"><b className="text-[#e76500]">Próxima ação: </b>{isPartial ? `receber o saldo pendente de ${money.format(billingSummary!.openAmount!)}${paymentDue ? ` (venceu ${paymentDue})` : ""}.` : pixPending ? `aguardando Pix de ${money.format(manualPix!.amount)}${paymentDue ? ` (vence ${paymentDue})` : ""}. O Pix pendente não trava o pedido.` : `receber ${billingSummary?.openAmount != null ? money.format(billingSummary.openAmount) : "o saldo"}${paymentDue ? ` até ${paymentDue}` : ""}. O PDF de cobrança traz QR Code Pix e copia e cola.`}</span>
               </div>
             )}
 
@@ -5300,12 +5304,16 @@ function OrderDrawer({
                 <div id="pedido-pagamento" className="scroll-mt-28 border-b border-[#d9e1e8] px-3.5 py-2.5 md:border-b-0 md:border-r">
                   <SapGroupTitle color="#e76500" title="Pagamento">
                     <span className={`rounded-full px-2 py-px text-[10.5px] font-bold uppercase ${pixPending || termOpen ? "bg-[#fff4e5] text-[#e76500]" : paymentSettled ? "bg-[#e7f4ea] text-[#256f3a]" : "bg-stone-100 text-stone-600"}`}>
-                      {pixPending ? "aguardando Pix" : termOpen ? "em aberto" : paymentSettled ? "recebido" : order.orderType === "SAMPLE" ? "amostra" : "sem cobrança"}
+                      {isPartial ? "pago em parte" : pixPending ? "aguardando Pix" : termOpen ? "em aberto" : paymentSettled ? "recebido" : order.orderType === "SAMPLE" ? "amostra" : "sem cobrança"}
                     </span>
                   </SapGroupTitle>
                   <SapField label="Condição" value={paymentLabel} />
                   {paymentDue && (pixPending || termOpen) && <SapField label="Vencimento" value={paymentDue} />}
-                  {(pixPending || termOpen) && billingSummary?.openAmount != null && <SapField label="Saldo" value={money.format(billingSummary.openAmount)} />}
+                  {isPartial && billingSummary?.amount != null && <SapField label="Total" value={money.format(billingSummary.amount)} />}
+                  {partialPayments.map((p, i) => (
+                    <SapField key={i} label={partialPayments.length > 1 ? `Pago ${i + 1}` : "Pago"} value={`${money.format(p.amount)} em ${new Date(p.paidAt).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" })}${p.method ? ` · ${p.method === "PIX" ? "Pix" : p.method === "BOLETO" ? "boleto" : p.method === "BANK_TRANSFER" ? "transferência" : p.method.toLowerCase()}` : ""}`} />
+                  ))}
+                  {(pixPending || termOpen || isPartial) && billingSummary?.openAmount != null && <SapField label={isPartial ? "Saldo pendente" : "Saldo"} value={money.format(billingSummary.openAmount)} />}
                   {pixPending && billingSummary?.openAmount == null && <SapField label="Valor" value={money.format(manualPix!.amount)} />}
                   {!(pixPending || termOpen) && <SapField label="Valor" value={money.format(Number(manualPix?.paid ? (manualPix.approval?.amount ?? manualPix.amount) : order.totalAmount))} />}
                   {manualPix?.paid && (

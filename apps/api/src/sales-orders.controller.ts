@@ -794,7 +794,7 @@ export class SalesOrdersController {
     if (!order) throw new BadRequestException("Pedido não encontrado.");
     const receivable = await this.salesOrders.database.accountsReceivable.findFirst({
       where: { companyId: actor.companyId, salesOrderId: id },
-      select: { dueDate: true, amount: true, openAmount: true, status: true },
+      select: { dueDate: true, amount: true, openAmount: true, status: true, payments: { select: { amount: true, paidAt: true, method: true }, orderBy: { paidAt: "asc" } } },
     });
     return {
       paymentType: order.paymentType,
@@ -803,6 +803,8 @@ export class SalesOrdersController {
       amount: receivable ? Number(receivable.amount) : null,
       openAmount: receivable ? Number(receivable.openAmount) : null,
       status: receivable?.status ?? null,
+      // Baixas já recebidas (parciais ou não): data, valor e forma.
+      payments: (receivable?.payments ?? []).map((p) => ({ amount: Number(p.amount), paidAt: p.paidAt, method: p.method })),
       billingPdfAvailable: order.paymentType === "TERM" &&
         order.orderType !== "SAMPLE" && receivable !== null &&
         Number(receivable.openAmount) > 0,
