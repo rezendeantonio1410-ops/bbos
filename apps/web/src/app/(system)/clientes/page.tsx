@@ -308,7 +308,7 @@ const customerFormErrors = (form: typeof emptyCustomer): CustomerFormErrors => {
   if (isForeign && !form.countryName.trim())
     errors.countryName = "Informe o país fiscal do cliente.";
   if (isForeign && !form.foreignTaxId.trim())
-    errors.foreignTaxId = "Informe a identificação fiscal estrangeira.";
+    errors.foreignTaxId = "Informe o documento de identificação estrangeiro.";
   if (!isForeign && ![11, 14].includes(document.length))
     errors.taxId = "Informe um CPF com 11 dígitos ou CNPJ com 14 dígitos.";
   if (!isForeign && document.length === 14 && !form.legalName.trim())
@@ -323,7 +323,7 @@ const customerFormErrors = (form: typeof emptyCustomer): CustomerFormErrors => {
   if (!form.address.trim()) errors.address = "Informe o logradouro.";
   if (!isForeign && !form.addressNumber.trim())
     errors.addressNumber = "Informe o número ou use S/N.";
-  if (!form.district.trim()) errors.district = "Informe o bairro.";
+  if (!isForeign && !form.district.trim()) errors.district = "Informe o bairro.";
   if (!form.city.trim()) errors.city = "Informe a cidade.";
   if (!isForeign && !form.state.trim()) errors.state = "Selecione a UF.";
   if (!isForeign && document.length === 14 && !form.stateRegistrationType)
@@ -1154,10 +1154,10 @@ export default function CustomersPage() {
                 </>
               ) : (
                 <Field
-                  label="Identificação fiscal estrangeira *"
+                  label="Documento de identificação estrangeiro *"
                   fieldKey="foreignTaxId"
                   error={formErrors.foreignTaxId}
-                  help="Informe o número fiscal ou registro empresarial usado no país do cliente."
+                  help="Passaporte, identificação fiscal ou outro documento legal do país do cliente."
                 >
                   <input
                     value={form.foreignTaxId}
@@ -1365,7 +1365,7 @@ export default function CustomersPage() {
                 )}
               </Field>
               <Field
-                label="Bairro *"
+                label={form.countryCode !== "BR" ? "Bairro (se houver)" : "Bairro *"}
                 fieldKey="district"
                 error={formErrors.district}
               >
@@ -1647,10 +1647,10 @@ export default function CustomersPage() {
                 </>
               ) : (
                 <Field
-                  label="Identificação fiscal estrangeira *"
+                  label="Documento de identificação estrangeiro *"
                   fieldKey="foreignTaxId"
                   error={formErrors.foreignTaxId}
-                  help="Número fiscal ou registro empresarial do país do cliente."
+                  help="Passaporte, identificação fiscal ou outro documento legal do país do cliente."
                 >
                   <input
                     value={form.foreignTaxId}
@@ -1857,7 +1857,7 @@ export default function CustomersPage() {
                 )}
               </Field>
               <Field
-                label="Bairro *"
+                label={form.countryCode !== "BR" ? "Bairro (se houver)" : "Bairro *"}
                 fieldKey="district"
                 error={formErrors.district}
               >

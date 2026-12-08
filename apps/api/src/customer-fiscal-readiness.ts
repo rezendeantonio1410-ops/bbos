@@ -108,7 +108,7 @@ export function assessCustomerFiscalReadiness(input: CustomerFiscalInput) {
   if (!normalized.isForeign && !normalized.addressNumber) {
     issues.push("número do endereço ou S/N");
   }
-  if (!normalized.district) issues.push("bairro");
+  if (!normalized.isForeign && !normalized.district) issues.push("bairro");
   if (!normalized.city) issues.push("cidade");
   else if (!normalized.isForeign && /^[A-Z]{2}$/.test(normalized.state) && !findBrMunicipality(normalized.state, normalized.city))
     issues.push(`cidade da lista oficial de ${normalized.state} ("${normalized.city}" não existe nesse estado)`);

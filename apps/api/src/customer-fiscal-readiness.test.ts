@@ -95,3 +95,13 @@ test("bloqueia destinatário estrangeiro sem país e identificação fiscal", ()
   assert.equal(result.ready, false);
   assert.deepEqual(result.issues, ["país", "identificação fiscal estrangeira"]);
 });
+
+
+test("endereço estrangeiro sem bairro preserva campo vazio; endereço brasileiro continua exigindo bairro", () => {
+  const base = { name: "Cliente estrangeiro", countryCode: "US", countryName: "Estados Unidos", foreignTaxId: "TEST12345", address: "Example Road", addressNumber: "10", city: "Example City", state: "Ohio", postalCode: "12345", district: "" };
+  const foreign = assessCustomerFiscalReadiness(base);
+  assert.equal(foreign.ready, true);
+  assert.equal(foreign.normalized.district, "");
+  const domestic = assessCustomerFiscalReadiness({ ...base, countryCode: "BR", countryName: "Brasil" });
+  assert.ok(domestic.issues.includes("bairro"));
+});
