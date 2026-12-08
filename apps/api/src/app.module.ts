@@ -83,6 +83,7 @@ import { CuppingController } from "./cupping.controller";
 import { CuppingTrainingController } from "./cupping-training.controller";
 import { ProfessionalSamplesController } from "./professional-samples.controller";
 import { CuppingPublicController } from "./cupping-public.controller";
+import { CuppingClassController } from "./cupping-class.controller";
 import { StorefrontOrdersController } from "./storefront-orders.controller";
 import { MercadoPagoService } from "./mercado-pago.service";
 import { StorefrontShippingController } from "./storefront-shipping.controller";
@@ -183,6 +184,7 @@ import { BillingEmailService } from "./billing-email.service";
     CuppingTrainingController,
     ProfessionalSamplesController,
     CuppingPublicController,
+    CuppingClassController,
     StorefrontOrdersController,
     StorefrontShippingController,
     StorefrontFulfillmentController,
