@@ -57,3 +57,28 @@ test("curva de aprendizado, confiança e cidades da turma", () => {
   assert.throws(() => cleanAnswers({ confidence: { fragrance: 5 } }, ["A"]));
   assert.deepEqual(cityCounts(["Londrina", "londrina ", "Maringá", "maringa", "Curitiba", ""]), [{ label: "Londrina", count: 2 }, { label: "Maringá", count: 2 }, { label: "Curitiba", count: 1 }]);
 });
+
+test("anotação livre, selos e você × turma", () => {
+  const answers = cleanAnswers({ aroma: { A: { text: "  lembra bolo\n de laranja\u0007 " } }, body: { A: { text: "" } } }, ["A"]);
+  assert.deepEqual(answers, { aroma: { A: { text: "lembra bolo de laranja" } } });
+  assert.equal(cleanAnswers({ aroma: { A: { text: "x".repeat(500) } } }, ["A"]).aroma!.A!.text!.length, 280);
+  assert.throws(() => cleanAnswers({ aroma: { A: { text: 5 } } }, ["A"]));
+
+  const coffees = cleanCoffees([
+    { name: "Clássico", reference: { fragrance: { descriptors: ["chocolate", "nozes"] }, acidity: { intensity: 2, descriptors: ["malica"] } } },
+    { name: "Frutado", reference: { acidity: { intensity: 4, descriptors: ["citrica"] } } },
+  ]);
+  const mine: ClassAnswers = {
+    fragrance: { A: { descriptors: ["chocolate", "nozes"], text: "cheiro de bolo" } },
+    acidity: { A: { intensity: 2, descriptors: ["citrica"] }, B: { intensity: 4, descriptors: ["citrica"] } },
+    favorite: ["B", "A"],
+  };
+  const other: ClassAnswers = { acidity: { A: { intensity: 5, descriptors: ["latica"] }, B: { intensity: 1 } }, favorite: ["B", "A"] };
+  const s = personalSummary(mine, [mine, other], coffees);
+  assert.deepEqual(s.hits, { hit: 3, total: 4 });
+  assert.deepEqual(s.badges.map((b) => b.key), ["nariz-afiado", "cacador-acidez", "mesmo-gosto"]);
+  assert.equal(s.badges[1]!.coffee, "B");
+  const acidity = s.myLearning.find((p) => p.stage === "acidity")!;
+  assert.equal(acidity.pct, 67);
+  assert.equal(acidity.classPct, 33);
+});

@@ -14,6 +14,7 @@ export default function AulasPage() {
   const [rows, setRows] = useState<Row[] | null>(null);
   const [title, setTitle] = useState("Aula de prova · 4 cafés");
   const [count, setCount] = useState(4);
+  const [names, setNames] = useState<string[]>(["", "", "", "", "", ""]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -24,7 +25,7 @@ export default function AulasPage() {
   const create = async () => {
     setBusy(true); setError("");
     try {
-      const response = await fetch("/api/cupping-class/sessions", { method: "POST", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title, coffees: Array.from({ length: count }, () => ({})) }) });
+      const response = await fetch("/api/cupping-class/sessions", { method: "POST", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title, coffees: Array.from({ length: count }, (_, i) => ({ name: names[i]?.trim() || undefined })) }) });
       const body = await response.json();
       if (!response.ok) throw new Error(body.message ?? "Não foi possível criar a aula.");
       window.location.href = `/laboratorio/aula/${body.id}`;
@@ -35,7 +36,7 @@ export default function AulasPage() {
     <main className="mx-auto max-w-5xl p-4 sm:p-6">
       <p className="text-[12px] font-bold uppercase tracking-[.12em] text-[#e76500]">Laboratório · Treinamento</p>
       <h1 className="mt-1 flex items-center gap-2 text-2xl font-bold text-[#1d2d3e]"><GraduationCap size={24} /> Aula guiada de prova</h1>
-      <p className="mt-1 max-w-2xl text-sm text-stone-600">Você conduz etapa por etapa (fragrância, aroma, sabor, acidez, doçura, corpo, finalização e preferido). A turma entra pelo celular com um link ou QR, sem cadastro, e cada pessoa recebe um relatório ilustrado no final.</p>
+      <p className="mt-1 max-w-2xl text-sm text-stone-600">Você conduz etapa por etapa: introdução aos 5 gostos, cheiro do pó, cheiro da xícara, sabor, acidez, doçura, corpo, finalização e preferido. A turma entra pelo celular com um link ou QR, sem cadastro, e cada pessoa recebe um relatório ilustrado no final.</p>
 
       <section className="mt-5 rounded-2xl border border-stone-200 bg-white p-4">
         <h2 className="font-bold">Nova aula</h2>
@@ -44,7 +45,13 @@ export default function AulasPage() {
           <label className="text-sm font-semibold">Cafés<select value={count} onChange={(e) => setCount(Number(e.target.value))} className="mt-1 block rounded-xl border border-stone-200 p-2.5 font-normal">{[2, 3, 4, 5, 6].map((n) => <option key={n} value={n}>{n} cafés</option>)}</select></label>
           <button onClick={() => void create()} disabled={busy || !title.trim()} className="inline-flex items-center gap-2 rounded-xl bg-[#1d2d3e] px-4 py-2.5 text-sm font-bold text-white disabled:opacity-50"><Plus size={16} /> {busy ? "Criando..." : "Criar aula"}</button>
         </div>
-        <p className="mt-2 text-xs text-stone-500">Depois de criar, você preenche o nome, a origem e a referência de cada café (pode ser no dia).</p>
+        <p className="mt-4 text-sm font-semibold">Nome de cada café, igual ao do pacote</p>
+        <div className="mt-1.5 grid gap-2 sm:grid-cols-2 md:grid-cols-3">
+          {Array.from({ length: count }, (_, i) => (
+            <label key={i} className="flex items-center gap-2"><CoffeeDot code={String.fromCharCode(65 + i)} /><input value={names[i] ?? ""} maxLength={80} onChange={(e) => setNames((list) => list.map((n, j) => (j === i ? e.target.value : n)))} placeholder={["Ex.: Clássico", "Ex.: Frutado", "Ex.: Encorpado", "Ex.: Especial", "Nome do café", "Nome do café"][i]} className="w-full rounded-xl border border-stone-200 p-2.5 text-sm" /></label>
+          ))}
+        </div>
+        <p className="mt-2 text-xs text-stone-500">Depois de criar, em “Cafés e referência”, você completa a origem, o processo e a sua referência de cada etapa (pode ser no dia).</p>
         {error && <p className="mt-2 rounded-xl bg-red-50 p-2 text-sm text-red-700">{error}</p>}
       </section>
 

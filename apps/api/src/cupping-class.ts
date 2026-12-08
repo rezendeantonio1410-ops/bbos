@@ -28,7 +28,8 @@ export type ClassCoffee = { code: string; name?: string; origin?: string; proces
 export type ClassLive = { stage: number; reveal: boolean; revealCoffees: boolean; stageStartedAt?: string };
 export type ClassProfile = { format: typeof CLASS_FORMAT; title: string; coffees: ClassCoffee[]; live: ClassLive; hostToken?: string };
 
-export type CoffeeAnswer = { intensity?: number; descriptors?: string[] };
+/** text: anotação livre da pessoa, com as próprias palavras (até 280 caracteres). */
+export type CoffeeAnswer = { intensity?: number; descriptors?: string[]; text?: string };
 export type ClassAnswers = Partial<Record<Exclude<StageKey, "favorite">, Record<string, CoffeeAnswer>>> & {
   favorite?: string[];
   /** Confiança em cada etapa: 1 = chutei, 2 = acho, 3 = tenho certeza (metacognição). */
@@ -77,7 +78,13 @@ function cleanCoffeeAnswer(raw: unknown): CoffeeAnswer | null {
     if (!Array.isArray(value.descriptors) || value.descriptors.length > 8 || value.descriptors.some((d) => typeof d !== "string" || !DESCRIPTOR.test(d))) throw new Error("Escolha até 8 notas por café.");
     out.descriptors = [...new Set(value.descriptors as string[])];
   }
-  return out.intensity !== undefined || out.descriptors?.length ? out : null;
+  if (value.text !== undefined && value.text !== null) {
+    if (typeof value.text !== "string") throw new Error("Anotação inválida.");
+    // Sem caracteres de controle; quebras de linha viram espaço.
+    const text = [...value.text].map((ch) => { const c = ch.charCodeAt(0); return c < 32 || c === 127 ? " " : ch; }).join("").replace(/\s+/g, " ").trim().slice(0, 280);
+    if (text) out.text = text;
+  }
+  return out.intensity !== undefined || out.descriptors?.length || out.text ? out : null;
 }
 
 /** Valida as respostas que chegam do celular do participante. */
@@ -179,7 +186,7 @@ export function calibration(answers: ClassAnswers, coffees: ClassCoffee[]) {
 }
 
 /** Acerto de uma pessoa numa etapa: notas da referência marcadas + intensidade a até 1 ponto. */
-function stageAccuracy(answers: ClassAnswers, coffees: ClassCoffee[], stage: TasteStage) {
+export function stageAccuracy(answers: ClassAnswers, coffees: ClassCoffee[], stage: TasteStage) {
   let earned = 0;
   let possible = 0;
   for (const coffee of coffees) {
@@ -263,5 +270,53 @@ export function personalSummary(mine: ClassAnswers, all: ClassAnswers[], coffees
   }));
   const ranking = aggregateRanking(all, codes);
   const classFavorite = [...ranking.coffees].sort((a, b) => b.firsts - a.firsts)[0];
-  return { family, calibration: calibration(mine, coffees), confidence: confidenceInsight(mine, coffees), radarStages, profile, myFavorite: mine.favorite?.[0] ?? null, classFavorite: classFavorite?.firsts ? classFavorite.code : null };
+  const confidence = confidenceInsight(mine, coffees);
+  const myFavorite = mine.favorite?.[0] ?? null;
+  const classFav = classFavorite?.firsts ? classFavorite.code : null;
+  // Você × turma, etapa por etapa (só onde há referência do instrutor).
+  const classCurve = learningCurve(all, coffees);
+  const myLearning = classCurve.map((point) => {
+    const value = stageAccuracy(mine, coffees, point.stage);
+    return { stage: point.stage, pct: value === null ? null : Math.round(100 * value), classPct: point.pct };
+  });
+  const hits = referenceHits(mine, coffees);
+  return { family, calibration: calibration(mine, coffees), confidence, radarStages, profile, myFavorite, classFavorite: classFav, myLearning, hits, badges: badgesOf(mine, coffees, { verdict: confidence.verdict, myFavorite, classFavorite: classFav }) };
+}
+
+/** Quantas notas da referência a pessoa marcou (no total). */
+export function referenceHits(mine: ClassAnswers, coffees: ClassCoffee[]) {
+  let hit = 0;
+  let total = 0;
+  for (const coffee of coffees) {
+    for (const [stage, ref] of Object.entries(coffee.reference ?? {}) as Array<[TasteStage, CoffeeAnswer]>) {
+      for (const d of ref.descriptors ?? []) { total += 1; if (mine[stage]?.[coffee.code]?.descriptors?.includes(d)) hit += 1; }
+    }
+  }
+  return { hit, total };
+}
+
+export type Badge = { key: "nariz-afiado" | "cacador-acidez" | "radar-calibrado" | "mesmo-gosto" | "explorador" | "escritor" | "maratona"; coffee?: string; count?: number };
+
+/**
+ * Selos do relatório (reforço positivo). Cada um vem de um comportamento
+ * concreto, para a pessoa saber o que fez bem e repetir.
+ */
+export function badgesOf(mine: ClassAnswers, coffees: ClassCoffee[], ctx: { verdict: string | null; myFavorite: string | null; classFavorite: string | null }): Badge[] {
+  const out: Badge[] = [];
+  let noseHits = 0;
+  for (const stage of ["fragrance", "aroma"] as const) {
+    for (const coffee of coffees) for (const d of coffee.reference?.[stage]?.descriptors ?? []) if (mine[stage]?.[coffee.code]?.descriptors?.includes(d)) noseHits += 1;
+  }
+  if (noseHits >= 2) out.push({ key: "nariz-afiado", count: noseHits });
+  const acid = coffees.find((coffee) => (coffee.reference?.acidity?.descriptors ?? []).some((d) => mine.acidity?.[coffee.code]?.descriptors?.includes(d)));
+  if (acid) out.push({ key: "cacador-acidez", coffee: acid.code });
+  if (ctx.verdict === "calibrado") out.push({ key: "radar-calibrado" });
+  if (ctx.myFavorite && ctx.myFavorite === ctx.classFavorite) out.push({ key: "mesmo-gosto", coffee: ctx.myFavorite });
+  const tasteStages = STAGE_KEYS.filter((k): k is TasteStage => k !== "favorite");
+  const distinct = new Set(tasteStages.flatMap((s) => Object.values(mine[s] ?? {}).flatMap((a) => a.descriptors ?? [])));
+  if (distinct.size >= 10) out.push({ key: "explorador", count: distinct.size });
+  const texts = tasteStages.reduce((n, s) => n + Object.values(mine[s] ?? {}).filter((a) => a.text).length, 0);
+  if (texts >= 3) out.push({ key: "escritor", count: texts });
+  if (tasteStages.every((s) => mine[s] && Object.keys(mine[s]!).length) && mine.favorite?.length) out.push({ key: "maratona" });
+  return out;
 }

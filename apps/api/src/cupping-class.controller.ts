@@ -131,7 +131,11 @@ export class CuppingClassController {
     return { session, profile: session.referenceProfile as ClassProfile };
   }
 
-  /** Só o necessário para o celular seguir o instrutor. Nome dos cafés só depois da revelação. */
+  /**
+   * Só o necessário para o celular seguir o instrutor. O nome do café vai
+   * sempre (está no pacote que a pessoa recebeu); origem, processo e notas do
+   * instrutor só depois que ele revela a ficha.
+   */
   @Public()
   @Get("public/:token/state")
   async state(@Param("token") token: string) {
@@ -141,7 +145,7 @@ export class CuppingClassController {
       title: profile.title,
       open: session.status === CuppingPublicStatus.OPEN,
       live: { stage: profile.live.stage, reveal: profile.live.reveal, revealCoffees: profile.live.revealCoffees, stageStartedAt: profile.live.stageStartedAt },
-      coffees: profile.coffees.map((c) => (profile.live.revealCoffees ? { code: c.code, name: c.name, origin: c.origin, process: c.process, notes: c.notes } : { code: c.code })),
+      coffees: profile.coffees.map((c) => (profile.live.revealCoffees ? { code: c.code, name: c.name, origin: c.origin, process: c.process, notes: c.notes } : { code: c.code, name: c.name })),
       participants,
     };
   }
@@ -215,7 +219,7 @@ export class CuppingClassController {
       // Média da turma por etapa, para o relatório mostrar "você × turma".
       learning: learningCurve(answers, profile.coffees),
       classByStage: Object.fromEntries(CLASS_STAGES.map((stage) => [stage.key, aggregateAny(answers, stage.key, codes)])),
-      coffees: profile.coffees.map((c) => (revealed ? { code: c.code, name: c.name, origin: c.origin, process: c.process, notes: c.notes, reference: c.reference } : { code: c.code })),
+      coffees: profile.coffees.map((c) => (revealed ? { code: c.code, name: c.name, origin: c.origin, process: c.process, notes: c.notes, reference: c.reference } : { code: c.code, name: c.name })),
       revealed,
     };
   }
@@ -230,7 +234,7 @@ export class CuppingClassController {
     const { answers } = await this.answersOf(session.id);
     const codes = profile.coffees.map((c) => c.code);
     if (profile.live.stage === FINAL) {
-      return { kind: "final", summary: personalSummary(mine, answers, profile.coffees), coffees: profile.live.revealCoffees ? profile.coffees.map((c) => ({ code: c.code, name: c.name, origin: c.origin, process: c.process, notes: c.notes })) : profile.coffees.map((c) => ({ code: c.code })) };
+      return { kind: "final", summary: personalSummary(mine, answers, profile.coffees), coffees: profile.live.revealCoffees ? profile.coffees.map((c) => ({ code: c.code, name: c.name, origin: c.origin, process: c.process, notes: c.notes })) : profile.coffees.map((c) => ({ code: c.code, name: c.name })), revealed: profile.live.revealCoffees };
     }
     const key = stageKeyOf(profile.live.stage);
     if (!key || !profile.live.reveal) return { kind: "hidden" };
