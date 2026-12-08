@@ -129,6 +129,8 @@ export const CONTROLLER_ROLE_POLICY: Readonly<
   CuppingTrainingController: OPERATIONS,
   ProfessionalSamplesController: OPERATIONS,
   CuppingPublicController: OPERATIONS,
+  // Aula guiada: o instrutor (laboratório) conduz; os participantes usam rotas públicas.
+  CuppingClassController: OPERATIONS,
   StorefrontOrdersController: MARKETPLACE,
   StorefrontFulfillmentController: MARKETPLACE,
   StorefrontCouponsController: MARKETPLACE,

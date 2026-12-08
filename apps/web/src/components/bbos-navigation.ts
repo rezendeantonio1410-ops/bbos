@@ -351,6 +351,14 @@ export const bbosNavigation: BbosNavGroup[] = [
         roles: ["ADMIN", "EXECUTIVE", "INDUSTRIAL"],
         keywords: ["qualidade", "amostra", "cupping"],
       },
+      {
+        href: "/laboratorio/aula",
+        label: "Aula guiada",
+        description: "Treinamento de prova ao vivo, pelo celular",
+        icon: FlaskConical,
+        roles: ["ADMIN", "EXECUTIVE", "INDUSTRIAL"],
+        keywords: ["treinamento", "aula", "curso", "turma", "calibração"],
+      },
     ],
   },
   {

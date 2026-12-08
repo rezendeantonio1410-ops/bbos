@@ -518,6 +518,7 @@ export default function LaboratorioPage() {
           <div className="flex flex-wrap gap-2">
             <Link href="/laboratorio/cupping" className="inline-flex min-h-9 items-center rounded-lg border border-[#d9e1e8] bg-white px-3 text-[12px] font-bold text-[#0a6ed1]">Histórico</Link>
             <Link href="/laboratorio/cupping-training" className="inline-flex min-h-9 items-center rounded-lg border border-[#d9e1e8] bg-white px-3 text-[12px] font-bold text-[#0a6ed1]">Treinamento</Link>
+            <Link href="/laboratorio/aula" className="inline-flex min-h-9 items-center rounded-lg border border-[#d9e1e8] bg-white px-3 text-[12px] font-bold text-[#0a6ed1]">Aula guiada</Link>
             <button type="button" onClick={() => setNewSessionChooser(true)} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-[#0e191d] px-3.5 text-[12px] font-bold text-white"><Plus size={14} />Nova sessão</button>
           </div>
         </div>
