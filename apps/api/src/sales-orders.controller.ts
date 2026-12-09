@@ -16,6 +16,8 @@ import {
   UnauthorizedException,
 } from "@nestjs/common";
 import { randomUUID } from "node:crypto";
+import { primaryEmail } from "./billing-email.service";
+import { parseResendEmail, resendBlockedReason, resendDelivery, type InvoiceEmailSend } from "./invoice-email-status";
 import { mergeInternalOrderChannel } from "./internal-order-channel";
 import { Prisma, UserRole } from "@bbos/database";
 import { calculateSalesLineDiscount } from "@bbos/shared";
@@ -779,6 +781,84 @@ export class SalesOrdersController {
       "Cache-Control": "private, no-store",
     });
     response.send(pdf);
+  }
+
+  private async invoiceEmailState(companyId: string, id: string) {
+    const db = this.salesOrders.database;
+    const [invoice]: any[] = await db.$queryRawUnsafe(
+      `SELECT fd.id,fd.number,fd.status,c.email AS "customerEmail"
+         FROM "SalesOrder" so
+         JOIN "Customer" c ON c.id=so."customerId"
+         LEFT JOIN LATERAL (
+           SELECT id,number,status FROM "FiscalDocument"
+            WHERE "salesOrderId"=so.id AND "companyId"=so."companyId" AND direction='OUTBOUND'
+            ORDER BY "createdAt" DESC LIMIT 1) fd ON true
+        WHERE so.id=$1 AND so."companyId"=$2 LIMIT 1`,
+      id,
+      companyId,
+    );
+    const rows: any[] = await db.$queryRawUnsafe(
+      `SELECT id,destination,status,"createdAt","sentAt","lastError","providerMessageId",payload
+         FROM "CustomerNotificationOutbox"
+        WHERE "salesOrderId"=$1 AND "companyId"=$2 AND template='INVOICE_ISSUED'
+        ORDER BY "createdAt" DESC LIMIT 5`,
+      id,
+      companyId,
+    );
+    const sends: InvoiceEmailSend[] = await Promise.all(
+      rows.map(async (row) => ({
+        id: row.id,
+        destination: row.destination,
+        status: row.status,
+        createdAt: new Date(row.createdAt).toISOString(),
+        sentAt: row.sentAt ? new Date(row.sentAt).toISOString() : null,
+        lastError: row.status === "SENT" ? null : row.lastError ?? null,
+        manual: Boolean(row.payload?.manual),
+        requestedBy: row.payload?.requestedBy ? String(row.payload.requestedBy) : null,
+        delivery: row.status === "SENT" ? await resendDelivery(row.providerMessageId) : null,
+      })),
+    );
+    return {
+      fiscalDocumentId: invoice?.status === "AUTHORIZED" ? String(invoice.id) : null,
+      invoiceNumber: invoice?.number ?? null,
+      customerEmail: primaryEmail(invoice?.customerEmail) || null,
+      sends,
+    };
+  }
+
+  @Get(":id/invoice-email")
+  async invoiceEmail(@Param("id") id: string, @Req() request: any) {
+    const actor = await this.actorForOrder(request, id);
+    const { fiscalDocumentId, ...state } = await this.invoiceEmailState(actor.companyId, id);
+    return { ...state, authorized: Boolean(fiscalDocumentId) };
+  }
+
+  @Post(":id/invoice-email/resend")
+  async resendInvoiceEmail(@Param("id") id: string, @Body() body: any, @Req() request: any) {
+    const actor = await this.actorForOrder(request, id);
+    const state = await this.invoiceEmailState(actor.companyId, id);
+    if (!state.fiscalDocumentId) throw new BadRequestException("Este pedido ainda não tem NF-e autorizada.");
+    let destination: string;
+    try {
+      destination = parseResendEmail(body?.email) || state.customerEmail || "";
+    } catch (error) {
+      throw new BadRequestException(error instanceof Error ? error.message : "E-mail inválido.");
+    }
+    if (!destination) throw new BadRequestException("Informe o e-mail para enviar a NF.");
+    const blocked = resendBlockedReason(state.sends);
+    if (blocked) throw new BadRequestException(blocked);
+    await this.salesOrders.database.$executeRawUnsafe(
+      `INSERT INTO "CustomerNotificationOutbox"
+        (id,"companyId","salesOrderId",channel,destination,template,payload,status,attempts,"idempotencyKey","createdAt","updatedAt")
+       VALUES ($1,$2,$3,'EMAIL',$4,'INVOICE_ISSUED',$5::jsonb,'PENDING',0,$6,NOW(),NOW())`,
+      randomUUID(),
+      actor.companyId,
+      id,
+      destination,
+      JSON.stringify({ fiscalDocumentId: state.fiscalDocumentId, manual: true, requestedBy: actor.name ?? null }),
+      `notify:email:fiscal:${state.fiscalDocumentId}:invoice-resend:${randomUUID()}`,
+    );
+    return { queued: true, destination };
   }
 
   @Get(":id/billing/summary")
