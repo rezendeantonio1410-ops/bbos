@@ -40,14 +40,14 @@ test("copinhos, experimentos, carinhas e como eu tomaria", () => {
   const codes = ["A", "B"];
   const clean = cleanAnswers({
     tastes: { tried: ["doce", "acido", "doce", "umami", "x"], favorite: "acido" },
-    mixes: { saltBitter: "weaker", sugarAcid: "nada" },
+    mixes: { saltBitter: "weaker", saltSweet: "sweeter", sugarAcid: "nada" },
     liking: { A: 4, B: 2, Z: 3 },
     howto: { A: { when: ["manha", "noite"], how: ["puro"], pairs: ["pao-de-queijo", "bolo"] }, Z: { when: ["manha"] } },
     confidence: { fragrance: 3 },
   }, codes);
   assert.deepEqual(clean, {
     tastes: { tried: ["doce", "acido"], favorite: "acido" },
-    mixes: { saltBitter: "weaker" },
+    mixes: { saltBitter: "weaker", saltSweet: "sweeter" },
     liking: { A: 4, B: 2 },
     howto: { A: { when: ["manha"], how: ["puro"], pairs: ["pao-de-queijo", "bolo"] } },
   });
@@ -64,6 +64,7 @@ test("copinhos, experimentos, carinhas e como eu tomaria", () => {
   const mixes = aggregateMixes(all);
   assert.deepEqual(mixes.saltBitter.options.map((o) => o.pct), [67, 33, 0]);
   assert.equal(mixes.sugarAcid.n, 1);
+  assert.equal(mixes.saltSweet.n, 0);
   const liking = aggregateLiking(all, codes);
   assert.deepEqual(liking.coffees[0], { code: "A", n: 3, histogram: [0, 0, 1, 2], top: 4, lovedPct: 67 });
   assert.equal(liking.coffees[1]!.top, 3); // empate 1 × 1: fica a carinha mais alta
@@ -76,7 +77,7 @@ test("resumo pessoal: favorito, gosto preferido, momento e selos sem acerto", ()
   const coffees = cleanCoffees([{ name: "Clássico" }, { name: "Frutado" }]);
   const mine: ClassAnswers = {
     tastes: { tried: ["doce", "acido", "salgado", "amargo"], favorite: "acido" },
-    mixes: { saltBitter: "weaker", sugarAcid: "softer" },
+    mixes: { saltBitter: "weaker", saltSweet: "sweeter", sugarAcid: "softer" },
     acidity: { A: { intensity: 5, descriptors: ["citrica"] } },
     flavor: { A: { descriptors: ["frutas-vermelhas", "chocolate"], text: "bolo" }, B: { descriptors: ["citrico"], text: "laranja" } },
     aroma: { A: { text: "mel" } },

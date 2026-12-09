@@ -8,7 +8,7 @@ import { ChevronLeft, ChevronRight, Eye, EyeOff, Maximize2, X } from "lucide-rea
 import { StageIllustration } from "@/components/cupping-class-illustrations";
 import { CityBoard, CoffeeDot, MiniHistogram, NoteImage, coffeeColor } from "@/components/cupping-class-ui";
 import { CUPS, MIX_EXPERIMENTS, STAGES, TASTE_LABEL, coffeeLabel, noteOf } from "@/lib/cupping-class";
-import { HowtoResult, KitChecklist, LikingResult, MixesResult, TastesResult, UmamiCard, type HowtoAgg, type LikingAgg, type MixesAgg, type TastesAgg } from "@/components/cupping-class-appreciation";
+import { HowtoResult, KitChecklist, LikingResult, MixesResult, ModulationCards, TastesResult, UmamiCard, type HowtoAgg, type LikingAgg, type MixesAgg, type TastesAgg } from "@/components/cupping-class-appreciation";
 
 type Coffee = { code: string; name?: string; origin?: string; process?: string; notes?: string };
 type StageRes = { code: string; n: number; mean: number | null; histogram: number[]; divided: boolean; descriptors: Array<{ key: string; count: number; pct: number }> };
@@ -103,7 +103,11 @@ export default function ConduzirAulaPage() {
             </div>
           )}
           {content.kind === "mixes" && (
-            <div className={`mt-3 grid gap-3 ${big ? "grid-cols-2" : "md:grid-cols-2"}`}>{MIX_EXPERIMENTS.map((exp) => <div key={exp.key} className={`rounded-2xl bg-stone-50 ${big ? "p-5" : "p-3"}`}><p className={`font-bold text-[#e76500] ${big ? "text-xl" : "text-[12px]"}`}>{exp.title}</p><p className={big ? "mt-1 text-2xl" : "mt-1 text-sm"}><span className="mr-2">{exp.emojis}</span>{exp.doIt}</p></div>)}</div>
+            <>
+            <div className={`mt-3 grid gap-3 ${big ? "grid-cols-3" : "md:grid-cols-3"}`}>{MIX_EXPERIMENTS.map((exp) => <div key={exp.key} className={`rounded-2xl bg-stone-50 ${big ? "p-5" : "p-3"}`}><p className={`font-bold text-[#e76500] ${big ? "text-xl" : "text-[12px]"}`}>{exp.title}</p><p className={big ? "mt-1 text-2xl" : "mt-1 text-sm"}><span className="mr-2">{exp.emojis}</span>{exp.doIt}</p></div>)}</div>
+            <p className={`mt-5 font-bold ${big ? "text-3xl" : "text-sm"}`}>O que acontece se…? {!data.live.reveal && <span className={`font-normal text-stone-500 ${big ? "text-xl" : "text-xs"}`}>(as respostas aparecem quando você revelar)</span>}</p>
+            <div className="mt-2"><ModulationCards big={big} revealAll={data.live.reveal} /></div>
+            </>
           )}
           {!(big && data.live.reveal) && <div className={`mt-3 grid gap-2 ${big ? "grid-cols-3 text-2xl" : "grid-cols-3 text-sm"}`}>{content.steps.map((s, i) => <div key={s} className="rounded-xl bg-stone-50 p-3"><b className="block">{i + 1}</b>{s}</div>)}</div>}
           {!big && <p className="mt-3 rounded-xl bg-[#fff4e5] p-3 text-sm text-[#8a4b00]"><b>Sua dica:</b> {content.hostTip}</p>}

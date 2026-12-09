@@ -7,15 +7,15 @@
  * turma (celular e telão, com `big`).
  */
 import { useState } from "react";
-import { CUPS, FACES, HOWTO_GROUPS, KIT_ITEMS, MIX_EXPERIMENTS, TASTE_EMOJI, TASTE_LABEL, UMAMI_EXAMPLES, faceOf, howtoLabel } from "@/lib/cupping-class";
+import { CUPS, FACES, HOWTO_GROUPS, KIT_ITEMS, MIX_EXPERIMENTS, MODULATION_CARDS, TASTE_EMOJI, TASTE_LABEL, UMAMI_EXAMPLES, faceOf, howtoLabel } from "@/lib/cupping-class";
 import { CoffeeDot, coffeeColor } from "@/components/cupping-class-ui";
 
 export type TastesAnswer = { tried?: string[]; favorite?: string };
-export type MixesAnswer = { saltBitter?: string; sugarAcid?: string };
+export type MixesAnswer = { saltBitter?: string; saltSweet?: string; sugarAcid?: string };
 export type HowtoAnswer = { when?: string[]; how?: string[]; pairs?: string[] };
 type Option = { key: string; count: number; pct: number };
 export type TastesAgg = { answered: number; tastes: Array<{ key: string; tried: number; favorite: number; favoritePct: number }> };
-export type MixesAgg = { answered: number; saltBitter: { n: number; options: Option[] }; sugarAcid: { n: number; options: Option[] } };
+export type MixesAgg = { answered: number; saltBitter: { n: number; options: Option[] }; saltSweet: { n: number; options: Option[] }; sugarAcid: { n: number; options: Option[] } };
 export type LikingAgg = { answered: number; coffees: Array<{ code: string; n: number; histogram: number[]; top: number | null; lovedPct: number }> };
 export type HowtoAgg = { answered: number; coffees: Array<{ code: string; n: number; when: Option[]; how: Option[]; pairs: Option[] }> };
 
@@ -142,16 +142,43 @@ export function MixesInput({ value, onChange }: { value: MixesAnswer; onChange: 
           {value[exp.key] && <p className="mt-2 rounded-xl bg-[#eef4fb] p-2.5 text-[12.5px] text-[#0a4f94]">{exp.explain}</p>}
         </section>
       ))}
+      <div>
+        <p className="text-[15px] font-bold">O que acontece se…?</p>
+        <p className="text-[12.5px] text-stone-500">Pense na resposta e toque no cartão para descobrir.</p>
+        <div className="mt-2"><ModulationCards /></div>
+      </div>
       <p className="rounded-2xl bg-[#fff4e5] p-3 text-[13px] text-[#5c3300]">☕ <b>Por isso, hoje vamos provar sem açúcar:</b> o açúcar esconde a acidez e o amargo, e com eles boa parte do sabor do café.</p>
+    </div>
+  );
+}
+
+/** Cartões "O que acontece se...?": a resposta aparece ao tocar (ou quando o instrutor revela no telão). */
+export function ModulationCards({ big, revealAll }: { big?: boolean; revealAll?: boolean }) {
+  const [open, setOpen] = useState<number[]>([]);
+  return (
+    <div className={cx(big, "grid grid-cols-2 gap-2", "grid grid-cols-3 gap-4")}>
+      {MODULATION_CARDS.map((card, i) => {
+        const shown = revealAll || open.includes(i);
+        return (
+          <button key={card.question} type="button" disabled={big} onClick={() => setOpen((o) => (o.includes(i) ? o.filter((x) => x !== i) : [...o, i]))} aria-expanded={shown}
+            className={`flex flex-col rounded-2xl border-2 text-left transition ${big ? "p-5" : "p-3"} ${shown ? "border-[#256f3a] bg-[#eef7f0]" : "border-dashed border-[#e7650066] bg-[#fffaf3]"}`}>
+            <span className={big ? "text-5xl" : "text-[28px] leading-none"}>{card.emoji}</span>
+            <b className={`mt-2 leading-snug ${big ? "text-2xl" : "text-[13px]"}`}>{card.question}</b>
+            {shown
+              ? <span className={`mt-1.5 leading-snug text-[#1f5b30] ${big ? "text-xl" : "text-[12.5px]"}`}>{card.answer}<span className={`mt-1 block font-bold uppercase tracking-wide text-[#256f3a] ${big ? "text-sm" : "text-[10px]"}`}>{card.rule}</span></span>
+              : <span className={`mt-auto pt-2 font-bold text-[#e76500] ${big ? "text-lg" : "text-[11.5px]"}`}>{big ? "?" : "Toque para descobrir 👆"}</span>}
+          </button>
+        );
+      })}
     </div>
   );
 }
 
 export function MixesResult({ agg, mine, big }: { agg: MixesAgg; mine?: MixesAnswer | null; big?: boolean }) {
   return (
-    <div className={cx(big, "grid gap-3", "grid grid-cols-2 gap-8")}>
+    <div className={cx(big, "grid gap-3", "grid grid-cols-3 gap-8")}>
       {MIX_EXPERIMENTS.map((exp) => {
-        const data = agg[exp.key];
+        const data = agg[exp.key] ?? { n: 0, options: [] };
         return (
           <div key={exp.key}>
             <p className={cx(big, "text-[13px] font-bold", "text-3xl font-bold")}>{exp.emojis} {exp.question}</p>
@@ -161,7 +188,7 @@ export function MixesResult({ agg, mine, big }: { agg: MixesAgg; mine?: MixesAns
                 const expected = o.key === exp.expected;
                 return (
                   <div key={o.key} className={`flex items-center gap-2 ${big ? "text-2xl" : "text-[13px]"}`}>
-                    <span className={big ? "w-48" : "w-24"}>{o.label}{mine?.[exp.key] === o.key ? <b className="text-[#e76500]"> · você</b> : null}</span>
+                    <span className={big ? "w-44" : "w-28"}>{o.label}{mine?.[exp.key] === o.key ? <b className="text-[#e76500]"> · você</b> : null}</span>
                     <span className={`flex-1 rounded bg-stone-100 ${big ? "h-6" : "h-2.5"}`}><span className={`block rounded ${big ? "h-6" : "h-2.5"}`} style={{ width: `${opt?.pct ?? 0}%`, background: expected ? "#256f3a" : "#a9b4be" }} /></span>
                     <b className={`text-right tabular-nums ${big ? "w-20" : "w-10"}`}>{opt?.pct ?? 0}%</b>
                   </div>

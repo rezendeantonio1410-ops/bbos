@@ -85,13 +85,13 @@ export const STAGES: StageContent[] = [
     hostTip: "Um copinho por vez, com água entre eles. O umami a gente só explica: parmesão, tomate maduro, cogumelo.",
   },
   {
-    key: "mixes", kind: "mixes", short: "Juntando gostos", title: "Quando os gostos se juntam", subtitle: "Etapa 2 · juntando gostos",
-    simple: "Um gosto muda o outro. Um pouco de sal diminui o amargo, e o açúcar suaviza o ácido.",
-    steps: ["Ponha uma pitada do sachê de sal no copinho 4 (chá preto) e prove", "Ponha um pouco do sachê de açúcar no copinho 2 (limão) e prove", "Conte o que mudou"],
+    key: "mixes", kind: "mixes", short: "Modulação dos sabores", title: "Um gosto muda o outro", subtitle: "Etapa 2 · modulação dos sabores",
+    simple: "Os gostos conversam entre si: o sal diminui o amargo e realça o doce; o açúcar suaviza o ácido e disfarça o amargo.",
+    steps: ["Faça os 3 experimentos com os sachês", "Prove e conte o que mudou", "Brinque com os cartões: o que acontece se...?"],
     scale: ["", ""], notesTitle: "", notes: [],
-    fact: "Cozinheiros usam isso o tempo todo: pitada de sal no doce, limão na salada, açúcar no molho de tomate.",
-    practice: "Faça uma limonada sem açúcar, prove, e depois adoce aos poucos. Repare quando a acidez fica gostosa.",
-    hostTip: "Mostre o resultado da turma: quase todo mundo sente o sal “apagar” o amargo.",
+    fact: "Cozinheiros usam isso o tempo todo: pitada de sal no doce, açúcar no molho de tomate, limão na salada.",
+    practice: "Prove um pedaço de melancia, depois outro com uma pitadinha de sal. Faça uma limonada sem açúcar e adoce aos poucos.",
+    hostTip: "Faça os experimentos junto com a turma, um por vez. Depois revele os cartões no telão e pergunte quem já sabia.",
   },
   {
     key: "fragrance", kind: "aroma", short: "Cheiro do pó", title: "Cheire o café antes da água", subtitle: "Etapa 3 · cheiro do pó", image: `${S}/aroma/stages/fragrancia-seca.webp`,
@@ -211,26 +211,43 @@ export const UMAMI_EXAMPLES = [
 export const KIT_ITEMS = [
   { key: "cafes", emoji: "☕", label: "4 cafés com nome" },
   { key: "copinhos", emoji: "🥤", label: "4 copinhos numerados (1 a 4)" },
-  { key: "saches", emoji: "🧂", label: "1 sachê de sal e 1 de açúcar" },
+  { key: "saches", emoji: "🧂", label: "2 sachês de sal e 1 de açúcar" },
   { key: "agua", emoji: "💧", label: "1 copo de água" },
   { key: "xicara", emoji: "🍵", label: "1 xícara" },
 ];
 
 export const MIX_EXPERIMENTS = [
   {
-    key: "saltBitter" as const, title: "Experimento 1 · sal no amargo", emojis: "🧂 + 🫖",
-    doIt: "Ponha uma pitada do sachê de sal no copinho 4 (chá preto) e prove.",
+    key: "saltBitter" as const, title: "Experimento 1 · sal no amargo", emojis: "🧂+🫖",
+    doIt: "Ponha uma pitada de sal (1º sachê) no copinho 4, o chá preto, e prove.",
     question: "O amargo ficou…",
     options: [{ key: "weaker", label: "Mais fraco" }, { key: "same", label: "Igual" }, { key: "stronger", label: "Mais forte" }],
     expected: "weaker", explain: "O sal “desliga” parte do amargo. É o truque da pitada de sal no café amargo.",
   },
   {
-    key: "sugarAcid" as const, title: "Experimento 2 · açúcar no ácido", emojis: "🍯 + 🍋",
-    doIt: "Ponha um pouco do sachê de açúcar no copinho 2 (limão) e prove.",
+    key: "saltSweet" as const, title: "Experimento 2 · sal no doce", emojis: "🧂+🍯",
+    doIt: "Ponha uma pitadinha de sal (2º sachê) no copinho 1, a água com açúcar, e prove.",
+    question: "O doce ficou…",
+    options: [{ key: "sweeter", label: "Mais gostoso" }, { key: "same", label: "Igual" }, { key: "less", label: "Menos doce" }],
+    expected: "sweeter", explain: "Um pouquinho de sal realça o doce: é o segredo do caramelo salgado e da melancia com sal.",
+  },
+  {
+    key: "sugarAcid" as const, title: "Experimento 3 · açúcar no ácido", emojis: "🍯+🍋",
+    doIt: "Ponha o sachê de açúcar no copinho 2, a água com limão, e prove.",
     question: "O ácido ficou…",
     options: [{ key: "softer", label: "Mais suave" }, { key: "same", label: "Igual" }, { key: "stronger", label: "Mais forte" }],
     expected: "softer", explain: "O açúcar suaviza o ácido. Por isso o açúcar no café esconde a acidez de fruta.",
   },
+];
+
+/** Cartões lúdicos da modulação: pergunta na frente, resposta ao tocar. */
+export const MODULATION_CARDS = [
+  { emoji: "🍉🧂", question: "Pitada de sal na melancia?", answer: "Fica mais doce! O sal realça o doce.", rule: "sal realça o doce" },
+  { emoji: "🍫", question: "Chocolate 70% ou ao leite: qual parece mais amargo?", answer: "O 70%. No ao leite, o açúcar e o leite disfarçam o amargo.", rule: "doce disfarça o amargo" },
+  { emoji: "🍮🧂", question: "Por que todo mundo ama caramelo salgado?", answer: "O sal realça o doce e tira o enjoativo.", rule: "sal equilibra o doce" },
+  { emoji: "☕🧂", question: "Café amargo demais + uma pitadinha de sal?", answer: "O amargo diminui. Truque antigo de cozinheiro (e de vó).", rule: "sal diminui o amargo" },
+  { emoji: "🍋🍯", question: "Limonada sem açúcar ou com açúcar?", answer: "Com açúcar o ácido fica suave e equilibrado.", rule: "doce suaviza o ácido" },
+  { emoji: "🍅🍬", question: "Por que se põe uma pitada de açúcar no molho de tomate?", answer: "Para quebrar a acidez do tomate.", rule: "doce suaviza o ácido" },
 ];
 
 /** Gostou? 4 = amei ... 1 = não é pra mim. */

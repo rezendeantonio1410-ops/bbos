@@ -28,7 +28,7 @@ type Report = {
     family: string | null; radarStages: string[];
     profile: Array<{ code: string; mine: Array<number | null>; class: Array<number | null> }>; myFavorite: string | null; classFavorite: string | null;
     myFavoriteLiking?: number | null; favoriteTaste?: string | null; tried?: string[]; moment?: string | null;
-    mixes?: { mine: { saltBitter?: string; sugarAcid?: string }; saltBitter: MixAgg; sugarAcid: MixAgg };
+    mixes?: { mine: { saltBitter?: string; saltSweet?: string; sugarAcid?: string }; saltBitter: MixAgg; saltSweet?: MixAgg; sugarAcid: MixAgg };
     liking?: Record<string, number>; howto?: Record<string, Howto>; badges?: Badge[];
   };
   classByStage: Record<string, StageAgg>;

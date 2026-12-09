@@ -35,6 +35,7 @@ export const FINAL = CLASS_STAGES.length;
 export const CUP_TASTES = ["doce", "acido", "salgado", "amargo"] as const;
 export const MIX_SALT_BITTER = ["weaker", "same", "stronger"] as const;
 export const MIX_SUGAR_ACID = ["softer", "same", "stronger"] as const;
+export const MIX_SALT_SWEET = ["sweeter", "same", "less"] as const;
 export const HOWTO_OPTIONS = {
   when: ["manha", "almoco", "tarde", "visitas"],
   how: ["puro", "leite", "acucar", "gelado"],
@@ -53,8 +54,8 @@ export type HowtoAnswer = Partial<Record<HowtoKey, string[]>>;
 export type ClassAnswers = Partial<Record<TasteStage, Record<string, CoffeeAnswer>>> & {
   /** Copinhos provados e o gosto preferido. */
   tastes?: { tried?: string[]; favorite?: string };
-  /** Experimentos: sal no chá preto (amargo) e açúcar no limão (ácido). */
-  mixes?: { saltBitter?: (typeof MIX_SALT_BITTER)[number]; sugarAcid?: (typeof MIX_SUGAR_ACID)[number] };
+  /** Modulação: sal no chá preto (amargo), sal na água com açúcar (doce) e açúcar no limão (ácido). */
+  mixes?: { saltBitter?: (typeof MIX_SALT_BITTER)[number]; saltSweet?: (typeof MIX_SALT_SWEET)[number]; sugarAcid?: (typeof MIX_SUGAR_ACID)[number] };
   /** Gostou? 1 = não é pra mim, 2 = tanto faz, 3 = gostei, 4 = amei. */
   liking?: Record<string, number>;
   howto?: Record<string, HowtoAnswer>;
@@ -133,6 +134,7 @@ export function cleanAnswers(input: unknown, codes: string[]): ClassAnswers {
     const m = raw.mixes as Record<string, unknown>;
     const mixes: NonNullable<ClassAnswers["mixes"]> = {};
     if ((MIX_SALT_BITTER as readonly unknown[]).includes(m.saltBitter)) mixes.saltBitter = m.saltBitter as (typeof MIX_SALT_BITTER)[number];
+    if ((MIX_SALT_SWEET as readonly unknown[]).includes(m.saltSweet)) mixes.saltSweet = m.saltSweet as (typeof MIX_SALT_SWEET)[number];
     if ((MIX_SUGAR_ACID as readonly unknown[]).includes(m.sugarAcid)) mixes.sugarAcid = m.sugarAcid as (typeof MIX_SUGAR_ACID)[number];
     if (Object.keys(mixes).length) out.mixes = mixes;
   }
@@ -216,11 +218,11 @@ export function aggregateTastes(all: ClassAnswers[]) {
 
 /** Experimentos: como a turma sentiu o sal no amargo e o açúcar no ácido. */
 export function aggregateMixes(all: ClassAnswers[]) {
-  const count = <T extends string>(field: "saltBitter" | "sugarAcid", options: readonly T[]) => {
+  const count = <T extends string>(field: "saltBitter" | "saltSweet" | "sugarAcid", options: readonly T[]) => {
     const n = all.filter((a) => a.mixes?.[field]).length;
     return { n, options: options.map((key) => { const c = all.filter((a) => a.mixes?.[field] === key).length; return { key, count: c, pct: pct(c, n) }; }) };
   };
-  return { stage: "mixes" as const, answered: all.filter((a) => a.mixes && Object.keys(a.mixes).length).length, saltBitter: count("saltBitter", MIX_SALT_BITTER), sugarAcid: count("sugarAcid", MIX_SUGAR_ACID) };
+  return { stage: "mixes" as const, answered: all.filter((a) => a.mixes && Object.keys(a.mixes).length).length, saltBitter: count("saltBitter", MIX_SALT_BITTER), saltSweet: count("saltSweet", MIX_SALT_SWEET), sugarAcid: count("sugarAcid", MIX_SUGAR_ACID) };
 }
 
 /** Gostou? Por café: quantas pessoas em cada carinha (índice 0 = "não é pra mim", 3 = "amei") e a mais escolhida. */
@@ -339,7 +341,7 @@ export function personalSummary(mine: ClassAnswers, all: ClassAnswers[], coffees
     myFavoriteLiking: myFavorite ? mine.liking?.[myFavorite] ?? null : null,
     favoriteTaste: mine.tastes?.favorite ?? null,
     tried: mine.tastes?.tried ?? [],
-    mixes: { mine: mine.mixes ?? {}, saltBitter: mixes.saltBitter, sugarAcid: mixes.sugarAcid },
+    mixes: { mine: mine.mixes ?? {}, saltBitter: mixes.saltBitter, saltSweet: mixes.saltSweet, sugarAcid: mixes.sugarAcid },
     liking: mine.liking ?? {},
     howto: mine.howto ?? {},
     moment,
@@ -357,7 +359,7 @@ export type Badge = { key: "primeiros-gostos" | "cientista" | "mesmo-gosto" | "e
 export function badgesOf(mine: ClassAnswers, ctx: { myFavorite: string | null; classFavorite: string | null }): Badge[] {
   const out: Badge[] = [];
   if (CUP_TASTES.every((t) => mine.tastes?.tried?.includes(t))) out.push({ key: "primeiros-gostos" });
-  if (mine.mixes?.saltBitter && mine.mixes?.sugarAcid) out.push({ key: "cientista" });
+  if (mine.mixes?.saltBitter && mine.mixes?.saltSweet && mine.mixes?.sugarAcid) out.push({ key: "cientista" });
   if (ctx.myFavorite && ctx.myFavorite === ctx.classFavorite) out.push({ key: "mesmo-gosto", coffee: ctx.myFavorite });
   const texts = SENSORY_KEYS.reduce((n, s) => n + Object.values(mine[s] ?? {}).filter((a) => a.text).length, 0);
   if (texts >= 3) out.push({ key: "escritor", count: texts });
