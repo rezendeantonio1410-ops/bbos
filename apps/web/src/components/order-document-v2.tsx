@@ -4,7 +4,8 @@ import Image from "next/image";
 import { formatDeliveryDate } from "@/lib/delivery-date";
 import { useEffect, useMemo, useState } from "react";
 import { useParams } from "next/navigation";
-import { Download } from "lucide-react";
+import { ArrowLeft, Download } from "lucide-react";
+import { goBackOr } from "@/lib/app-navigation";
 import { getApiBaseUrl } from "@/lib/api-url";
 
 type Customer = {
@@ -243,8 +244,16 @@ export default function OrderDocumentV2() {
 
   return (
     <main className="min-h-screen bg-[#EEEDEA] py-8 print:bg-white print:py-0">
-      <div className="screen-only mx-auto mb-4 flex max-w-[210mm] items-center justify-between px-4">
-        <p className="text-xs font-semibold text-stone-500">
+      <div data-own-back-button className="screen-only mx-auto mb-4 flex max-w-[210mm] flex-wrap items-center justify-between gap-3 px-4">
+        <button
+          type="button"
+          onClick={() => goBackOr(`/pedidos?pedido=${encodeURIComponent(order.id)}`)}
+          className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-stone-300 px-4 text-sm font-bold text-stone-800"
+          style={{ background: "#fff" }}
+        >
+          <ArrowLeft size={16} /> Voltar ao pedido
+        </button>
+        <p className="min-w-0 flex-1 text-xs font-semibold text-stone-500">
           Nome do arquivo:{" "}
           <strong className="text-stone-800">{fileName}</strong>
         </p>
