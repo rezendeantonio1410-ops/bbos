@@ -81,7 +81,7 @@ function Relatorio() {
   const badges = [{ emoji: "🌱", title: "Primeira aula", text: "deu o primeiro passo para provar com atenção", color: "#256f3a" }, ...(s.badges ?? []).map((b) => badgeView(b, label)).filter((b): b is NonNullable<ReturnType<typeof badgeView>> => Boolean(b))];
   const share = async () => {
     const url = window.location.href;
-    if (navigator.share) await navigator.share({ title: `Meu relatório · ${report.title}`, url }).catch(() => undefined);
+    if (navigator.share) await navigator.share({ title: `Meu relatório de experiência sensorial · ${report.title}`, url }).catch(() => undefined);
     else await navigator.clipboard?.writeText(url);
   };
 
@@ -106,7 +106,7 @@ function Relatorio() {
 
       {/* ---------- Página 1: visão geral ---------- */}
       <article className="page p1 mx-auto max-w-[820px] shadow" style={{ background: "#ffffff" }}>
-        <Shell subtitle="Relatório de prova sensorial" />
+        <Shell subtitle="Relatório de experiência sensorial" />
         <header className="px-5 pt-5 sm:px-6">
           <div className="flex flex-wrap items-center gap-4">
             <div className="grid h-16 w-16 shrink-0 place-items-center rounded-full bg-[#fde9d4] text-3xl" style={{ boxShadow: `0 0 0 2px ${C.crit}` }}>☕</div>

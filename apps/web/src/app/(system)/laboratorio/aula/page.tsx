@@ -36,7 +36,7 @@ export default function AulasPage() {
     <main className="mx-auto max-w-5xl p-4 sm:p-6">
       <p className="text-[12px] font-bold uppercase tracking-[.12em] text-[#e76500]">Laboratório · Treinamento</p>
       <h1 className="mt-1 flex items-center gap-2 text-2xl font-bold text-[#1d2d3e]"><GraduationCap size={24} /> Aula guiada de prova</h1>
-      <p className="mt-1 max-w-2xl text-sm text-stone-600">Você conduz etapa por etapa: introdução aos 5 gostos, cheiro do pó, cheiro da xícara, sabor, acidez, doçura, corpo, finalização e preferido. A turma entra pelo celular com um link ou QR, sem cadastro, e cada pessoa recebe um relatório ilustrado no final.</p>
+      <p className="mt-1 max-w-2xl text-sm text-stone-600">Você conduz etapa por etapa: introdução aos 5 gostos, cheiro do pó, cheiro da xícara, sabor, acidez, doçura, corpo, finalização e preferido. A turma entra pelo celular com um link ou QR, sem cadastro, e cada pessoa recebe um relatório de experiência sensorial no final.</p>
 
       <section className="mt-5 rounded-2xl border border-stone-200 bg-white p-4">
         <h2 className="font-bold">Nova aula</h2>
