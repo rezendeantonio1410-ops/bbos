@@ -1,9 +1,6 @@
 "use client";
 
-import { COFFEE_COLORS, STAGES, noteOf, type Descriptor } from "@/lib/cupping-class";
-
-export type ConfidenceSummary = { levels: Array<{ level: number; stages: number; pct: number | null }>; verdict: string | null };
-export type LearningPoint = { stage: string; n: number; pct: number | null };
+import { COFFEE_COLORS, noteOf, type Descriptor } from "@/lib/cupping-class";
 
 export const coffeeColor = (code: string) => COFFEE_COLORS[code] ?? "#5b6b7a";
 
@@ -93,39 +90,6 @@ export function CoffeeRadar({ axes, series, size = 280 }: { axes: string[]; seri
         const color = coffeeColor(s.code);
         return <polygon key={s.code + (s.dashed ? "t" : "")} points={pts} fill={s.dashed ? "none" : color} fillOpacity={0.12} stroke={color} strokeWidth={2} strokeDasharray={s.dashed ? "4 4" : undefined} />;
       })}
-    </svg>
-  );
-}
-
-export function ConfidenceNote({ confidence }: { confidence: ConfidenceSummary }) {
-  const text = confidence.verdict === "calibrado" ? "Quando você diz que tem certeza, você acerta mais. Seu “radar interno” está calibrado." : confidence.verdict === "humilde-demais" ? "Você acerta mesmo quando acha que está chutando. Confie mais no seu nariz!" : "Seu acerto é parecido com ou sem certeza. Continue praticando: a segurança vem com a repetição.";
-  return (
-    <div className="mt-3 rounded-2xl bg-[#f4f1fb] p-3 text-[13px] text-[#4b2d7a]">
-      <b>Sua confiança × seu acerto</b>
-      <div className="mt-2 grid grid-cols-3 gap-2 text-center">{confidence.levels.map((l) => <div key={l.level} className="rounded-xl bg-white p-2"><span className="block text-lg">{["🎲", "🤔", "🎯"][l.level - 1]}</span><b className="block text-base">{l.pct === null ? "—" : `${l.pct}%`}</b><span className="text-[10.5px]">{["chutei", "acho", "certeza"][l.level - 1]}</span></div>)}</div>
-      <p className="mt-2">{text}</p>
-    </div>
-  );
-}
-
-/** Curva de aprendizado: concordância da turma com a referência, etapa por etapa. */
-export function LearningCurve({ points, big = false }: { points: LearningPoint[]; big?: boolean }) {
-  const shown = points.filter((p) => p.pct !== null);
-  if (shown.length < 1) return <p className={big ? "text-xl text-stone-500" : "text-sm text-stone-500"}>A curva aparece quando houver referência do instrutor e respostas da turma.</p>;
-  const W = 640, H = big ? 300 : 200, pad = 34, padX = 56;
-  const x = (i: number) => padX + ((W - 2 * padX) * i) / Math.max(1, points.length - 1);
-  const y = (v: number) => H - pad - ((H - 2 * pad) * v) / 100;
-  const line = points.map((p, i) => (p.pct === null ? null : `${x(i)},${y(p.pct)}`)).filter(Boolean).join(" ");
-  return (
-    <svg viewBox={`0 0 ${W} ${H}`} width="100%" role="img" aria-label="Curva de aprendizado da turma">
-      {[0, 50, 100].map((v) => <g key={v}><line x1={padX} x2={W - padX} y1={y(v)} y2={y(v)} stroke="#e3e7eb" /><text x={padX - 8} y={y(v) + 4} fontSize="11" textAnchor="end" fill="#5b6b7a">{v}%</text></g>)}
-      <polyline points={line} fill="none" stroke="#256f3a" strokeWidth={big ? 4 : 2.5} strokeLinejoin="round" />
-      {points.map((p, i) => (
-        <g key={p.stage}>
-          {p.pct !== null && <><circle cx={x(i)} cy={y(p.pct)} r={big ? 7 : 5} fill="#256f3a" stroke="#fff" strokeWidth="2" /><text x={x(i)} y={y(p.pct) - 12} fontSize={big ? 16 : 12} fontWeight="700" textAnchor="middle" fill="#1d2d3e">{p.pct}%</text></>}
-          <text x={x(i)} y={H - 10} fontSize={big ? 14 : 11} textAnchor="middle" fill="#5b6b7a">{STAGES.find((s) => s.key === p.stage)?.short ?? p.stage}</text>
-        </g>
-      ))}
     </svg>
   );
 }

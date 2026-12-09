@@ -9,6 +9,8 @@
 export const CLASS_FORMAT = "GUIDED_V1";
 
 export const CLASS_STAGES = [
+  { key: "tastes", kind: "tastes" },
+  { key: "mixes", kind: "mixes" },
   { key: "fragrance", kind: "aroma" },
   { key: "aroma", kind: "aroma" },
   { key: "flavor", kind: "aroma" },
@@ -16,24 +18,48 @@ export const CLASS_STAGES = [
   { key: "sweetness", kind: "sweetness" },
   { key: "body", kind: "body" },
   { key: "aftertaste", kind: "aroma" },
+  { key: "liking", kind: "liking" },
+  { key: "howto", kind: "howto" },
   { key: "favorite", kind: "ranking" },
 ] as const;
 export type StageKey = (typeof CLASS_STAGES)[number]["key"];
 export const STAGE_KEYS = CLASS_STAGES.map((stage) => stage.key) as StageKey[];
-/** -1 = sala de espera; 0..7 = etapas; 8 = encerramento com o resumo pessoal. */
+/** Etapas de prova sensorial (força 1-5 + notas + anotação). */
+export const SENSORY_KEYS = ["fragrance", "aroma", "flavor", "acidity", "sweetness", "body", "aftertaste"] as const;
+export type TasteStage = (typeof SENSORY_KEYS)[number];
+/** -1 = sala de espera; 0..11 = etapas; 12 = encerramento com o resumo pessoal. */
 export const LOBBY = -1;
 export const FINAL = CLASS_STAGES.length;
 
-export type ClassCoffee = { code: string; name?: string; origin?: string; process?: string; notes?: string; reference?: Partial<Record<StageKey, { intensity?: number; descriptors?: string[] }>> };
+/** Gostos provados nos copinhos (o umami é só explicado, com exemplos). */
+export const CUP_TASTES = ["doce", "acido", "salgado", "amargo"] as const;
+export const MIX_SALT_BITTER = ["weaker", "same", "stronger"] as const;
+export const MIX_SUGAR_ACID = ["softer", "same", "stronger"] as const;
+export const MIX_SALT_SWEET = ["sweeter", "same", "less"] as const;
+export const HOWTO_OPTIONS = {
+  when: ["manha", "almoco", "tarde", "visitas"],
+  how: ["puro", "leite", "acucar", "gelado"],
+  pairs: ["pao-de-queijo", "bolo", "chocolate", "fruta", "sozinho"],
+} as const;
+export type HowtoKey = keyof typeof HOWTO_OPTIONS;
+
+/** reference: legado (aulas antigas); a aula nova não usa mais referência do instrutor. */
+export type ClassCoffee = { code: string; name?: string; origin?: string; process?: string; notes?: string; reference?: Record<string, unknown> };
 export type ClassLive = { stage: number; reveal: boolean; revealCoffees: boolean; stageStartedAt?: string };
 export type ClassProfile = { format: typeof CLASS_FORMAT; title: string; coffees: ClassCoffee[]; live: ClassLive; hostToken?: string };
 
 /** text: anotação livre da pessoa, com as próprias palavras (até 280 caracteres). */
 export type CoffeeAnswer = { intensity?: number; descriptors?: string[]; text?: string };
-export type ClassAnswers = Partial<Record<Exclude<StageKey, "favorite">, Record<string, CoffeeAnswer>>> & {
+export type HowtoAnswer = Partial<Record<HowtoKey, string[]>>;
+export type ClassAnswers = Partial<Record<TasteStage, Record<string, CoffeeAnswer>>> & {
+  /** Copinhos provados e o gosto preferido. */
+  tastes?: { tried?: string[]; favorite?: string };
+  /** Modulação: sal no chá preto (amargo), sal na água com açúcar (doce) e açúcar no limão (ácido). */
+  mixes?: { saltBitter?: (typeof MIX_SALT_BITTER)[number]; saltSweet?: (typeof MIX_SALT_SWEET)[number]; sugarAcid?: (typeof MIX_SUGAR_ACID)[number] };
+  /** Gostou? 1 = não é pra mim, 2 = tanto faz, 3 = gostei, 4 = amei. */
+  liking?: Record<string, number>;
+  howto?: Record<string, HowtoAnswer>;
   favorite?: string[];
-  /** Confiança em cada etapa: 1 = chutei, 2 = acho, 3 = tenho certeza (metacognição). */
-  confidence?: Partial<Record<Exclude<StageKey, "favorite">, number>>;
 };
 
 const CODE = /^[A-H]$/;
@@ -54,14 +80,7 @@ export function cleanCoffees(input: unknown): ClassCoffee[] {
   const text = (value: unknown, max = 160) => (typeof value === "string" && value.trim() ? value.trim().slice(0, max) : undefined);
   return input.map((raw, index) => {
     const item = (raw ?? {}) as Record<string, unknown>;
-    const reference: ClassCoffee["reference"] = {};
-    const ref = (item.reference ?? {}) as Record<string, unknown>;
-    for (const key of STAGE_KEYS) {
-      if (key === "favorite" || !ref[key]) continue;
-      const answer = cleanCoffeeAnswer(ref[key]);
-      if (answer) reference[key] = answer;
-    }
-    return { code: String.fromCharCode(65 + index), name: text(item.name, 80), origin: text(item.origin), process: text(item.process, 80), notes: text(item.notes, 400), reference };
+    return { code: String.fromCharCode(65 + index), name: text(item.name, 80), origin: text(item.origin), process: text(item.process, 80), notes: text(item.notes, 400) };
   });
 }
 
@@ -93,8 +112,7 @@ export function cleanAnswers(input: unknown, codes: string[]): ClassAnswers {
   if (JSON.stringify(input).length > 20_000) throw new Error("Respostas grandes demais.");
   const raw = input as Record<string, unknown>;
   const out: ClassAnswers = {};
-  for (const key of STAGE_KEYS) {
-    if (key === "favorite") continue;
+  for (const key of SENSORY_KEYS) {
     const byCoffee = raw[key];
     if (!byCoffee || typeof byCoffee !== "object") continue;
     const stage: Record<string, CoffeeAnswer> = {};
@@ -105,15 +123,46 @@ export function cleanAnswers(input: unknown, codes: string[]): ClassAnswers {
     }
     if (Object.keys(stage).length) out[key] = stage;
   }
-  if (raw.confidence && typeof raw.confidence === "object") {
-    const confidence: Record<string, number> = {};
-    for (const [key, value] of Object.entries(raw.confidence as Record<string, unknown>)) {
-      if (!STAGE_KEYS.includes(key as StageKey) || key === "favorite") continue;
+  // "confidence" (aulas antigas) é ignorada de propósito.
+  if (raw.tastes && typeof raw.tastes === "object") {
+    const t = raw.tastes as Record<string, unknown>;
+    const tried = Array.isArray(t.tried) ? [...new Set(t.tried.filter((x): x is string => (CUP_TASTES as readonly string[]).includes(x as string)))] : [];
+    const favorite = typeof t.favorite === "string" && (CUP_TASTES as readonly string[]).includes(t.favorite) ? t.favorite : undefined;
+    if (tried.length || favorite) out.tastes = { ...(tried.length ? { tried } : {}), ...(favorite ? { favorite } : {}) };
+  }
+  if (raw.mixes && typeof raw.mixes === "object") {
+    const m = raw.mixes as Record<string, unknown>;
+    const mixes: NonNullable<ClassAnswers["mixes"]> = {};
+    if ((MIX_SALT_BITTER as readonly unknown[]).includes(m.saltBitter)) mixes.saltBitter = m.saltBitter as (typeof MIX_SALT_BITTER)[number];
+    if ((MIX_SALT_SWEET as readonly unknown[]).includes(m.saltSweet)) mixes.saltSweet = m.saltSweet as (typeof MIX_SALT_SWEET)[number];
+    if ((MIX_SUGAR_ACID as readonly unknown[]).includes(m.sugarAcid)) mixes.sugarAcid = m.sugarAcid as (typeof MIX_SUGAR_ACID)[number];
+    if (Object.keys(mixes).length) out.mixes = mixes;
+  }
+  if (raw.liking && typeof raw.liking === "object") {
+    const liking: Record<string, number> = {};
+    for (const [code, value] of Object.entries(raw.liking as Record<string, unknown>)) {
+      if (!codes.includes(code)) continue;
       const n = Number(value);
-      if (!Number.isInteger(n) || n < 1 || n > 3) throw new Error("Confiança vai de 1 a 3.");
-      confidence[key] = n;
+      if (!Number.isInteger(n) || n < 1 || n > 4) throw new Error("Escolha uma das 4 carinhas.");
+      liking[code] = n;
     }
-    if (Object.keys(confidence).length) out.confidence = confidence;
+    if (Object.keys(liking).length) out.liking = liking;
+  }
+  if (raw.howto && typeof raw.howto === "object") {
+    const howto: Record<string, HowtoAnswer> = {};
+    for (const [code, value] of Object.entries(raw.howto as Record<string, unknown>)) {
+      if (!codes.includes(code) || !value || typeof value !== "object") continue;
+      const entry: HowtoAnswer = {};
+      for (const group of Object.keys(HOWTO_OPTIONS) as HowtoKey[]) {
+        const list = (value as Record<string, unknown>)[group];
+        if (!Array.isArray(list)) continue;
+        const allowed = HOWTO_OPTIONS[group] as readonly string[];
+        const picked = [...new Set(list.filter((x): x is string => typeof x === "string" && allowed.includes(x)))];
+        if (picked.length) entry[group] = picked;
+      }
+      if (Object.keys(entry).length) howto[code] = entry;
+    }
+    if (Object.keys(howto).length) out.howto = howto;
   }
   if (Array.isArray(raw.favorite)) {
     const ranking = raw.favorite.filter((code): code is string => typeof code === "string" && codes.includes(code));
@@ -124,8 +173,7 @@ export function cleanAnswers(input: unknown, codes: string[]): ClassAnswers {
 }
 
 const round1 = (n: number) => Math.round(n * 10) / 10;
-
-export type TasteStage = Exclude<StageKey, "favorite">;
+const pct = (n: number, d: number) => (d ? Math.round((100 * n) / d) : 0);
 
 /** Ranking de preferência da turma: quantos puseram cada café em 1º e a posição média. */
 export function aggregateRanking(all: ClassAnswers[], codes: string[]) {
@@ -143,7 +191,69 @@ export function aggregateRanking(all: ClassAnswers[], codes: string[]) {
 
 /** Qualquer etapa: sensorial (histograma + notas) ou o ranking final. */
 export function aggregateAny(all: ClassAnswers[], stage: StageKey, codes: string[]) {
-  return stage === "favorite" ? aggregateRanking(all, codes) : aggregateStage(all, stage, codes);
+  switch (stage) {
+    case "favorite": return aggregateRanking(all, codes);
+    case "tastes": return aggregateTastes(all);
+    case "mixes": return aggregateMixes(all);
+    case "liking": return aggregateLiking(all, codes);
+    case "howto": return aggregateHowto(all, codes);
+    default: return aggregateStage(all, stage, codes);
+  }
+}
+
+/** Copinhos: quantos provaram cada gosto e qual gosto a turma mais curte. */
+export function aggregateTastes(all: ClassAnswers[]) {
+  const answered = all.filter((a) => a.tastes?.tried?.length || a.tastes?.favorite).length;
+  const voters = all.filter((a) => a.tastes?.favorite).length;
+  return {
+    stage: "tastes" as const,
+    answered,
+    tastes: CUP_TASTES.map((key) => {
+      const tried = all.filter((a) => a.tastes?.tried?.includes(key)).length;
+      const favorite = all.filter((a) => a.tastes?.favorite === key).length;
+      return { key, tried, favorite, favoritePct: pct(favorite, voters) };
+    }),
+  };
+}
+
+/** Experimentos: como a turma sentiu o sal no amargo e o açúcar no ácido. */
+export function aggregateMixes(all: ClassAnswers[]) {
+  const count = <T extends string>(field: "saltBitter" | "saltSweet" | "sugarAcid", options: readonly T[]) => {
+    const n = all.filter((a) => a.mixes?.[field]).length;
+    return { n, options: options.map((key) => { const c = all.filter((a) => a.mixes?.[field] === key).length; return { key, count: c, pct: pct(c, n) }; }) };
+  };
+  return { stage: "mixes" as const, answered: all.filter((a) => a.mixes && Object.keys(a.mixes).length).length, saltBitter: count("saltBitter", MIX_SALT_BITTER), saltSweet: count("saltSweet", MIX_SALT_SWEET), sugarAcid: count("sugarAcid", MIX_SUGAR_ACID) };
+}
+
+/** Gostou? Por café: quantas pessoas em cada carinha (índice 0 = "não é pra mim", 3 = "amei") e a mais escolhida. */
+export function aggregateLiking(all: ClassAnswers[], codes: string[]) {
+  return {
+    stage: "liking" as const,
+    answered: all.filter((a) => a.liking && Object.keys(a.liking).length).length,
+    coffees: codes.map((code) => {
+      const histogram = [0, 0, 0, 0];
+      for (const a of all) { const v = a.liking?.[code]; if (v) histogram[v - 1]! += 1; }
+      const n = histogram.reduce((s, v) => s + v, 0);
+      let top: number | null = null;
+      for (let i = 0; i < histogram.length; i += 1) if (histogram[i]! && (top === null || histogram[i]! >= histogram[top - 1]!)) top = i + 1;
+      return { code, n, histogram, top, lovedPct: pct(histogram[3]!, n) };
+    }),
+  };
+}
+
+/** Como eu tomaria: por café, as escolhas mais comuns de quando, como e com o quê. */
+export function aggregateHowto(all: ClassAnswers[], codes: string[]) {
+  return {
+    stage: "howto" as const,
+    answered: all.filter((a) => a.howto && Object.keys(a.howto).length).length,
+    coffees: codes.map((code) => {
+      const answers = all.map((a) => a.howto?.[code]).filter((x): x is HowtoAnswer => Boolean(x));
+      const groups = Object.fromEntries((Object.keys(HOWTO_OPTIONS) as HowtoKey[]).map((group) => [group, (HOWTO_OPTIONS[group] as readonly string[])
+        .map((key) => { const c = answers.filter((a) => a[group]?.includes(key)).length; return { key, count: c, pct: pct(c, answers.length) }; })
+        .sort((a, b) => b.count - a.count)])) as Record<HowtoKey, Array<{ key: string; count: number; pct: number }>>;
+      return { code, n: answers.length, ...groups };
+    }),
+  };
 }
 
 /** Resultado da turma numa etapa: para cada café, histograma da intensidade e notas mais marcadas. */
@@ -168,64 +278,6 @@ export function aggregateStage(all: ClassAnswers[], stage: TasteStage, codes: st
   };
 }
 
-/**
- * Calibração: quanto o participante chegou perto da referência do instrutor.
- * Cada nota da referência marcada vale 10; intensidade a até 1 ponto vale 5.
- */
-export function calibration(answers: ClassAnswers, coffees: ClassCoffee[]) {
-  let earned = 0;
-  let possible = 0;
-  for (const coffee of coffees) {
-    for (const [stage, ref] of Object.entries(coffee.reference ?? {}) as Array<[TasteStage, CoffeeAnswer]>) {
-      const mine = answers[stage]?.[coffee.code];
-      for (const d of ref.descriptors ?? []) { possible += 10; if (mine?.descriptors?.includes(d)) earned += 10; }
-      if (ref.intensity) { possible += 5; if (mine?.intensity && Math.abs(mine.intensity - ref.intensity) <= 1) earned += 5; }
-    }
-  }
-  return { earned, possible, pct: possible ? Math.round((100 * earned) / possible) : null };
-}
-
-/** Acerto de uma pessoa numa etapa: notas da referência marcadas + intensidade a até 1 ponto. */
-export function stageAccuracy(answers: ClassAnswers, coffees: ClassCoffee[], stage: TasteStage) {
-  let earned = 0;
-  let possible = 0;
-  for (const coffee of coffees) {
-    const ref = coffee.reference?.[stage];
-    if (!ref) continue;
-    const mine = answers[stage]?.[coffee.code];
-    if (!mine) continue;
-    for (const d of ref.descriptors ?? []) { possible += 10; if (mine.descriptors?.includes(d)) earned += 10; }
-    if (ref.intensity) { possible += 5; if (mine.intensity && Math.abs(mine.intensity - ref.intensity) <= 1) earned += 5; }
-  }
-  return possible ? earned / possible : null;
-}
-
-/**
- * Curva de aprendizado da turma: em cada etapa com referência, a concordância
- * média da turma com o instrutor (0-100). Mostra, em dados, a turma calibrando.
- */
-export function learningCurve(all: ClassAnswers[], coffees: ClassCoffee[]) {
-  return STAGE_KEYS.filter((k): k is TasteStage => k !== "favorite").map((stage) => {
-    const values = all.map((a) => stageAccuracy(a, coffees, stage)).filter((v): v is number => v !== null);
-    return { stage, n: values.length, pct: values.length ? Math.round((100 * values.reduce((s, v) => s + v, 0)) / values.length) : null };
-  });
-}
-
-/** Metacognição: o acerto da pessoa quando disse "chutei", "acho" ou "tenho certeza". */
-export function confidenceInsight(mine: ClassAnswers, coffees: ClassCoffee[]) {
-  const levels = [1, 2, 3].map((level) => {
-    const accs = (Object.entries(mine.confidence ?? {}) as Array<[TasteStage, number]>)
-      .filter(([, value]) => value === level)
-      .map(([stage]) => stageAccuracy(mine, coffees, stage))
-      .filter((v): v is number => v !== null);
-    return { level, stages: accs.length, pct: accs.length ? Math.round((100 * accs.reduce((s, v) => s + v, 0)) / accs.length) : null };
-  });
-  const sure = levels[2]!.pct;
-  const unsure = levels[0]!.pct ?? levels[1]!.pct;
-  const verdict = sure === null || unsure === null ? null : sure > unsure + 10 ? "calibrado" : sure + 10 < unsure ? "humilde-demais" : "equilibrado";
-  return { levels, verdict };
-}
-
 /** Cidades de onde a turma prova (para o mapa da sala de espera). */
 export function cityCounts(cities: Array<string | null | undefined>, top = 12) {
   const counts = new Map<string, { label: string; count: number }>();
@@ -248,11 +300,19 @@ export const DESCRIPTOR_FAMILY: Record<string, string> = {
   especiarias: "especiarias", fermentado: "fermentados", vinho: "fermentados",
 };
 
-/** Resumo pessoal do encerramento: família que mais apareceu nas suas notas e onde você ficou acima da turma. */
+/** Valor mais frequente de uma lista (empate: o primeiro na ordem das opções). */
+function mostCommon(values: string[], order: readonly string[]) {
+  const counts = new Map<string, number>();
+  for (const v of values) counts.set(v, (counts.get(v) ?? 0) + 1);
+  let best: string | null = null;
+  for (const key of order) if ((counts.get(key) ?? 0) > (best ? counts.get(best) ?? 0 : 0)) best = key;
+  return best;
+}
+
+/** Resumo pessoal do encerramento e do relatório. */
 export function personalSummary(mine: ClassAnswers, all: ClassAnswers[], coffees: ClassCoffee[]) {
   const families = new Map<string, number>();
-  for (const key of STAGE_KEYS) {
-    if (key === "favorite") continue;
+  for (const key of SENSORY_KEYS) {
     for (const answer of Object.values(mine[key] ?? {})) for (const d of answer.descriptors ?? []) {
       const family = DESCRIPTOR_FAMILY[d];
       if (family) families.set(family, (families.get(family) ?? 0) + 1);
@@ -270,53 +330,39 @@ export function personalSummary(mine: ClassAnswers, all: ClassAnswers[], coffees
   }));
   const ranking = aggregateRanking(all, codes);
   const classFavorite = [...ranking.coffees].sort((a, b) => b.firsts - a.firsts)[0];
-  const confidence = confidenceInsight(mine, coffees);
-  const myFavorite = mine.favorite?.[0] ?? null;
+  // Favorito: o 1º do ranking; se não fez o ranking, o café com a carinha mais alta.
+  const liked = Object.entries(mine.liking ?? {}).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0];
+  const myFavorite = mine.favorite?.[0] ?? liked?.[0] ?? null;
   const classFav = classFavorite?.firsts ? classFavorite.code : null;
-  // Você × turma, etapa por etapa (só onde há referência do instrutor).
-  const classCurve = learningCurve(all, coffees);
-  const myLearning = classCurve.map((point) => {
-    const value = stageAccuracy(mine, coffees, point.stage);
-    return { stage: point.stage, pct: value === null ? null : Math.round(100 * value), classPct: point.pct };
-  });
-  const hits = referenceHits(mine, coffees);
-  return { family, calibration: calibration(mine, coffees), confidence, radarStages, profile, myFavorite, classFavorite: classFav, myLearning, hits, badges: badgesOf(mine, coffees, { verdict: confidence.verdict, myFavorite, classFavorite: classFav }) };
+  const moment = mostCommon(Object.values(mine.howto ?? {}).flatMap((h) => h.when ?? []), HOWTO_OPTIONS.when);
+  const mixes = aggregateMixes(all);
+  return {
+    family, radarStages, profile, myFavorite, classFavorite: classFav,
+    myFavoriteLiking: myFavorite ? mine.liking?.[myFavorite] ?? null : null,
+    favoriteTaste: mine.tastes?.favorite ?? null,
+    tried: mine.tastes?.tried ?? [],
+    mixes: { mine: mine.mixes ?? {}, saltBitter: mixes.saltBitter, saltSweet: mixes.saltSweet, sugarAcid: mixes.sugarAcid },
+    liking: mine.liking ?? {},
+    howto: mine.howto ?? {},
+    moment,
+    badges: badgesOf(mine, { myFavorite, classFavorite: classFav }),
+  };
 }
 
-/** Quantas notas da referência a pessoa marcou (no total). */
-export function referenceHits(mine: ClassAnswers, coffees: ClassCoffee[]) {
-  let hit = 0;
-  let total = 0;
-  for (const coffee of coffees) {
-    for (const [stage, ref] of Object.entries(coffee.reference ?? {}) as Array<[TasteStage, CoffeeAnswer]>) {
-      for (const d of ref.descriptors ?? []) { total += 1; if (mine[stage]?.[coffee.code]?.descriptors?.includes(d)) hit += 1; }
-    }
-  }
-  return { hit, total };
-}
-
-export type Badge = { key: "nariz-afiado" | "cacador-acidez" | "radar-calibrado" | "mesmo-gosto" | "explorador" | "escritor" | "maratona"; coffee?: string; count?: number };
+export type Badge = { key: "primeiros-gostos" | "cientista" | "mesmo-gosto" | "escritor" | "maratona"; coffee?: string; count?: number };
 
 /**
  * Selos do relatório (reforço positivo). Cada um vem de um comportamento
- * concreto, para a pessoa saber o que fez bem e repetir.
+ * concreto, para a pessoa saber o que fez bem e repetir. Nada de "acerto":
+ * a aula é de apreciação, não de prova.
  */
-export function badgesOf(mine: ClassAnswers, coffees: ClassCoffee[], ctx: { verdict: string | null; myFavorite: string | null; classFavorite: string | null }): Badge[] {
+export function badgesOf(mine: ClassAnswers, ctx: { myFavorite: string | null; classFavorite: string | null }): Badge[] {
   const out: Badge[] = [];
-  let noseHits = 0;
-  for (const stage of ["fragrance", "aroma"] as const) {
-    for (const coffee of coffees) for (const d of coffee.reference?.[stage]?.descriptors ?? []) if (mine[stage]?.[coffee.code]?.descriptors?.includes(d)) noseHits += 1;
-  }
-  if (noseHits >= 2) out.push({ key: "nariz-afiado", count: noseHits });
-  const acid = coffees.find((coffee) => (coffee.reference?.acidity?.descriptors ?? []).some((d) => mine.acidity?.[coffee.code]?.descriptors?.includes(d)));
-  if (acid) out.push({ key: "cacador-acidez", coffee: acid.code });
-  if (ctx.verdict === "calibrado") out.push({ key: "radar-calibrado" });
+  if (CUP_TASTES.every((t) => mine.tastes?.tried?.includes(t))) out.push({ key: "primeiros-gostos" });
+  if (mine.mixes?.saltBitter && mine.mixes?.saltSweet && mine.mixes?.sugarAcid) out.push({ key: "cientista" });
   if (ctx.myFavorite && ctx.myFavorite === ctx.classFavorite) out.push({ key: "mesmo-gosto", coffee: ctx.myFavorite });
-  const tasteStages = STAGE_KEYS.filter((k): k is TasteStage => k !== "favorite");
-  const distinct = new Set(tasteStages.flatMap((s) => Object.values(mine[s] ?? {}).flatMap((a) => a.descriptors ?? [])));
-  if (distinct.size >= 10) out.push({ key: "explorador", count: distinct.size });
-  const texts = tasteStages.reduce((n, s) => n + Object.values(mine[s] ?? {}).filter((a) => a.text).length, 0);
+  const texts = SENSORY_KEYS.reduce((n, s) => n + Object.values(mine[s] ?? {}).filter((a) => a.text).length, 0);
   if (texts >= 3) out.push({ key: "escritor", count: texts });
-  if (tasteStages.every((s) => mine[s] && Object.keys(mine[s]!).length) && mine.favorite?.length) out.push({ key: "maratona" });
+  if (SENSORY_KEYS.every((s) => mine[s] && Object.keys(mine[s]!).length) && mine.liking && Object.keys(mine.liking).length && mine.favorite?.length) out.push({ key: "maratona" });
   return out;
 }
