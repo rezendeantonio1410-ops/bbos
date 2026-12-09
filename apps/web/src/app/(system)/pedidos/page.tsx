@@ -26,7 +26,7 @@ import {
   X,
 } from "lucide-react";
 import { Badge, Card } from "@bbos/ui";
-import { calculateSalesLineDiscount } from "@bbos/shared";
+import { calculateSalesLineDiscount, SELLER_DISCOUNT_AUTO_PERCENT, SELLER_DISCOUNT_MAX_PERCENT, sellerDiscountDecision } from "@bbos/shared";
 import { getApiBaseUrl } from "@/lib/api-url";
 import { LineProductPicker } from "@/components/line-product-picker";
 import { OrderBillingPdfButton } from "@/components/order-billing-pdf-button";
@@ -491,6 +491,8 @@ type PostingAgencyResponse = {
 };
 
 type DiscountRequest = {
+  /** Só Suzi e José decidem (vem do servidor). */
+  canDecide?: boolean;
   id: string;
   salesOrderItemId: string;
   officialUnitPrice: string | number;
@@ -2417,6 +2419,43 @@ function NewOrder({
       );
     }
 
+    // Desconto sempre pede confirmação, em qualquer venda.
+    const discounted = pricedLines.filter(
+      ({ pricing }) => pricing && pricing.valid && pricing.discountAmount > 0.004,
+    );
+    if (!isSample && discounted.length) {
+      const pct = (value: number) =>
+        value.toLocaleString("pt-BR", { maximumFractionDigits: 2 });
+      const totalDiscount = discounted.reduce(
+        (sum, { line, pricing }) => sum + line.quantity * pricing!.discountAmount,
+        0,
+      );
+      const needsApproval =
+        !canApproveNegotiatedPrice &&
+        discounted.some(
+          ({ pricing }) => sellerDiscountDecision(pricing!.discountPercent) === "APPROVAL",
+        );
+      const ok = window.confirm(
+        [
+          "Tem certeza do desconto?",
+          "",
+          ...discounted.map(({ line, pricing }) => {
+            const name =
+              variants.find((v) => v.productVariantId === line.variantId)?.product ?? "Item";
+            return `• ${name}: ${pct(pricing!.discountPercent)}% (${money.format(pricing!.finalUnitPrice)} por unidade)`;
+          }),
+          "",
+          `Desconto total: ${money.format(totalDiscount)}`,
+          needsApproval
+            ? `Acima de ${SELLER_DISCOUNT_AUTO_PERCENT}%: o pedido fica esperando a aprovação da Suzi ou do José. Eles recebem um aviso agora.`
+            : "",
+        ]
+          .filter((row, index, rows) => row !== "" || rows[index - 1] !== "")
+          .join("\n"),
+      );
+      if (!ok) return;
+    }
+
     const response = await fetch(salesOrdersApi(), {
       method: "POST",
       credentials: "include",
@@ -3077,6 +3116,19 @@ function NewOrder({
                         {linePricing.message}
                       </p>
                     )}
+                    {!isSample &&
+                      !canApproveNegotiatedPrice &&
+                      linePricing?.valid &&
+                      linePricing.discountAmount > 0.004 &&
+                      (sellerDiscountDecision(linePricing.discountPercent) === "AUTO" ? (
+                        <p className="mt-1.5 rounded-lg bg-emerald-50 px-2.5 py-1.5 text-[10.5px] font-semibold text-emerald-800">
+                          ✓ Desconto dentro de {SELLER_DISCOUNT_AUTO_PERCENT}%: vale na hora, sem aprovação.
+                        </p>
+                      ) : (
+                        <p className="mt-1.5 rounded-lg bg-amber-50 px-2.5 py-1.5 text-[10.5px] font-semibold text-amber-900">
+                          Acima de {SELLER_DISCOUNT_AUTO_PERCENT}% (máximo {SELLER_DISCOUNT_MAX_PERCENT}%): vai para aprovação da Suzi ou do José, que recebem um aviso no celular.
+                        </p>
+                      ))}
                     {lineQuoteErrors[line.id] && (
                       <p className="mt-1.5 rounded-lg bg-amber-50 px-2.5 py-1.5 text-[10px] text-amber-800">
                         {lineQuoteErrors[line.id]}
@@ -6273,7 +6325,10 @@ function OrderDrawer({
                             </span>
                           </td>
                           <td className="whitespace-nowrap px-3 py-2 text-right">
-                            {request.status === "PENDING" && (
+                            {request.status === "PENDING" && request.canDecide === false && (
+                              <span className="text-[12px] font-semibold text-[#e76500]">aguardando Suzi ou José</span>
+                            )}
+                            {request.status === "PENDING" && request.canDecide !== false && (
                               <>
                                 <button type="button" disabled={busy} onClick={() => void decide(request.id, "APPROVE")} className="inline-flex items-center gap-1 text-[12px] font-bold text-[#0a6ed1] hover:underline disabled:opacity-50"><Check size={13} /> Aprovar</button>
                                 <span className="mx-1.5 text-stone-300">·</span>

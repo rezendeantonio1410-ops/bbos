@@ -20,7 +20,7 @@ import { primaryEmail } from "./billing-email.service";
 import { parseResendEmail, resendBlockedReason, resendDelivery, type InvoiceEmailSend } from "./invoice-email-status";
 import { mergeInternalOrderChannel } from "./internal-order-channel";
 import { Prisma, UserRole } from "@bbos/database";
-import { calculateSalesLineDiscount } from "@bbos/shared";
+import { calculateSalesLineDiscount, SELLER_DISCOUNT_AUTO_PERCENT, SELLER_DISCOUNT_MAX_PERCENT, sellerDiscountDecision } from "@bbos/shared";
 import {
   SalesOrdersService,
   type CreateSalesOrderInput,
@@ -49,6 +49,7 @@ import { QUANTITY_CORRECTABLE_STATUSES, parseQuantityCorrection, planQuantityCor
 import { parseDueDateChange, RESCHEDULABLE_RECEIVABLE } from "./receivable-due-date-change";
 import { parseDeliveryDateChange, RESCHEDULABLE_DELIVERY } from "./delivery-date-change";
 import { SalesOrderTermApprovalService } from "./sales-order-term-approval.service";
+import { MobileNotificationService } from "./mobile-notification.service";
 import { isDesignatedTermCreditApprover } from "./sales-order-term-approval-policy";
 import {
   assertCustomerInSalesPortfolio,
@@ -103,7 +104,76 @@ export class SalesOrdersController {
     private readonly shipment: MelhorEnvioShipmentService,
     private readonly blingCatalogSync: BlingCatalogSyncService,
     private readonly termApprovals: SalesOrderTermApprovalService,
+    private readonly mobileNotifications: MobileNotificationService,
   ) {}
+
+  /** Aviso rápido no celular da Suzi e do José: desconto acima de 8% esperando. */
+  private async notifyDiscountApprovers(
+    companyId: string,
+    orderId: string,
+    sellerName: string,
+    discountPercent: number,
+  ) {
+    try {
+      const [order]: any[] = await this.salesOrders.database.$queryRawUnsafe(
+        `SELECT so.code, c.name AS "customerName" FROM "SalesOrder" so JOIN "Customer" c ON c.id=so."customerId" WHERE so.id=$1 AND so."companyId"=$2`,
+        orderId,
+        companyId,
+      );
+      const users = await this.salesOrders.database.user.findMany({
+        where: { companyId, active: true, role: { in: [UserRole.ADMIN, UserRole.EXECUTIVE] } },
+        select: { id: true, name: true, email: true, role: true },
+      });
+      const approvers = users.filter(isDesignatedTermCreditApprover);
+      const pct = discountPercent.toLocaleString("pt-BR", { maximumFractionDigits: 2 });
+      await this.mobileNotifications.queue({
+        companyId,
+        userIds: approvers.map((user) => user.id),
+        idempotencyKey: `discount-approval:${orderId}:${Date.now()}`,
+        type: "SALES_DISCOUNT_APPROVAL",
+        title: `Desconto de ${pct}% para aprovar`,
+        message: `${sellerName} pediu ${pct}% no pedido ${order?.code ?? ""}${order?.customerName ? ` (${order.customerName})` : ""}. Toque para aprovar ou recusar.`,
+        href: `/pedidos?pedido=${encodeURIComponent(orderId)}`,
+        entityType: "SALES_ORDER",
+        entityId: orderId,
+      });
+    } catch {
+      // O aviso não pode travar o pedido.
+    }
+  }
+
+  /** Avisa o vendedor quando Suzi/José decidem o desconto. */
+  private async notifyDiscountDecision(
+    companyId: string,
+    orderId: string,
+    requestedById: string | null,
+    approved: boolean,
+    discountPercent: number,
+    deciderName: string,
+  ) {
+    if (!requestedById) return;
+    try {
+      const [order]: any[] = await this.salesOrders.database.$queryRawUnsafe(
+        `SELECT code FROM "SalesOrder" WHERE id=$1 AND "companyId"=$2`,
+        orderId,
+        companyId,
+      );
+      const pct = discountPercent.toLocaleString("pt-BR", { maximumFractionDigits: 2 });
+      await this.mobileNotifications.queue({
+        companyId,
+        userIds: [requestedById],
+        idempotencyKey: `discount-decision:${orderId}:${Date.now()}`,
+        type: "SALES_DISCOUNT_DECISION",
+        title: approved ? `Desconto de ${pct}% aprovado` : `Desconto de ${pct}% recusado`,
+        message: `${deciderName} ${approved ? "aprovou" : "recusou"} o desconto do pedido ${order?.code ?? ""}.`,
+        href: `/pedidos?pedido=${encodeURIComponent(orderId)}`,
+        entityType: "SALES_ORDER",
+        entityId: orderId,
+      });
+    } catch {
+      // Sem aviso, a decisão continua valendo.
+    }
+  }
 
   private async actor(request: any) {
     const actor = await this.auth.resolve(this.auth.readToken(request));
@@ -317,7 +387,9 @@ export class SalesOrdersController {
       quantity,
       totalAmount: roundMoney(price.officialUnitPrice * quantity),
       discountPolicy: {
-        maxRequestPercent: price.maxRequestDiscountPercent,
+        // Vendedor: até 8% vale na hora, até 11% com aprovação (política fixa).
+        maxRequestPercent: SELLER_DISCOUNT_MAX_PERCENT,
+        autoApprovePercent: SELLER_DISCOUNT_AUTO_PERCENT,
         maxApprovalPercent: price.maxApprovalDiscountPercent,
         minimumPrice: price.minimumPrice,
         minimumMarginPercent: price.minimumMarginPercent,
@@ -453,7 +525,7 @@ export class SalesOrdersController {
         maxDiscountPercent:
           actor.role === UserRole.ADMIN || actor.role === UserRole.EXECUTIVE
             ? null
-            : price.maxRequestDiscountPercent,
+            : SELLER_DISCOUNT_MAX_PERCENT,
         minimumPrice: isSample ? null : price.minimumPrice,
         unitCost: isSample ? null : price.unitCost,
         minimumMarginPercent: isSample ? null : price.minimumMarginPercent,
@@ -463,7 +535,8 @@ export class SalesOrdersController {
       const effectiveUnitPrice =
         negotiated.discountAmount > 0 &&
         actor.role !== UserRole.ADMIN &&
-        actor.role !== UserRole.EXECUTIVE
+        actor.role !== UserRole.EXECUTIVE &&
+        sellerDiscountDecision(negotiated.discountPercent) !== "AUTO"
           ? price.officialUnitPrice
           : negotiated.finalUnitPrice;
       subtotalCents += isSample
@@ -1281,16 +1354,21 @@ export class SalesOrdersController {
           : item.negotiatedUnitPrice,
         maxDiscountPercent: canApproveDiscount
           ? null
-          : price.maxRequestDiscountPercent,
+          : SELLER_DISCOUNT_MAX_PERCENT,
         minimumPrice: isSample ? null : price.minimumPrice,
         unitCost: isSample ? null : price.unitCost,
         minimumMarginPercent: isSample ? null : price.minimumMarginPercent,
         minimumRoiPercent: isSample ? null : price.minimumRoiPercent,
       });
       if (!negotiated.valid) throw new BadRequestException(negotiated.message);
-      const discountStatus = canApproveDiscount ? "APPROVED" : "PENDING";
+      // Até 8% o desconto do vendedor vale na hora; acima, espera Suzi/José.
+      const autoDiscount =
+        !canApproveDiscount &&
+        sellerDiscountDecision(negotiated.discountPercent) === "AUTO";
+      const discountStatus =
+        canApproveDiscount || autoDiscount ? "APPROVED" : "PENDING";
       const effectiveUnitPrice =
-        negotiated.discountAmount > 0 && !canApproveDiscount
+        negotiated.discountAmount > 0 && discountStatus === "PENDING"
           ? price.officialUnitPrice
           : negotiated.finalUnitPrice;
       if (!isSample && negotiated.discountAmount > 0) {
@@ -1336,7 +1414,9 @@ export class SalesOrdersController {
           discountAuthorizedBy:
             negotiated.discountAmount > 0 && canApproveDiscount
               ? actor.name
-              : null,
+              : negotiated.discountAmount > 0 && autoDiscount
+                ? `Política de até ${SELLER_DISCOUNT_AUTO_PERCENT}% (${actor.name})`
+                : null,
           currency: price.currency,
           salesChannelId: price.salesChannelId,
           salesChannelName: price.salesChannelName,
@@ -1711,7 +1791,9 @@ export class SalesOrdersController {
             approved ? actor.name : null,
             approved ? actor.role : null,
             approved
-              ? "Autorização administrativa registrada no cadastro do pedido."
+              ? actor.role === "ADMIN" || actor.role === "EXECUTIVE"
+                ? "Autorização administrativa registrada no cadastro do pedido."
+                : `Dentro da política de até ${SELLER_DISCOUNT_AUTO_PERCENT}% do vendedor.`
               : null,
           );
           recordedDiscountRequests.push({
@@ -1725,6 +1807,14 @@ export class SalesOrdersController {
           });
         }
       });
+      const pendingDiscounts = negotiatedDiscounts.filter((d) => d.status === "PENDING");
+      if (pendingDiscounts.length)
+        void this.notifyDiscountApprovers(
+          actor.companyId,
+          order.id,
+          actor.name,
+          Math.max(...pendingDiscounts.map((d) => d.discountPercent)),
+        );
     }
 
     const carrierName =
@@ -2138,11 +2228,14 @@ export class SalesOrdersController {
   @Get(":id/discount-requests")
   async discountRequests(@Param("id") id: string, @Req() request: any) {
     const actor = await this.actorForOrder(request, id);
-    return this.salesOrders.database.$queryRawUnsafe<any[]>(
+    const rows = await this.salesOrders.database.$queryRawUnsafe<any[]>(
       `SELECT * FROM "SalesDiscountRequest" WHERE "salesOrderId"=$1 AND "companyId"=$2 ORDER BY "createdAt" DESC`,
       id,
       actor.companyId,
     );
+    // Só Suzi e José decidem; os demais veem "aguardando aprovação".
+    const canDecide = isDesignatedTermCreditApprover(actor);
+    return rows.map((row) => ({ ...row, canDecide }));
   }
 
   @Post(":id/discount-request")
@@ -2189,9 +2282,9 @@ export class SalesOrdersController {
       item.customerId,
       item.productVariantId,
     );
-    if (discountPercent > price.maxRequestDiscountPercent) {
+    if (sellerDiscountDecision(discountPercent) === "BLOCKED") {
       throw new BadRequestException(
-        `Desconto máximo solicitável nesta tabela: ${price.maxRequestDiscountPercent.toFixed(2)}%.`,
+        `Desconto máximo permitido: ${SELLER_DISCOUNT_MAX_PERCENT}%.`,
       );
     }
     const requestedUnitPrice = roundMoney(
@@ -2259,6 +2352,7 @@ export class SalesOrdersController {
       actor.name,
       actor.role,
     );
+    void this.notifyDiscountApprovers(actor.companyId, id, actor.name, discountPercent);
     return {
       id: requestId,
       status: "PENDING",
@@ -2279,9 +2373,9 @@ export class SalesOrdersController {
     @Body() body: { decision: "APPROVE" | "REJECT"; note?: string },
   ) {
     const actor = await this.actor(request);
-    if (!["ADMIN", "EXECUTIVE"].includes(actor.role)) {
+    if (!isDesignatedTermCreditApprover(actor)) {
       throw new UnauthorizedException(
-        "A aprovação de desconto é restrita à administração/diretoria.",
+        "A aprovação de desconto é da Suzi ou do José.",
       );
     }
     const rows = await this.salesOrders.database.$queryRawUnsafe<any[]>(
@@ -2304,13 +2398,13 @@ export class SalesOrdersController {
     if (discount.status !== "PENDING")
       throw new BadRequestException("Esta solicitação já foi decidida.");
     const approve = body.decision === "APPROVE";
-    if (
-      approve &&
-      Number(discount.discountPercent) >
-        Number(discount.maxApprovalDiscountPercent ?? 0)
-    ) {
+    const approvalCeiling = Math.max(
+      Number(discount.maxApprovalDiscountPercent ?? 0),
+      SELLER_DISCOUNT_MAX_PERCENT,
+    );
+    if (approve && Number(discount.discountPercent) > approvalCeiling + 0.0005) {
       throw new BadRequestException(
-        `A tabela permite aprovação somente até ${Number(discount.maxApprovalDiscountPercent ?? 0).toFixed(2)}%.`,
+        `Aprovação permitida somente até ${approvalCeiling.toLocaleString("pt-BR", { maximumFractionDigits: 2 })}%.`,
       );
     }
     if (approve && discount.orderStatus !== "DRAFT")
@@ -2351,6 +2445,14 @@ export class SalesOrdersController {
         String(body.note ?? "").trim() || null,
       );
     });
+    void this.notifyDiscountDecision(
+      actor.companyId,
+      id,
+      discount.requestedById ?? null,
+      approve,
+      Number(discount.discountPercent),
+      actor.name,
+    );
     return { ok: true, status: approve ? "APPROVED" : "REJECTED" };
   }
 
