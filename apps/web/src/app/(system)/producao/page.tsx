@@ -71,6 +71,25 @@ const status: Record<
   blocked: { label: "Bloqueada", tone: "danger" },
   cancelled: { label: "Cancelada", tone: "danger" },
 };
+/**
+ * Desde o empacotamento direto pelo pedido de venda, o café sai do granel da
+ * OP sem passar pela "conclusão" da OP. Para a lista não mostrar "Empacotado:
+ * 0 kg" e "Torrada" para sempre, o que já saiu do granel conta como empacotado.
+ */
+const bulkProgress = (order: ProductionOrderView) => {
+  const roasted = order.costs.roastedOutputKg;
+  const hasWip = (order.wipProducedKg ?? 0) > 0.001;
+  const packedKg = Math.max(order.costs.finishedOutputKg, hasWip ? order.wipConsumedKg ?? 0 : 0);
+  const bulkKg = hasWip ? order.wipPhysicalKg ?? 0 : Math.max(0, roasted - order.costs.finishedOutputKg);
+  let badge: { label: string; tone: "neutral" | "success" | "warning" | "danger" } | null = null;
+  if (order.status === "roasted" || order.status === "packaging") {
+    if (hasWip && bulkKg <= 0.01) badge = { label: "Toda empacotada", tone: "success" };
+    else if (packedKg > 0.01) badge = { label: "Em uso pelos pedidos", tone: "warning" };
+    else badge = { label: "Torrada · aguardando embalagem", tone: "warning" };
+  }
+  return { packedKg, bulkKg, badge };
+};
+
 const field =
   "mt-2 w-full rounded-xl border border-stone-200 bg-white px-3 py-2.5 text-sm outline-none focus:border-forest-700";
 
@@ -319,6 +338,9 @@ const mapProductionOrder = (
     costs,
     wipAvailableKg: Number(row.wipAvailableKg ?? 0),
     wipAvailableCost: Number(row.wipAvailableCost ?? 0),
+    wipPhysicalKg: Number(row.wipPhysicalKg ?? 0),
+    wipConsumedKg: Number(row.wipConsumedKg ?? 0),
+    wipProducedKg: Number(row.wipProducedKg ?? 0),
     resourceUsages: resourceUsages.map((item) => {
       const resource = item.resource as Record<string, unknown> | undefined;
       return {
@@ -2021,8 +2043,8 @@ function OrderDrawer({
         <div className="flex items-start justify-between">
           <div>
             <div className="flex items-center gap-2">
-              <Badge tone={status[order.status].tone}>
-                {status[order.status].label}
+              <Badge tone={(bulkProgress(order).badge ?? status[order.status]).tone}>
+                {(bulkProgress(order).badge ?? status[order.status]).label}
               </Badge>
               <span className="text-xs text-stone-400">{order.code}</span>
             </div>
@@ -2497,11 +2519,13 @@ export default function ProductionPage() {
     const producedTodayKg = orders
       .filter((order) => order.completedAt?.slice(0, 10) === today)
       .reduce((sum, order) => sum + order.producedQuantity, 0);
+    // OP cujo granel já saiu todo para os pedidos não está mais "aberta".
+    const fullyPacked = (order: ProductionOrderView) => bulkProgress(order).badge?.label === "Toda empacotada";
     const openOrders = orders.filter(
-      (order) => !["completed", "cancelled"].includes(order.status),
+      (order) => !["completed", "cancelled"].includes(order.status) && !fullyPacked(order),
     ).length;
     const inProgressOrders = orders.filter((order) =>
-      ["in-production", "roasted", "packaging"].includes(order.status),
+      ["in-production", "roasted", "packaging"].includes(order.status) && !fullyPacked(order),
     ).length;
     const monthOrders = orders.filter((order) =>
       order.plannedAt.startsWith(month),
@@ -2837,8 +2861,8 @@ export default function ProductionPage() {
                   <div className="min-w-56">
                     <p className="text-base font-bold">{roastTitle(order)}</p>
                     <div className="mt-1 flex items-center gap-2">
-                      <Badge tone={status[order.status].tone}>
-                        {status[order.status].label}
+                      <Badge tone={(bulkProgress(order).badge ?? status[order.status]).tone}>
+                        {(bulkProgress(order).badge ?? status[order.status]).label}
                       </Badge>
                       <span className="text-xs text-stone-400">{order.code}</span>
                     </div>
@@ -2859,8 +2883,13 @@ export default function ProductionPage() {
                         {number.format(order.costs.roastedOutputKg)} kg
                       </p>
                       <small className="mt-1 block text-stone-500">
-                        Empacotado: {number.format(order.costs.finishedOutputKg)} kg
+                        Empacotado: {number.format(bulkProgress(order).packedKg)} kg
                       </small>
+                      {order.costs.roastedOutputKg > 0 && (
+                        <small className="block text-stone-500">
+                          A granel: {number.format(bulkProgress(order).bulkKg)} kg
+                        </small>
+                      )}
                     </span>
                     <span>
                       <small className="text-stone-400">Responsável</small>

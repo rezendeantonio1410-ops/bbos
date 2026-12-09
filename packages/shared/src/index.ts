@@ -665,6 +665,12 @@ export type ProductionOrderView = {
   packaging?: PackagingRecord;
   costs: ProductionCostInput;
   wipAvailableKg?: number;
+  /** Café torrado a granel que ainda está fisicamente na ordem (inclui reservado). */
+  wipPhysicalKg?: number;
+  /** Café torrado a granel que já saiu da ordem: empacotado pela OP ou pelos pedidos. */
+  wipConsumedKg?: number;
+  /** Total que entrou no granel desta ordem (soma das torras com lote WIP). */
+  wipProducedKg?: number;
   wipAvailableCost?: number;
   resourceUsages?: ProductionResourceUsageRecord[];
   traceability: Array<{
