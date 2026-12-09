@@ -121,7 +121,7 @@ export default function ConduzirAulaPage() {
           <LearningCurve points={data.learning} big={big} />
         </div>
       )}
-      {stage >= FINAL && <p className={big ? "text-4xl font-bold" : "text-lg"}>A turma está vendo o perfil e pode abrir o <b>relatório ilustrado</b>. {data.answeredByStage[FINAL - 1] ?? 0} de {data.participants} montaram o ranking.</p>}
+      {stage >= FINAL && <p className={big ? "text-4xl font-bold" : "text-lg"}>A turma está vendo o perfil e pode abrir o <b>relatório de experiência sensorial</b>. {data.answeredByStage[FINAL - 1] ?? 0} de {data.participants} montaram o ranking.</p>}
     </>
   );
 

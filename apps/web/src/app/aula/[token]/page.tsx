@@ -360,7 +360,7 @@ function Final({ token, participantId, result }: { token: string; participantId:
           <div className="mt-2 space-y-2">{result.coffees.map((c) => <div key={c.code} className="flex gap-2 rounded-xl bg-stone-50 p-2.5 text-[13px]"><CoffeeDot code={c.code} size={24} /><div><b>{c.name ?? `Café ${c.code}`}</b><p className="text-stone-600">{[c.origin, c.process].filter(Boolean).join(" · ")}</p>{c.notes && <p className="mt-0.5 text-stone-500">{c.notes}</p>}</div></div>)}</div>
         </div>
       )}
-      <a href={`/aula/${token}/relatorio?p=${encodeURIComponent(participantId)}`} className="mt-6 block w-full rounded-2xl p-4 text-center text-base font-bold text-white" style={{ background: INK }}>Ver meu relatório ilustrado</a>
+      <a href={`/aula/${token}/relatorio?p=${encodeURIComponent(participantId)}`} className="mt-6 block w-full rounded-2xl p-4 text-center text-base font-bold text-white" style={{ background: INK }}>Ver meu relatório de experiência sensorial</a>
       <p className="mt-2 text-center text-xs text-stone-500">Dá para salvar em PDF e compartilhar.</p>
     </section>
   );
