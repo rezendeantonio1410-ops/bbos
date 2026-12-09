@@ -219,21 +219,21 @@ export const KIT_ITEMS = [
 export const MIX_EXPERIMENTS = [
   {
     key: "saltBitter" as const, title: "Experimento 1 · sal no amargo", emojis: "🧂+🫖",
-    doIt: "Ponha uma pitada de sal (1º sachê) no copinho 4, o chá preto, e prove.",
+    doIt: "Coloque uma pitada de sal (1º sachê) no copinho 4, o chá preto, e prove.",
     question: "O amargo ficou…",
     options: [{ key: "weaker", label: "Mais fraco" }, { key: "same", label: "Igual" }, { key: "stronger", label: "Mais forte" }],
     expected: "weaker", explain: "O sal “desliga” parte do amargo. É o truque da pitada de sal no café amargo.",
   },
   {
     key: "saltSweet" as const, title: "Experimento 2 · sal no doce", emojis: "🧂+🍯",
-    doIt: "Ponha uma pitadinha de sal (2º sachê) no copinho 1, a água com açúcar, e prove.",
+    doIt: "Coloque uma pitadinha de sal (2º sachê) no copinho 1, a água com açúcar, e prove.",
     question: "O doce ficou…",
     options: [{ key: "sweeter", label: "Mais gostoso" }, { key: "same", label: "Igual" }, { key: "less", label: "Menos doce" }],
     expected: "sweeter", explain: "Um pouquinho de sal realça o doce: é o segredo do caramelo salgado e da melancia com sal.",
   },
   {
     key: "sugarAcid" as const, title: "Experimento 3 · açúcar no ácido", emojis: "🍯+🍋",
-    doIt: "Ponha o sachê de açúcar no copinho 2, a água com limão, e prove.",
+    doIt: "Coloque o sachê de açúcar no copinho 2, a água com limão, e prove.",
     question: "O ácido ficou…",
     options: [{ key: "softer", label: "Mais suave" }, { key: "same", label: "Igual" }, { key: "stronger", label: "Mais forte" }],
     expected: "softer", explain: "O açúcar suaviza o ácido. Por isso o açúcar no café esconde a acidez de fruta.",
@@ -247,7 +247,7 @@ export const MODULATION_CARDS = [
   { emoji: "🍮🧂", question: "Por que todo mundo ama caramelo salgado?", answer: "O sal realça o doce e tira o enjoativo.", rule: "sal equilibra o doce" },
   { emoji: "☕🧂", question: "Café amargo demais + uma pitadinha de sal?", answer: "O amargo diminui. Truque antigo de cozinheiro (e de vó).", rule: "sal diminui o amargo" },
   { emoji: "🍋🍯", question: "Limonada sem açúcar ou com açúcar?", answer: "Com açúcar o ácido fica suave e equilibrado.", rule: "doce suaviza o ácido" },
-  { emoji: "🍅🍬", question: "Por que se põe uma pitada de açúcar no molho de tomate?", answer: "Para quebrar a acidez do tomate.", rule: "doce suaviza o ácido" },
+  { emoji: "🍅🍬", question: "Por que se coloca uma pitada de açúcar no molho de tomate?", answer: "Para quebrar a acidez do tomate.", rule: "doce suaviza o ácido" },
 ];
 
 /** Gostou? 4 = amei ... 1 = não é pra mim. */
@@ -270,7 +270,7 @@ export const howtoLabel = (key: string) => HOWTO_GROUPS.flatMap((g) => g.options
 export const HOWTO_TIP: Record<string, string> = {
   puro: "Puro: 1 colher de sopa cheia (≈10 g) para 150 ml de água quase fervendo. Prove morno.",
   leite: "Com leite: passe o café um pouco mais forte (12 g para 150 ml) para o sabor não sumir no leite.",
-  acucar: "Com açúcar: comece com metade do que você costuma pôr. Vai sentir mais o café.",
+  acucar: "Com açúcar: comece com metade do que você costuma colocar. Vai sentir mais o café.",
   gelado: "Gelado: passe com metade da água e complete com gelo na hora. Fica forte e refrescante.",
 };
 
