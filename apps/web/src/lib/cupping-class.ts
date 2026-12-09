@@ -53,8 +53,11 @@ export const BODY_TEXTURES: Descriptor[] = [
   { key: "aspero", label: "Áspero / seco", icon: "sharp" },
 ];
 
+export type StageKind = "tastes" | "mixes" | "aroma" | "acidity" | "sweetness" | "body" | "liking" | "howto" | "ranking";
+
 export type StageContent = {
   key: string;
+  kind: StageKind;
   title: string;
   short: string;
   subtitle: string;
@@ -73,44 +76,62 @@ export type StageContent = {
 
 export const STAGES: StageContent[] = [
   {
-    key: "fragrance", short: "Cheiro do pó", title: "Cheire o café antes da água", subtitle: "Etapa 1 · fragrância", image: `${S}/aroma/stages/fragrancia-seca.webp`,
+    key: "tastes", kind: "tastes", short: "Os 5 gostos", title: "Prove os copinhos", subtitle: "Etapa 1 · os 5 gostos",
+    simple: "A língua sente só 5 gostos: doce, ácido, salgado, amargo e umami. Todo o resto do sabor vem do nariz.",
+    steps: ["Prove um copinho de cada vez", "Tome um gole de água entre um e outro", "Marque cada copinho que provou"],
+    scale: ["", ""], notesTitle: "", notes: [],
+    fact: "A língua inteira sente os 5 gostos. Aquele “mapa da língua” dos livros antigos é um mito.",
+    practice: "Monte os 4 copinhos em casa (açúcar, limão, sal e chá preto forte) e prove de olhos fechados. Peça para alguém trocar a ordem.",
+    hostTip: "Um copinho por vez, com água entre eles. O umami a gente só explica: parmesão, tomate maduro, cogumelo.",
+  },
+  {
+    key: "mixes", kind: "mixes", short: "Juntando gostos", title: "Quando os gostos se juntam", subtitle: "Etapa 2 · juntando gostos",
+    simple: "Um gosto muda o outro. Um pouco de sal diminui o amargo, e o açúcar suaviza o ácido.",
+    steps: ["Ponha uma pitada do sachê de sal no copinho 4 (chá preto) e prove", "Ponha um pouco do sachê de açúcar no copinho 2 (limão) e prove", "Conte o que mudou"],
+    scale: ["", ""], notesTitle: "", notes: [],
+    fact: "Cozinheiros usam isso o tempo todo: pitada de sal no doce, limão na salada, açúcar no molho de tomate.",
+    practice: "Faça uma limonada sem açúcar, prove, e depois adoce aos poucos. Repare quando a acidez fica gostosa.",
+    hostTip: "Mostre o resultado da turma: quase todo mundo sente o sal “apagar” o amargo.",
+  },
+  {
+    key: "fragrance", kind: "aroma", short: "Cheiro do pó", title: "Cheire o café antes da água", subtitle: "Etapa 3 · cheiro do pó", image: `${S}/aroma/stages/fragrancia-seca.webp`,
     simple: "É o cheiro do café ainda em pó, antes de passar. Os provadores chamam de fragrância.",
-    steps: ["Abra o pacote ou ponha uma colher de pó num copo", "Aproxime o nariz e dê 3 cheiradas curtas", "Pense: isso me lembra o quê?"],
+    steps: ["Aproxime o nariz do pó", "Dê 3 cheiradas curtas", "Pense: isso me lembra o quê?"],
     scale: ["fraco", "forte"], notesTitle: "Me lembra...", notes: AROMA_NOTES,
     fact: "Boa parte do que chamamos de sabor, na verdade, é cheiro. Por isso, gripado, tudo fica sem graça.",
     practice: "Abra o armário e cheire de olhos fechados: canela, chocolate, castanha, mel. Depois cheire o pó de café e compare.",
-    hostTip: "Aqui não existe certo ou errado: só intensidade e memória.",
+    hostTip: "Aqui não existe certo ou errado: vale a sua memória.",
   },
   {
-    key: "aroma", short: "Cheiro da xícara", title: "Agora cheire a xícara", subtitle: "Etapa 2 · aroma", image: `${S}/aroma/stages/aroma-crosta.webp`,
+    key: "aroma", kind: "aroma", short: "Cheiro da xícara", title: "Agora cheire a xícara", subtitle: "Etapa 4 · cheiro da xícara", image: `${S}/aroma/stages/aroma-crosta.webp`,
     simple: "É o cheiro do café já passado, quente na xícara. A água quente solta cheiros novos.",
-    steps: ["Segure a xícara perto do nariz", "Cheire o vapor com calma", "Compare com o cheiro do pó: mudou?"],
+    steps: ["Segure a xícara perto do nariz", "Cheire o vapor com calma", "Mudou em relação ao pó?"],
     scale: ["fraco", "forte"], notesTitle: "Agora me lembra...", notes: AROMA_NOTES,
     fact: "A água quente libera cheiros que não aparecem no pó seco.",
     practice: "Cheire o pó e, logo depois, o café passado. Anote uma coisa que apareceu só na xícara.",
     hostTip: "Peça para comparar com o cheiro do pó: o que mudou?",
   },
   {
-    key: "flavor", short: "Sabor", title: "Tome um gole com barulho", subtitle: "Etapa 3 · sabor",
-    simple: "Sabor é o gosto na boca somado ao cheiro que sobe da boca para o nariz.",
-    steps: ["Espere amornar (quente demais esconde o sabor)", "Puxe um gole com barulho, como sopa quente", "Solte o ar pelo nariz depois de engolir"],
+    key: "flavor", kind: "aroma", short: "Sabor", title: "Tome um gole com barulho", subtitle: "Etapa 5 · sabor",
+    simple: "Sabor é o gosto na língua (os copinhos!) somado ao cheiro que sobe da boca para o nariz.",
+    steps: ["Espere amornar um pouco", "Puxe um gole com barulho, como sopa quente", "Solte o ar pelo nariz depois de engolir"],
     scale: ["fraco", "forte"], notesTitle: "O gosto lembra...", notes: AROMA_NOTES,
     fact: "O gole com barulho espalha o café pela boca e leva o cheiro até o nariz por dentro.",
     practice: "Tape o nariz e coma uma bala de fruta: quase não tem sabor. Solte o nariz: o sabor aparece. Isso é o nariz de dentro.",
     hostTip: "Lembre: sabor = gosto na língua + cheiro pelo nariz.",
   },
   {
-    key: "acidity", short: "Acidez", title: "Dá água na boca?", subtitle: "Etapa 4 · acidez",
-    simple: "Acidez boa é aquela sensação de fruta que dá água na boca. Não é azedo nem queimação no estômago.",
-    steps: ["Tome um gole e espere 2 segundos", "Sinta as laterais da língua: encheu de saliva?", "Escolha a fruta que mais parece"],
-    scale: ["pouca", "muita"], notesTitle: "Parece com qual?", notes: ACID_TYPES,
+    key: "acidity", kind: "acidity", short: "Dá água na boca?", title: "Dá água na boca?", subtitle: "Etapa 6 · acidez",
+    simple: "Lembra do copinho 2, do limão? No café, esse ácido aparece mais suave, como fruta, e dá água na boca.",
+    steps: ["Tome um gole e espere 2 segundos", "Encheu a boca de saliva, como no copinho 2?", "Escolha a fruta que mais parece"],
+    scale: ["pouca", "muita"], notesTitle: "Parece com qual fruta?", notes: ACID_TYPES,
     fact: "Acidez boa é brilho, não azedo. Cafés de torra mais clara guardam mais dessa acidez de fruta.",
     practice: "Prove, um depois do outro, um gole de suco de laranja, um pedaço de maçã verde, uma uva e uma colher de iogurte. Cada um tem um tipo de acidez.",
-    hostTip: "Mostre os 6 tipos com exemplos: limão, maçã verde, uva, iogurte, refrigerante, vinagre.",
+    hostTip: "Compare com o copinho 2: o café tem um ácido bem mais suave e frutado.",
   },
   {
-    key: "sweetness", short: "Doçura", title: "Onde está o doce?", subtitle: "Etapa 5 · doçura",
-    simple: "Mesmo sem açúcar, um bom café parece um pouco doce. Esse doce vem do próprio grão.",
+    key: "sweetness", kind: "sweetness", short: "Doçura", title: "Onde está o doce?", subtitle: "Etapa 7 · doçura",
+    simple: "Lembra do copinho 1? Mesmo sem açúcar, um bom café parece um pouco doce. Esse doce vem do próprio grão.",
     steps: ["Deixe o café esfriar mais um pouco", "Tome um gole devagar", "Pense: que doce isso lembra?"],
     scale: ["pouca", "muita"], notesTitle: "Lembra qual doce?", notes: SWEET_NOTES,
     fact: "O café não tem açúcar adicionado: o doce vem dos açúcares do grão que viram caramelo na torra.",
@@ -118,33 +139,123 @@ export const STAGES: StageContent[] = [
     hostTip: "Doçura costuma aparecer mais quando o café esfria um pouco.",
   },
   {
-    key: "body", short: "Corpo", title: "É leve ou encorpado?", subtitle: "Etapa 6 · corpo",
+    key: "body", kind: "body", short: "Corpo", title: "É leve ou encorpado?", subtitle: "Etapa 8 · corpo",
     simple: "Corpo é o peso do café na boca: leve como água ou cheio como leite integral.",
     steps: ["Segure o gole na boca por 2 segundos", "Passe a língua no céu da boca", "Parece água, leite ou creme?"],
     scale: ["leve", "encorpado"], notesTitle: "Na boca parece...", notes: BODY_TEXTURES,
     fact: "Corpo é sensação, não gosto: os óleos naturais do café dão a impressão de peso.",
     practice: "Tome um gole de água, depois de leite desnatado e de leite integral. Sinta a diferença de peso na língua.",
-    hostTip: "Use a comparação água → leite desnatado → leite integral → creme.",
+    hostTip: "Use a comparação: água do copo → leite → creme.",
   },
   {
-    key: "aftertaste", short: "Finalização", title: "O que fica depois de engolir?", subtitle: "Etapa 7 · finalização",
-    simple: "É o gosto que fica na boca depois de engolir. Quanto mais tempo fica (e agradável), melhor.",
+    key: "aftertaste", kind: "aroma", short: "O que fica", title: "O que fica depois de engolir?", subtitle: "Etapa 9 · o que fica",
+    simple: "É o gosto que fica na boca depois de engolir. Lembra do copinho 4? Aqui o amargo, se aparecer, deve ser gostoso, como chocolate.",
     steps: ["Engula o gole", "Respire pelo nariz", "Conte quantos segundos o gosto fica"],
-    scale: ["curta", "longa"], notesTitle: "O que ficou na boca?", notes: AROMA_NOTES,
+    scale: ["curto", "longo"], notesTitle: "O que ficou na boca?", notes: AROMA_NOTES,
     fact: "Um gosto que fica muito tempo e é agradável é um dos sinais de café de qualidade.",
     practice: "Depois do café, conte os segundos até o gosto sumir. Faça o mesmo com outro café e compare.",
-    hostTip: "Peça para contarem os segundos em voz alta (ou no chat).",
+    hostTip: "Peça para contarem os segundos em voz alta.",
   },
   {
-    key: "favorite", short: "Preferido", title: "Qual você levaria para casa?", subtitle: "Etapa 8 · preferido",
-    simple: "Agora vale só o seu gosto. Não há resposta errada.",
-    steps: ["Prove os 4 mais uma vez", "Toque do favorito ao menos preferido", "Sem pensar demais"],
+    key: "liking", kind: "liking", short: "Gostou?", title: "Você gostou?", subtitle: "Etapa 10 · gostou?",
+    simple: "Agora vale só o seu gosto. Escolha uma carinha para cada café.",
+    steps: ["Prove cada café mais uma vez", "Escolha a carinha", "Sem pensar demais"],
     scale: ["", ""], notesTitle: "", notes: [],
     fact: "Gosto pessoal e qualidade técnica são coisas diferentes, e as duas importam.",
+    practice: "Ofereça dois cafés para alguém de casa e pergunte qual a pessoa prefere, e por quê.",
+    hostTip: "Mostre no telão a carinha mais escolhida de cada café.",
+  },
+  {
+    key: "howto", kind: "howto", short: "Como eu tomaria", title: "Como você tomaria?", subtitle: "Etapa 11 · como eu tomaria",
+    simple: "Cada café combina com um momento. Escolha quando, como e com o que você tomaria.",
+    steps: ["Pense no seu dia a dia", "Marque quantas opções quiser", "Faça para cada café"],
+    scale: ["", ""], notesTitle: "", notes: [],
+    fact: "Cafés com mais acidez costumam ir bem gelados ou com fruta; os de chocolate, com leite e bolo.",
+    practice: "Prepare seu café favorito do jeito que você marcou e veja se combina mesmo.",
+    hostTip: "Pergunte: alguém colocaria leite? Quem tomaria gelado?",
+  },
+  {
+    key: "favorite", kind: "ranking", short: "Qual levaria", title: "Qual você levaria para casa?", subtitle: "Etapa 12 · qual levaria",
+    simple: "Coloque os cafés em ordem, do que você mais levaria para casa ao que menos levaria.",
+    steps: ["Prove mais uma vez, se quiser", "Toque do favorito ao menos preferido", "Sem pensar demais"],
+    scale: ["", ""], notesTitle: "", notes: [],
+    fact: "Não há resposta errada: o melhor café é o que você gosta de tomar.",
     practice: "Sirva seu favorito para alguém de casa e conte o que você aprendeu hoje.",
     hostTip: "Antes de revelar, pergunte: alguém mudou de ideia durante a aula?",
   },
 ];
+
+/** Etapas de prova sensorial (força 1-5 + notas). */
+export const SENSORY_STAGES = STAGES.filter((s) => ["aroma", "acidity", "sweetness", "body"].includes(s.kind));
+
+/* ---------- Kit, copinhos e escolhas da apreciação ---------- */
+
+/** Os 4 copinhos numerados do kit. O umami só é explicado. */
+export const CUPS = [
+  { n: 1, taste: "doce", label: "Água + açúcar", emoji: "🍯", color: "#e9a23b", feel: "Gostoso logo de cara. É o gosto de energia." },
+  { n: 2, taste: "acido", label: "Água + limão", emoji: "🍋", color: "#c9b400", feel: "Dá água na boca e refresca." },
+  { n: 3, taste: "salgado", label: "Água + sal", emoji: "🧂", color: "#5b6b7a", feel: "Pouquinho realça os outros gostos." },
+  { n: 4, taste: "amargo", label: "Chá preto forte", emoji: "🫖", color: "#6b4a3a", feel: "Estranho no começo; em equilíbrio, dá estrutura." },
+] as const;
+
+export const TASTE_LABEL: Record<string, string> = { doce: "Doce", acido: "Ácido", salgado: "Salgado", amargo: "Amargo", umami: "Umami" };
+export const TASTE_EMOJI: Record<string, string> = { doce: "🍯", acido: "🍋", salgado: "🧂", amargo: "🫖", umami: "🍅" };
+
+export const UMAMI_EXAMPLES = [
+  { emoji: "🧀", label: "Parmesão" },
+  { emoji: "🍅", label: "Tomate maduro" },
+  { emoji: "🍄", label: "Cogumelo" },
+  { emoji: "🍲", label: "Caldo" },
+];
+
+export const KIT_ITEMS = [
+  { key: "cafes", emoji: "☕", label: "4 cafés com nome" },
+  { key: "copinhos", emoji: "🥤", label: "4 copinhos numerados (1 a 4)" },
+  { key: "saches", emoji: "🧂", label: "1 sachê de sal e 1 de açúcar" },
+  { key: "agua", emoji: "💧", label: "1 copo de água" },
+  { key: "xicara", emoji: "🍵", label: "1 xícara" },
+];
+
+export const MIX_EXPERIMENTS = [
+  {
+    key: "saltBitter" as const, title: "Experimento 1 · sal no amargo", emojis: "🧂 + 🫖",
+    doIt: "Ponha uma pitada do sachê de sal no copinho 4 (chá preto) e prove.",
+    question: "O amargo ficou…",
+    options: [{ key: "weaker", label: "Mais fraco" }, { key: "same", label: "Igual" }, { key: "stronger", label: "Mais forte" }],
+    expected: "weaker", explain: "O sal “desliga” parte do amargo. É o truque da pitada de sal no café amargo.",
+  },
+  {
+    key: "sugarAcid" as const, title: "Experimento 2 · açúcar no ácido", emojis: "🍯 + 🍋",
+    doIt: "Ponha um pouco do sachê de açúcar no copinho 2 (limão) e prove.",
+    question: "O ácido ficou…",
+    options: [{ key: "softer", label: "Mais suave" }, { key: "same", label: "Igual" }, { key: "stronger", label: "Mais forte" }],
+    expected: "softer", explain: "O açúcar suaviza o ácido. Por isso o açúcar no café esconde a acidez de fruta.",
+  },
+];
+
+/** Gostou? 4 = amei ... 1 = não é pra mim. */
+export const FACES = [
+  { value: 4, emoji: "😍", label: "Amei" },
+  { value: 3, emoji: "🙂", label: "Gostei" },
+  { value: 2, emoji: "😐", label: "Tanto faz" },
+  { value: 1, emoji: "🙁", label: "Não é pra mim" },
+] as const;
+export const faceOf = (value?: number | null) => FACES.find((f) => f.value === value) ?? null;
+
+export const HOWTO_GROUPS = [
+  { key: "when" as const, title: "Quando?", options: [{ key: "manha", label: "Café da manhã", emoji: "🌅" }, { key: "almoco", label: "Depois do almoço", emoji: "🍽️" }, { key: "tarde", label: "Tarde", emoji: "☀️" }, { key: "visitas", label: "Com visitas", emoji: "👥" }] },
+  { key: "how" as const, title: "Como?", options: [{ key: "puro", label: "Puro", emoji: "☕" }, { key: "leite", label: "Com leite", emoji: "🥛" }, { key: "acucar", label: "Com açúcar", emoji: "🍬" }, { key: "gelado", label: "Gelado", emoji: "🧊" }] },
+  { key: "pairs" as const, title: "Combina com…", options: [{ key: "pao-de-queijo", label: "Pão de queijo", emoji: "🧀" }, { key: "bolo", label: "Bolo", emoji: "🍰" }, { key: "chocolate", label: "Chocolate", emoji: "🍫" }, { key: "fruta", label: "Fruta", emoji: "🍓" }, { key: "sozinho", label: "Sozinho", emoji: "✨" }] },
+];
+export const howtoLabel = (key: string) => HOWTO_GROUPS.flatMap((g) => g.options).find((o) => o.key === key);
+
+/** Dica de preparo conforme o jeito escolhido. */
+export const HOWTO_TIP: Record<string, string> = {
+  puro: "Puro: 1 colher de sopa cheia (≈10 g) para 150 ml de água quase fervendo. Prove morno.",
+  leite: "Com leite: passe o café um pouco mais forte (12 g para 150 ml) para o sabor não sumir no leite.",
+  acucar: "Com açúcar: comece com metade do que você costuma pôr. Vai sentir mais o café.",
+  gelado: "Gelado: passe com metade da água e complete com gelo na hora. Fica forte e refrescante.",
+};
 
 /** Nome que a pessoa conhece (o do pacote) ou "Café A". */
 export const coffeeLabel = (coffees: Array<{ code: string; name?: string }>, code: string) => coffees.find((c) => c.code === code)?.name || `Café ${code}`;

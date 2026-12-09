@@ -3,22 +3,23 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams } from "next/navigation";
 import { getApiBaseUrl } from "@/lib/api-url";
-import { FAMILY_LABEL, STAGES, coffeeLabel, noteOf, type StageContent } from "@/lib/cupping-class";
+import { FAMILY_LABEL, STAGES, TASTE_EMOJI, TASTE_LABEL, coffeeLabel, faceOf, howtoLabel, noteOf, type StageContent } from "@/lib/cupping-class";
 import { StageIllustration } from "@/components/cupping-class-illustrations";
-import { TasteIntro } from "@/components/cupping-class-intro";
-import { CoffeeDot, CoffeeRadar, ConfidenceNote, MiniHistogram, NoteChip, NoteImage, coffeeColor } from "@/components/cupping-class-ui";
+import { CoffeeDot, CoffeeRadar, MiniHistogram, NoteChip, NoteImage, coffeeColor } from "@/components/cupping-class-ui";
+import { HowtoInput, HowtoResult, KitChecklist, LikingInput, LikingResult, MixesInput, MixesResult, TastesInput, TastesResult, type HowtoAgg, type HowtoAnswer, type LikingAgg, type MixesAgg, type MixesAnswer, type TastesAgg, type TastesAnswer } from "@/components/cupping-class-appreciation";
 
 type CoffeeAnswer = { intensity?: number; descriptors?: string[]; text?: string };
-type Answers = Record<string, Record<string, CoffeeAnswer> | string[] | Record<string, number> | undefined> & { favorite?: string[]; confidence?: Record<string, number> };
+type Answers = { [stage: string]: unknown; favorite?: string[]; tastes?: TastesAnswer; mixes?: MixesAnswer; liking?: Record<string, number>; howto?: Record<string, HowtoAnswer> };
 type Coffee = { code: string; name?: string; origin?: string; process?: string; notes?: string };
 type State = { title: string; open: boolean; live: { stage: number; reveal: boolean; revealCoffees: boolean }; coffees: Coffee[]; participants: number };
 type StageResult = { code: string; n: number; mean: number | null; histogram: number[]; divided: boolean; descriptors: Array<{ key: string; count: number; pct: number }> };
 type RankResult = { code: string; firsts: number; firstPct: number; meanRank: number | null };
 type Result =
   | { kind: "hidden" }
-  | { kind: "stage"; stage: string; result: { answered: number; coffees: Array<StageResult | RankResult> }; mine: unknown; reference: Record<string, CoffeeAnswer | null> | null }
+  | { kind: "stage"; stage: string; result: { answered: number; coffees: Array<StageResult | RankResult> }; mine: unknown }
   | { kind: "final"; summary: Summary; coffees: Coffee[]; revealed?: boolean };
-type Summary = { family: string | null; confidence?: { levels: Array<{ level: number; stages: number; pct: number | null }>; verdict: string | null }; calibration: { pct: number | null; earned: number; possible: number }; radarStages: string[]; profile: Array<{ code: string; mine: Array<number | null>; class: Array<number | null> }>; myFavorite: string | null; classFavorite: string | null };
+type Summary = { family: string | null; radarStages: string[]; profile: Array<{ code: string; mine: Array<number | null>; class: Array<number | null> }>; myFavorite: string | null; classFavorite: string | null; myFavoriteLiking: number | null; favoriteTaste: string | null; moment: string | null };
+type StageOf<K extends string> = Extract<Result, { kind: "stage" }> & { stage: K };
 
 const INK = "#1d2d3e";
 const FINAL = STAGES.length;
@@ -115,8 +116,36 @@ export default function AulaPage() {
       {stage >= 0 && stage < FINAL && <Progress stage={stage} />}
       {error && <p className="mx-4 mt-3 rounded-xl bg-amber-50 p-2 text-center text-xs text-amber-800">{error}</p>}
       {stage < 0 && <Lobby state={state} name={name} />}
-      {content && content.key !== "favorite" && (
-        <TasteStage content={content} codes={codes} label={label} answers={(answers[content.key] as Record<string, CoffeeAnswer>) ?? {}} onChange={(code, value) => update((a) => ({ ...a, [content.key]: { ...((a[content.key] as Record<string, CoffeeAnswer>) ?? {}), [code]: value } }))} confidence={answers.confidence?.[content.key]} onConfidence={(n) => update((a) => ({ ...a, confidence: { ...(a.confidence ?? {}), [content.key]: n } }))} result={result?.kind === "stage" && result.stage === content.key ? result : null} />
+      {content && ["aroma", "acidity", "sweetness", "body"].includes(content.kind) && (
+        <TasteStage content={content} codes={codes} label={label} answers={(answers[content.key] as Record<string, CoffeeAnswer>) ?? {}} onChange={(code, value) => update((a) => ({ ...a, [content.key]: { ...((a[content.key] as Record<string, CoffeeAnswer>) ?? {}), [code]: value } }))} result={result?.kind === "stage" && result.stage === content.key ? result : null} />
+      )}
+      {content?.kind === "tastes" && (
+        <>
+          <StageHeader content={content} />
+          {stageResult(result, "tastes") && <ResultBox answered={stageResult(result, "tastes")!.result.answered}><TastesResult agg={stageResult(result, "tastes")!.result as unknown as TastesAgg} mine={answers.tastes} /></ResultBox>}
+          <TastesInput value={answers.tastes ?? {}} onChange={(tastes) => update((a) => ({ ...a, tastes }))} />
+        </>
+      )}
+      {content?.kind === "mixes" && (
+        <>
+          <StageHeader content={content} />
+          {stageResult(result, "mixes") && <ResultBox answered={stageResult(result, "mixes")!.result.answered}><MixesResult agg={stageResult(result, "mixes")!.result as unknown as MixesAgg} mine={answers.mixes} /></ResultBox>}
+          <MixesInput value={answers.mixes ?? {}} onChange={(mixes) => update((a) => ({ ...a, mixes }))} />
+        </>
+      )}
+      {content?.kind === "liking" && (
+        <>
+          <StageHeader content={content} />
+          {stageResult(result, "liking") && <ResultBox answered={stageResult(result, "liking")!.result.answered}><LikingResult agg={stageResult(result, "liking")!.result as unknown as LikingAgg} label={label} mine={answers.liking} /></ResultBox>}
+          <LikingInput codes={codes} label={label} value={answers.liking ?? {}} onChange={(liking) => update((a) => ({ ...a, liking }))} />
+        </>
+      )}
+      {content?.kind === "howto" && (
+        <>
+          <StageHeader content={content} />
+          {stageResult(result, "howto") && <ResultBox answered={stageResult(result, "howto")!.result.answered}><HowtoResult agg={stageResult(result, "howto")!.result as unknown as HowtoAgg} label={label} /></ResultBox>}
+          <HowtoInput codes={codes} label={label} value={answers.howto ?? {}} onChange={(howto) => update((a) => ({ ...a, howto }))} />
+        </>
       )}
       {content?.key === "favorite" && <Ranking content={content} codes={codes} label={label} ranking={answers.favorite ?? []} onChange={(favorite) => update((a) => ({ ...a, favorite }))} result={result?.kind === "stage" && result.stage === "favorite" ? result : null} />}
       {stage >= FINAL && <Final token={token} participantId={participantId} result={result?.kind === "final" ? result : null} />}
@@ -126,6 +155,19 @@ export default function AulaPage() {
         </div>
       )}
     </Shell>
+  );
+}
+
+function stageResult<K extends string>(result: Result | null, stage: K): StageOf<K> | null {
+  return result?.kind === "stage" && result.stage === stage ? (result as StageOf<K>) : null;
+}
+
+function ResultBox({ answered, children }: { answered: number; children: React.ReactNode }) {
+  return (
+    <section className="mx-4 mt-4 rounded-2xl border-2 border-[#e76500] p-3">
+      <p className="mb-2 text-[11px] font-bold uppercase tracking-[.12em] text-[#e76500]">Resultado da turma · {answered} responderam</p>
+      {children}
+    </section>
   );
 }
 
@@ -190,22 +232,8 @@ function Lobby({ state, name }: { state: State; name: string }) {
       <h1 className="mt-1 text-2xl font-bold">Oi, {name.split(" ")[0]}! Você está na sala.</h1>
       <p className="mt-2 text-sm text-stone-600"><b className="text-[#1d2d3e]">{state.participants}</b> {state.participants === 1 ? "pessoa já entrou" : "pessoas já entraram"}. O instrutor vai começar em instantes.</p>
       <Kit coffees={state.coffees} />
-      <div className="rounded-2xl bg-stone-50 p-4 text-sm">
-        <p className="font-bold">Enquanto isso, prepare:</p>
-        <ul className="mt-2 space-y-1.5 text-stone-700">
-          <li>☐ Os {state.coffees.length} pacotes: {state.coffees.map((c) => c.name || `Café ${c.code}`).join(", ")}</li>
-          <li>☐ Uma xícara para cada café, com um papelzinho com o nome na frente</li>
-          <li>☐ Os cafés passados do jeito que você faz em casa, <b>sem açúcar</b></li>
-          <li>☐ Um copo de água para limpar a boca entre um café e outro</li>
-          <li>☐ Celular ou computador com o som da aula ligado</li>
-        </ul>
-        <p className="mt-3 text-[12.5px] text-stone-500">Dica: deixe um pouco de cada pó separado num copinho. A primeira etapa é cheirar o pó.</p>
-      </div>
-      <div className="mt-6">
-        <h2 className="text-xl font-bold">Antes de provar: como o sabor funciona</h2>
-        <p className="mb-3 mt-1 text-sm text-stone-600">Leia com calma enquanto a turma chega. Vou explicar tudo isso no começo da aula.</p>
-        <TasteIntro />
-      </div>
+      <KitChecklist coffees={state.coffees} />
+      <p className="mt-3 rounded-2xl bg-[#fff4e5] p-3 text-[13px] text-[#5c3300]">Marque o que já está na mesa. A aula começa pelos <b>copinhos</b>: vamos provar os gostos antes do café.</p>
     </section>
   );
 }
@@ -216,14 +244,14 @@ function StageHeader({ content }: { content: StageContent }) {
       <p className="text-[11px] font-bold uppercase tracking-[.12em] text-[#e76500]">{content.subtitle}</p>
       <h1 className="mt-1 text-[23px] font-bold leading-tight">{content.title}</h1>
       <p className="mt-2 rounded-xl bg-[#fff4e5] p-3 text-[13.5px] leading-snug text-[#5c3300]"><b>Em palavras simples:</b> {content.simple}</p>
-      {content.image ? <div className="mt-3 h-32 rounded-2xl bg-cover bg-center md:h-44" style={{ backgroundImage: `url(${content.image})` }} /> : <div className="mt-3 md:mx-auto md:max-w-xl"><StageIllustration stage={content.key} /></div>}
+      {content.image ? <div className="mt-3 h-32 rounded-2xl bg-cover bg-center md:h-44" style={{ backgroundImage: `url(${content.image})` }} /> : <div className="md:mx-auto md:max-w-xl [&>*]:mt-3"><StageIllustration stage={content.key} /></div>}
       <div className="mt-3 grid grid-cols-3 gap-2">{content.steps.map((step, i) => <div key={step} className="rounded-xl bg-stone-50 p-2 text-[12px] leading-snug"><b className="block text-base">{i + 1}</b>{step}</div>)}</div>
       <p className="mt-3 rounded-xl bg-[#eef4fb] p-3 text-[12.5px] text-[#0a4f94]"><b>Você sabia?</b> {content.fact}</p>
     </div>
   );
 }
 
-function TasteStage({ content, codes, label, answers, onChange, confidence, onConfidence, result }: { content: StageContent; codes: string[]; label: (code: string) => string; answers: Record<string, CoffeeAnswer>; onChange: (code: string, value: CoffeeAnswer) => void; confidence?: number; onConfidence: (n: number) => void; result: Extract<Result, { kind: "stage" }> | null }) {
+function TasteStage({ content, codes, label, answers, onChange, result }: { content: StageContent; codes: string[]; label: (code: string) => string; answers: Record<string, CoffeeAnswer>; onChange: (code: string, value: CoffeeAnswer) => void; result: Extract<Result, { kind: "stage" }> | null }) {
   const isAcid = content.key === "acidity";
   return (
     <>
@@ -258,15 +286,6 @@ function TasteStage({ content, codes, label, answers, onChange, confidence, onCo
             </section>
           );
         })}
-        <section className="rounded-2xl bg-[#f4f1fb] p-3 md:col-span-2">
-          <p className="text-[13px] font-bold text-[#4b2d7a]">Quão seguro você está nesta etapa?</p>
-          <p className="text-[11.5px] text-[#4b2d7a]/80">Saber quando a gente sabe também é aprender. No relatório você descobre se acerta mais quando está seguro.</p>
-          <div className="mt-2 grid grid-cols-3 gap-2">
-            {[{ n: 1, icon: "🎲", label: "Chutei" }, { n: 2, icon: "🤔", label: "Acho que sim" }, { n: 3, icon: "🎯", label: "Tenho certeza" }].map((o) => (
-              <button key={o.n} type="button" onClick={() => onConfidence(o.n)} aria-pressed={confidence === o.n} className={`rounded-xl p-2 text-[12px] font-bold ${confidence === o.n ? "bg-[#8e5ea2] text-white" : "bg-white text-[#4b2d7a]"}`}><span className="block text-lg">{o.icon}</span>{o.label}</button>
-            ))}
-          </div>
-        </section>
         {isAcid && (
           <details className="rounded-2xl bg-stone-50 p-3 text-[13px] md:col-span-2">
             <summary className="cursor-pointer font-bold">Guia dos 6 tipos de acidez</summary>
@@ -287,9 +306,7 @@ function ClassResult({ content, result, codes, label }: { content: StageContent;
         {codes.map((code) => {
           const r = result.result.coffees.find((c) => c.code === code) as StageResult | undefined;
           if (!r) return null;
-          const ref = result.reference?.[code];
           const my = mine[code];
-          const hits = (ref?.descriptors ?? []).filter((d) => my?.descriptors?.includes(d)).length;
           return (
             <div key={code}>
               <div className="flex items-center gap-2 text-sm font-bold"><CoffeeDot code={code} size={22} />{label(code)}<span className="ml-auto text-xs font-normal text-stone-500">média {r.mean ?? "—"}</span>{r.divided && <span className="rounded-full bg-[#fff4e5] px-2 py-0.5 text-[10px] font-bold text-[#8a4b00]">turma dividida</span>}</div>
@@ -304,9 +321,6 @@ function ClassResult({ content, result, codes, label }: { content: StageContent;
                   </div>
                 ))}
               </div>
-              {ref?.descriptors?.length ? (
-                <p className="mt-2 rounded-xl bg-[#eef7f0] p-2 text-[12px] text-[#256f3a]"><b>Referência do instrutor:</b> {ref.descriptors.map((d) => noteOf(d).label).join(", ")}{ref.intensity ? ` · intensidade ${ref.intensity}` : ""}. {hits ? `Você marcou ${hits} de ${ref.descriptors.length}. ` : "Desta vez não bateu; tente perceber de novo. "}</p>
-              ) : null}
             </div>
           );
         })}
@@ -348,10 +362,14 @@ function Final({ token, participantId, result }: { token: string; participantId:
   const label = (code: string) => coffeeLabel(result.coffees, code);
   return (
     <section className="px-5 py-5">
-      <div className="flex items-center justify-between text-xs text-stone-500"><span className="font-bold uppercase tracking-[.12em] text-[#e76500]">Seu perfil sensorial</span>{s.calibration.pct !== null && <span>🏅 Calibração {s.calibration.pct}%</span>}</div>
+      <p className="text-xs font-bold uppercase tracking-[.12em] text-[#e76500]">Sua apreciação</p>
       <h1 className="mt-1 text-[24px] font-bold leading-tight">{s.family ? `Seu perfil: ${FAMILY_LABEL[s.family] ?? s.family}` : "Obrigado por provar com a gente!"}</h1>
-      <p className="mt-1 text-sm text-stone-600">{s.myFavorite ? `Seu favorito: ${label(s.myFavorite)}` : "Você não montou o ranking"}{s.classFavorite ? ` · da turma: ${label(s.classFavorite)}` : ""}.</p>
-      {s.confidence?.verdict && <ConfidenceNote confidence={s.confidence} />}
+      <div className="mt-3 grid grid-cols-3 gap-2 text-center">
+        <div className="rounded-2xl bg-stone-50 p-2.5"><span className="block text-2xl">{faceOf(s.myFavoriteLiking)?.emoji ?? "❤️"}</span><b className="block truncate text-[13px]">{s.myFavorite ? label(s.myFavorite) : "—"}</b><span className="text-[10.5px] text-stone-500">seu favorito</span></div>
+        <div className="rounded-2xl bg-stone-50 p-2.5"><span className="block text-2xl">{s.favoriteTaste ? TASTE_EMOJI[s.favoriteTaste] : "👅"}</span><b className="block text-[13px]">{s.favoriteTaste ? TASTE_LABEL[s.favoriteTaste] : "—"}</b><span className="text-[10.5px] text-stone-500">gosto preferido</span></div>
+        <div className="rounded-2xl bg-stone-50 p-2.5"><span className="block text-2xl">{s.moment ? howtoLabel(s.moment)?.emoji : "🕒"}</span><b className="block text-[13px]">{s.moment ? howtoLabel(s.moment)?.label : "—"}</b><span className="text-[10.5px] text-stone-500">seu momento</span></div>
+      </div>
+      {s.classFavorite && <p className="mt-2 text-center text-[12.5px] text-stone-600">Preferido da turma: <b>{label(s.classFavorite)}</b>{s.myFavorite === s.classFavorite ? " · igual ao seu ❤️" : ""}</p>}
       <div className="mt-3 flex justify-center"><CoffeeRadar axes={axes} series={s.profile.map((p) => ({ code: p.code, values: p.mine }))} /></div>
       <div className="flex flex-wrap justify-center gap-3 text-xs">{s.profile.map((p) => <span key={p.code} className="flex items-center gap-1"><CoffeeDot code={p.code} size={14} />{label(p.code)}</span>)}</div>
       {revealed && (
@@ -360,7 +378,7 @@ function Final({ token, participantId, result }: { token: string; participantId:
           <div className="mt-2 space-y-2">{result.coffees.map((c) => <div key={c.code} className="flex gap-2 rounded-xl bg-stone-50 p-2.5 text-[13px]"><CoffeeDot code={c.code} size={24} /><div><b>{c.name ?? `Café ${c.code}`}</b><p className="text-stone-600">{[c.origin, c.process].filter(Boolean).join(" · ")}</p>{c.notes && <p className="mt-0.5 text-stone-500">{c.notes}</p>}</div></div>)}</div>
         </div>
       )}
-      <a href={`/aula/${token}/relatorio?p=${encodeURIComponent(participantId)}`} className="mt-6 block w-full rounded-2xl p-4 text-center text-base font-bold text-white" style={{ background: INK }}>Ver meu relatório de experiência sensorial</a>
+      <a href={`/aula/${token}/relatorio?p=${encodeURIComponent(participantId)}`} className="mt-6 block w-full rounded-2xl p-4 text-center text-base font-bold text-white" style={{ background: INK }}>Ver meu relatório da aula</a>
       <p className="mt-2 text-center text-xs text-stone-500">Dá para salvar em PDF e compartilhar.</p>
     </section>
   );

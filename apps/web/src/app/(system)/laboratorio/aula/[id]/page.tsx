@@ -6,20 +6,19 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { ChevronLeft, ChevronRight, Eye, EyeOff, Maximize2, X } from "lucide-react";
 import { StageIllustration } from "@/components/cupping-class-illustrations";
-import { CityBoard, CoffeeDot, LearningCurve, MiniHistogram, NoteChip, NoteImage, coffeeColor, type LearningPoint } from "@/components/cupping-class-ui";
-import { STAGES, coffeeLabel, noteOf } from "@/lib/cupping-class";
-import { INTRO_PARTS, IntroPart, IntroSlide } from "@/components/cupping-class-intro";
+import { CityBoard, CoffeeDot, MiniHistogram, NoteImage, coffeeColor } from "@/components/cupping-class-ui";
+import { CUPS, MIX_EXPERIMENTS, STAGES, TASTE_LABEL, coffeeLabel, noteOf } from "@/lib/cupping-class";
+import { HowtoResult, KitChecklist, LikingResult, MixesResult, TastesResult, UmamiCard, type HowtoAgg, type LikingAgg, type MixesAgg, type TastesAgg } from "@/components/cupping-class-appreciation";
 
-type CoffeeAnswer = { intensity?: number; descriptors?: string[] };
-type Coffee = { code: string; name?: string; origin?: string; process?: string; notes?: string; reference?: Record<string, CoffeeAnswer> };
+type Coffee = { code: string; name?: string; origin?: string; process?: string; notes?: string };
 type StageRes = { code: string; n: number; mean: number | null; histogram: number[]; divided: boolean; descriptors: Array<{ key: string; count: number; pct: number }> };
 type RankRes = { code: string; firsts: number; firstPct: number; meanRank: number | null };
 type Live = {
   id: string; code: string; status: string; title: string; coffees: Coffee[];
   live: { stage: number; reveal: boolean; revealCoffees: boolean; stageStartedAt?: string };
   publicUrl: string; qrCodeDataUrl: string | null; participants: number; answeredByStage: number[];
-  cities: Array<{ label: string; count: number }>; learning: LearningPoint[];
-  result: { stage: string; answered: number; coffees: Array<StageRes | RankRes> } | null;
+  cities: Array<{ label: string; count: number }>;
+  result: { stage: string; answered: number; coffees?: Array<StageRes | RankRes> } | null;
 };
 
 const FINAL = STAGES.length;
@@ -40,8 +39,6 @@ export default function ConduzirAulaPage() {
   const [busy, setBusy] = useState(false);
   const [screen, setScreen] = useState(false);
   const [editing, setEditing] = useState(false);
-  // Introdução (os 5 gostos etc.) é só da tela do instrutor: a turma já tem a versão completa na sala de espera.
-  const [intro, setIntro] = useState<number | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -78,18 +75,9 @@ export default function ConduzirAulaPage() {
     </div>
   );
 
-  const introControls = stage < 0 && (
-    <div className="flex flex-wrap items-center gap-2">
-      <span className="text-sm font-bold text-stone-600">Introdução:</span>
-      {INTRO_PARTS.map((label, i) => <button key={label} onClick={() => setIntro(i)} className={`rounded-xl px-3 py-2 text-sm font-bold ${intro === i ? "bg-[#e76500] text-white" : "border border-stone-200"}`}>{i + 1}. {label}</button>)}
-      {intro !== null && <button onClick={() => setIntro(null)} className="rounded-xl border border-stone-200 px-3 py-2 text-sm">Voltar ao QR</button>}
-    </div>
-  );
-
   const body = (big: boolean) => (
     <>
-      {stage < 0 && intro !== null && (big ? <IntroSlide part={intro} /> : <div><p className="text-[12px] font-bold uppercase tracking-[.12em] text-[#e76500]">Introdução · {intro + 1}/{INTRO_PARTS.length}</p><h2 className="mb-3 text-2xl font-bold">{INTRO_PARTS[intro]}</h2><IntroPart part={intro} /></div>)}
-      {stage < 0 && intro === null && (
+      {stage < 0 && (
         <div className={`grid items-center gap-6 ${big ? "md:grid-cols-[420px_1fr]" : "md:grid-cols-[260px_1fr]"}`}>
           {data.qrCodeDataUrl && <img src={data.qrCodeDataUrl} alt="QR da aula" className="w-full rounded-2xl border border-stone-200 bg-white p-2" />}
           <div>
@@ -99,6 +87,7 @@ export default function ConduzirAulaPage() {
             {!big && <button onClick={() => void navigator.clipboard?.writeText(data.publicUrl)} className="mt-3 rounded-xl border border-stone-200 px-3 py-2 text-sm font-bold">Copiar link para o chat</button>}
             <CityBoard cities={data.cities} big={big} />
           </div>
+          <div className="md:col-span-2"><KitChecklist coffees={data.coffees} big={big} /></div>
         </div>
       )}
       {content && (
@@ -106,8 +95,17 @@ export default function ConduzirAulaPage() {
           <p className={`font-bold uppercase tracking-[.12em] text-[#e76500] ${big ? "text-lg" : "text-[12px]"}`}>{content.subtitle}</p>
           <h2 className={`font-bold ${big ? "text-5xl" : "text-2xl"}`}>{content.title}</h2>
           <p className={`mt-2 rounded-xl bg-[#fff4e5] text-[#5c3300] ${big ? "p-4 text-2xl" : "p-3 text-sm"}`}><b>Em palavras simples:</b> {content.simple}</p>
-          {content.image ? <div className={`mt-3 rounded-2xl bg-cover bg-center ${big ? "h-64" : "h-36"}`} style={{ backgroundImage: `url(${content.image})` }} /> : <div className={`mt-3 ${big ? "max-w-3xl" : "max-w-xl"}`}><StageIllustration stage={content.key} /></div>}
-          <div className={`mt-3 grid gap-2 ${big ? "grid-cols-3 text-2xl" : "grid-cols-3 text-sm"}`}>{content.steps.map((s, i) => <div key={s} className="rounded-xl bg-stone-50 p-3"><b className="block">{i + 1}</b>{s}</div>)}</div>
+          {content.image ? <div className={`mt-3 rounded-2xl bg-cover bg-center ${big ? "h-64" : "h-36"}`} style={{ backgroundImage: `url(${content.image})` }} /> : <div className={`${big ? "max-w-3xl" : "max-w-xl"} [&>*]:mt-3`}><StageIllustration stage={content.key} /></div>}
+          {content.kind === "tastes" && (
+            <div className={`mt-3 grid items-start gap-3 ${big ? "grid-cols-[3fr_2fr]" : "lg:grid-cols-[2fr_1fr]"}`}>
+              <div className="grid grid-cols-4 items-start gap-2">{CUPS.map((cup) => <div key={cup.n} className={`rounded-2xl border-2 text-center ${big ? "p-4" : "p-2"}`} style={{ borderColor: `${cup.color}66` }}><span className={`mx-auto grid place-items-center rounded-full font-extrabold text-white ${big ? "h-16 w-16 text-3xl" : "h-9 w-9"}`} style={{ background: cup.color }}>{cup.n}</span><b className={`mt-1 block ${big ? "text-2xl" : "text-sm"}`}>{TASTE_LABEL[cup.taste]} {cup.emoji}</b><span className={`block text-stone-500 ${big ? "text-lg" : "text-[11px]"}`}>{cup.label}</span></div>)}</div>
+              <UmamiCard big={big} />
+            </div>
+          )}
+          {content.kind === "mixes" && (
+            <div className={`mt-3 grid gap-3 ${big ? "grid-cols-2" : "md:grid-cols-2"}`}>{MIX_EXPERIMENTS.map((exp) => <div key={exp.key} className={`rounded-2xl bg-stone-50 ${big ? "p-5" : "p-3"}`}><p className={`font-bold text-[#e76500] ${big ? "text-xl" : "text-[12px]"}`}>{exp.title}</p><p className={big ? "mt-1 text-2xl" : "mt-1 text-sm"}><span className="mr-2">{exp.emojis}</span>{exp.doIt}</p></div>)}</div>
+          )}
+          {!(big && data.live.reveal) && <div className={`mt-3 grid gap-2 ${big ? "grid-cols-3 text-2xl" : "grid-cols-3 text-sm"}`}>{content.steps.map((s, i) => <div key={s} className="rounded-xl bg-stone-50 p-3"><b className="block">{i + 1}</b>{s}</div>)}</div>}
           {!big && <p className="mt-3 rounded-xl bg-[#fff4e5] p-3 text-sm text-[#8a4b00]"><b>Sua dica:</b> {content.hostTip}</p>}
           {content.key === "acidity" && (data.live.reveal || big) && (
             <div className={`mt-3 grid gap-2 ${big ? "grid-cols-3" : "grid-cols-2 lg:grid-cols-3"}`}>{content.notes.map((n) => <div key={n.key} className="flex items-center gap-2 rounded-xl border border-stone-200 p-2"><NoteImage note={n} size={big ? 56 : 34} /><p className={big ? "text-lg" : "text-[12.5px]"}><b>{n.label}.</b> {n.hint}</p></div>)}</div>
@@ -115,13 +113,7 @@ export default function ConduzirAulaPage() {
           {(!big || data.live.reveal) && data.result && <Results data={data} big={big} />}
         </div>
       )}
-      {((big && (data.live.reveal || stage >= FINAL)) || (!big && stage >= 0)) && data.learning.some((p) => p.pct !== null) && (
-        <div className={big ? "mt-8" : "mt-5 rounded-2xl border border-stone-200 p-3"}>
-          <p className={`font-bold ${big ? "text-2xl" : "text-sm"}`}>A turma aprendendo · concordância com a referência</p>
-          <LearningCurve points={data.learning} big={big} />
-        </div>
-      )}
-      {stage >= FINAL && <p className={big ? "text-4xl font-bold" : "text-lg"}>A turma está vendo o perfil e pode abrir o <b>relatório de experiência sensorial</b>. {data.answeredByStage[FINAL - 1] ?? 0} de {data.participants} montaram o ranking.</p>}
+      {stage >= FINAL && <p className={big ? "text-4xl font-bold" : "text-lg"}>A turma está vendo o perfil e pode abrir o <b>relatório da aula</b>. {data.answeredByStage[FINAL - 1] ?? 0} de {data.participants} montaram o ranking.</p>}
     </>
   );
 
@@ -135,7 +127,7 @@ export default function ConduzirAulaPage() {
             <button onClick={() => setScreen(false)} className="rounded-xl border border-stone-200 p-2" aria-label="Sair do telão"><X /></button></div>
         </div>
         {body(true)}
-        <div className="fixed bottom-4 right-4 space-y-2 rounded-2xl bg-white/90 p-2 opacity-40 shadow transition hover:opacity-100">{introControls}{controls}</div>
+        <div className="fixed bottom-4 right-4 rounded-2xl bg-white/90 p-2 opacity-40 shadow transition hover:opacity-100">{controls}</div>
       </div>,
       document.body,
     );
@@ -149,7 +141,7 @@ export default function ConduzirAulaPage() {
         <div className="flex items-center gap-2">
           {open && <span className="font-bold text-[#bb0000]">● AO VIVO · {data.participants} na sala</span>}
           <button onClick={() => setScreen(true)} className="inline-flex items-center gap-1.5 rounded-xl border border-stone-200 px-3 py-2 text-sm font-bold"><Maximize2 size={15} />Modo telão</button>
-          <button onClick={() => setEditing((v) => !v)} className="rounded-xl border border-stone-200 px-3 py-2 text-sm font-bold">Cafés e referência</button>
+          <button onClick={() => setEditing((v) => !v)} className="rounded-xl border border-stone-200 px-3 py-2 text-sm font-bold">Cafés</button>
           {open && <button onClick={() => { if (window.confirm("Encerrar a aula? Ninguém mais poderá responder.")) void fetch(`/api/cupping-class/sessions/${id}/close`, { method: "POST", credentials: "include" }).then(load); }} className="rounded-xl border border-stone-200 px-3 py-2 text-sm text-stone-600">Encerrar</button>}
         </div>
       </div>
@@ -172,7 +164,6 @@ export default function ConduzirAulaPage() {
             <Kpi value={elapsed} label="tempo da etapa" />
             <Kpi value={data.live.reveal ? "revelado" : "oculto"} label="resultado para a turma" />
           </div>
-          {introControls && <div className="mb-4">{introControls}</div>}
           {body(false)}
           <div className="mt-5 border-t border-stone-100 pt-4">{controls}</div>
         </section>
@@ -188,22 +179,27 @@ function Kpi({ value, label }: { value: string | number; label: string }) {
 function Results({ data, big }: { data: Live; big: boolean }) {
   const r = data.result!;
   const content = STAGES[data.live.stage]!;
+  const label = (code: string) => coffeeLabel(data.coffees, code);
+  const box = (node: React.ReactNode) => <div className={big ? "mt-6" : "mt-4 rounded-2xl border-2 border-[#e76500] p-3"}>{node}</div>;
+  if (r.stage === "tastes") return box(<TastesResult agg={r as unknown as TastesAgg} big={big} />);
+  if (r.stage === "mixes") return box(<MixesResult agg={r as unknown as MixesAgg} big={big} />);
+  if (r.stage === "liking") return box(<LikingResult agg={r as unknown as LikingAgg} label={label} big={big} />);
+  if (r.stage === "howto") return box(<HowtoResult agg={r as unknown as HowtoAgg} label={label} big={big} />);
   if (r.stage === "favorite") {
-    const rows = (r.coffees as RankRes[]).slice().sort((a, b) => b.firsts - a.firsts);
+    const rows = ((r.coffees ?? []) as RankRes[]).slice().sort((a, b) => b.firsts - a.firsts);
     return (
       <div className="mt-4 space-y-2">{rows.map((c) => <div key={c.code} className={`flex items-center gap-3 ${big ? "text-2xl" : "text-sm"}`}><CoffeeDot code={c.code} size={big ? 44 : 26} /><span className={big ? "w-48 truncate" : "w-28 truncate"}>{coffeeLabel(data.coffees, c.code)}</span><span className="h-4 flex-1 rounded bg-stone-100"><span className="block h-4 rounded" style={{ width: `${c.firstPct}%`, background: coffeeColor(c.code) }} /></span><b className="w-16 text-right">{c.firstPct}%</b><span className="w-32 text-stone-500">posição média {c.meanRank ?? "—"}</span></div>)}</div>
     );
   }
   return (
     <div className={`mt-4 grid gap-3 ${data.coffees.length > 4 ? "md:grid-cols-3" : "md:grid-cols-4"} sm:grid-cols-2`}>
-      {(r.coffees as StageRes[]).map((c) => {
-        const ref = data.coffees.find((x) => x.code === c.code)?.reference?.[content.key];
+      {((r.coffees ?? []) as StageRes[]).map((c) => {
         return (
           <div key={c.code} className="rounded-xl border border-stone-200 p-3">
             <div className={`flex items-center gap-2 font-bold ${big ? "text-2xl" : ""}`}><CoffeeDot code={c.code} size={big ? 36 : 24} />{coffeeLabel(data.coffees, c.code)}</div>
             <p className={`mt-1 text-stone-500 ${big ? "text-lg" : "text-xs"}`}>média {c.mean ?? "—"} · {c.n} respostas</p>
             <div className="mt-2"><MiniHistogram histogram={c.histogram} color={coffeeColor(c.code)} labels={content.scale} /></div>
-            <div className="mt-2 space-y-1">{c.descriptors.slice(0, big ? 3 : 4).map((d) => <div key={d.key} className={`flex items-center gap-2 ${big ? "text-lg" : "text-[12.5px]"}`}><NoteImage note={noteOf(d.key)} size={big ? 30 : 20} /><span className="flex-1 truncate">{noteOf(d.key).label}{ref?.descriptors?.includes(d.key) ? " ✓" : ""}</span><b>{d.pct}%</b></div>)}</div>
+            <div className="mt-2 space-y-1">{c.descriptors.slice(0, big ? 3 : 4).map((d) => <div key={d.key} className={`flex items-center gap-2 ${big ? "text-lg" : "text-[12.5px]"}`}><NoteImage note={noteOf(d.key)} size={big ? 30 : 20} /><span className="flex-1 truncate">{noteOf(d.key).label}</span><b>{d.pct}%</b></div>)}</div>
             {c.divided && <p className={`mt-2 text-[#e76500] ${big ? "text-lg" : "text-xs"}`}>⚠ turma dividida: bom momento para explicar</p>}
           </div>
         );
@@ -212,14 +208,13 @@ function Results({ data, big }: { data: Live; big: boolean }) {
   );
 }
 
-/** Nome, origem e referência de cada café. A referência alimenta a calibração da turma. */
+/** Nome, origem, processo e notas de cada café (revelados no fim). */
 function CoffeeEditor({ data, onSaved }: { data: Live; onSaved: () => void }) {
   const [title, setTitle] = useState(data.title);
-  const [coffees, setCoffees] = useState<Coffee[]>(() => data.coffees.map((c) => ({ ...c, reference: { ...(c.reference ?? {}) } })));
+  const [coffees, setCoffees] = useState<Coffee[]>(() => data.coffees.map((c) => ({ ...c })));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const patch = (i: number, p: Partial<Coffee>) => setCoffees((list) => list.map((c, j) => (j === i ? { ...c, ...p } : c)));
-  const setRef = (i: number, stage: string, value: CoffeeAnswer) => setCoffees((list) => list.map((c, j) => (j === i ? { ...c, reference: { ...(c.reference ?? {}), [stage]: value } } : c)));
   const save = async () => {
     setBusy(true); setError("");
     try {
@@ -230,8 +225,8 @@ function CoffeeEditor({ data, onSaved }: { data: Live; onSaved: () => void }) {
   };
   return (
     <section className="mt-4 rounded-2xl border border-stone-200 bg-white p-4">
-      <h2 className="font-bold">Cafés e referência</h2>
-      <p className="text-sm text-stone-500">Use o mesmo nome do pacote que a pessoa recebeu (ex.: Clássico, Frutado): ele aparece para a turma desde o começo. Origem, processo e notas só aparecem quando você tocar em “Revelar ficha dos cafés”. A referência (intensidade e notas por etapa) é o gabarito: gera o ✓ no relatório, a calibração e a curva de aprendizado.</p>
+      <h2 className="font-bold">Cafés</h2>
+      <p className="text-sm text-stone-500">Use o mesmo nome do pacote que a pessoa recebeu (ex.: Clássico, Frutado): ele aparece para a turma desde o começo. Origem, processo e notas só aparecem quando você tocar em “Revelar ficha dos cafés”.</p>
       <label className="mt-3 block text-sm font-semibold">Nome da aula<input value={title} onChange={(e) => setTitle(e.target.value)} className="mt-1 w-full rounded-xl border border-stone-200 p-2 font-normal" /></label>
       <div className="mt-3 space-y-4">
         {coffees.map((c, i) => (
@@ -243,21 +238,6 @@ function CoffeeEditor({ data, onSaved }: { data: Live; onSaved: () => void }) {
               <input placeholder="Processo (natural, lavado...)" value={c.process ?? ""} onChange={(e) => patch(i, { process: e.target.value })} className="rounded-xl border border-stone-200 p-2 text-sm" />
               <input placeholder="Notas para a revelação" value={c.notes ?? ""} onChange={(e) => patch(i, { notes: e.target.value })} className="rounded-xl border border-stone-200 p-2 text-sm" />
             </div>
-            <details className="mt-2">
-              <summary className="cursor-pointer text-sm font-semibold text-[#0a6ed1]">Referência por etapa</summary>
-              <div className="mt-2 space-y-3">
-                {STAGES.filter((s) => s.key !== "favorite").map((s) => {
-                  const ref = c.reference?.[s.key] ?? {};
-                  return (
-                    <div key={s.key} className="grid gap-2 md:grid-cols-[120px_160px_1fr]">
-                      <b className="text-sm">{s.short}</b>
-                      <select value={ref.intensity ?? ""} onChange={(e) => setRef(i, s.key, { ...ref, intensity: e.target.value ? Number(e.target.value) : undefined })} className="rounded-lg border border-stone-200 p-1.5 text-sm"><option value="">intensidade —</option>{[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n} ({n === 1 ? s.scale[0] : n === 5 ? s.scale[1] : "·"})</option>)}</select>
-                      <div className="flex flex-wrap gap-1">{s.notes.map((n) => <NoteChip key={n.key} noteKey={n.key} selected={ref.descriptors?.includes(n.key)} color={coffeeColor(c.code)} onClick={() => { const list = ref.descriptors ?? []; setRef(i, s.key, { ...ref, descriptors: list.includes(n.key) ? list.filter((k) => k !== n.key) : [...list, n.key] }); }} />)}</div>
-                    </div>
-                  );
-                })}
-              </div>
-            </details>
           </div>
         ))}
       </div>

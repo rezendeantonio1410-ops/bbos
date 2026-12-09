@@ -6,7 +6,7 @@ import * as QRCode from "qrcode";
 import { AuthService } from "./auth.service";
 import { Public } from "./auth.guard";
 import { requireSession } from "./auth-context";
-import { CLASS_FORMAT, CLASS_STAGES, FINAL, LOBBY, aggregateAny, cityCounts, cleanAnswers, cleanCoffees, isClassProfile, learningCurve, personalSummary, stageKeyOf, type ClassAnswers, type ClassProfile } from "./cupping-class";
+import { CLASS_FORMAT, CLASS_STAGES, FINAL, LOBBY, aggregateAny, cityCounts, cleanAnswers, cleanCoffees, isClassProfile, personalSummary, stageKeyOf, type ClassAnswers, type ClassProfile } from "./cupping-class";
 
 const hashToken = (token: string) => createHash("sha256").update(token).digest("hex");
 const fail = (error: unknown): never => {
@@ -84,7 +84,7 @@ export class CuppingClassController {
     return {
       id: session.id, code: session.code, status: session.status, title: profile.title, coffees: profile.coffees, live: profile.live,
       publicUrl, qrCodeDataUrl, participants, answeredByStage,
-      cities: cityCounts(cities), learning: learningCurve(answers, profile.coffees),
+      cities: cityCounts(cities),
       result: key ? aggregateAny(answers, key, codes) : null,
     };
   }
@@ -217,9 +217,8 @@ export class CuppingClassController {
       answers: mine,
       summary: personalSummary(mine, answers, profile.coffees),
       // Média da turma por etapa, para o relatório mostrar "você × turma".
-      learning: learningCurve(answers, profile.coffees),
       classByStage: Object.fromEntries(CLASS_STAGES.map((stage) => [stage.key, aggregateAny(answers, stage.key, codes)])),
-      coffees: profile.coffees.map((c) => (revealed ? { code: c.code, name: c.name, origin: c.origin, process: c.process, notes: c.notes, reference: c.reference } : { code: c.code, name: c.name })),
+      coffees: profile.coffees.map((c) => (revealed ? { code: c.code, name: c.name, origin: c.origin, process: c.process, notes: c.notes } : { code: c.code, name: c.name })),
       revealed,
     };
   }
@@ -238,7 +237,6 @@ export class CuppingClassController {
     }
     const key = stageKeyOf(profile.live.stage);
     if (!key || !profile.live.reveal) return { kind: "hidden" };
-    const reference = key === "favorite" ? null : Object.fromEntries(profile.coffees.map((c) => [c.code, c.reference?.[key] ?? null]));
-    return { kind: "stage", stage: key, result: aggregateAny(answers, key, codes), mine: key === "favorite" ? mine.favorite ?? null : mine[key] ?? null, reference };
+    return { kind: "stage", stage: key, result: aggregateAny(answers, key, codes), mine: mine[key] ?? null };
   }
 }

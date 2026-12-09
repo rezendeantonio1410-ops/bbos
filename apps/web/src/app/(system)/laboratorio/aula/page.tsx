@@ -35,8 +35,8 @@ export default function AulasPage() {
   return (
     <main className="mx-auto max-w-5xl p-4 sm:p-6">
       <p className="text-[12px] font-bold uppercase tracking-[.12em] text-[#e76500]">Laboratório · Treinamento</p>
-      <h1 className="mt-1 flex items-center gap-2 text-2xl font-bold text-[#1d2d3e]"><GraduationCap size={24} /> Aula guiada de prova</h1>
-      <p className="mt-1 max-w-2xl text-sm text-stone-600">Você conduz etapa por etapa: introdução aos 5 gostos, cheiro do pó, cheiro da xícara, sabor, acidez, doçura, corpo, finalização e preferido. A turma entra pelo celular com um link ou QR, sem cadastro, e cada pessoa recebe um relatório de experiência sensorial no final.</p>
+      <h1 className="mt-1 flex items-center gap-2 text-2xl font-bold text-[#1d2d3e]"><GraduationCap size={24} /> Aula de apreciação</h1>
+      <p className="mt-1 max-w-2xl text-sm text-stone-600">Você conduz etapa por etapa: copinhos dos 5 gostos, juntando gostos, cheiro do pó, cheiro da xícara, sabor, acidez, doçura, corpo, o que fica, gostou?, como eu tomaria e qual levaria. A turma entra pelo celular com um link ou QR, sem cadastro, e cada pessoa recebe o relatório da aula no final.</p>
 
       <section className="mt-5 rounded-2xl border border-stone-200 bg-white p-4">
         <h2 className="font-bold">Nova aula</h2>
@@ -51,7 +51,7 @@ export default function AulasPage() {
             <label key={i} className="flex items-center gap-2"><CoffeeDot code={String.fromCharCode(65 + i)} /><input value={names[i] ?? ""} maxLength={80} onChange={(e) => setNames((list) => list.map((n, j) => (j === i ? e.target.value : n)))} placeholder={["Ex.: Clássico", "Ex.: Frutado", "Ex.: Encorpado", "Ex.: Especial", "Nome do café", "Nome do café"][i]} className="w-full rounded-xl border border-stone-200 p-2.5 text-sm" /></label>
           ))}
         </div>
-        <p className="mt-2 text-xs text-stone-500">Depois de criar, em “Cafés e referência”, você completa a origem, o processo e a sua referência de cada etapa (pode ser no dia).</p>
+        <p className="mt-2 text-xs text-stone-500">Depois de criar, em “Cafés”, você completa a origem, o processo e as notas que aparecem na revelação (pode ser no dia).</p>
         {error && <p className="mt-2 rounded-xl bg-red-50 p-2 text-sm text-red-700">{error}</p>}
       </section>
 
