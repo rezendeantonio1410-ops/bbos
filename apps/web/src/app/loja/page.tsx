@@ -1,3 +1,4 @@
+import { BISPO_WHATSAPP_LABEL, bispoWhatsappUrl } from "@/lib/bispo-contact";
 import Image from "next/image";
 import Link from "next/link";
 import type { Metadata } from "next";
@@ -810,6 +811,9 @@ export default async function LojaPage() {
           </div>
           <div className={styles.footerNav}>
             <strong>Atendimento</strong>
+            <a href={bispoWhatsappUrl()} target="_blank" rel="noopener noreferrer">
+              Fale conosco · WhatsApp {BISPO_WHATSAPP_LABEL}
+            </a>
             <Link href="/loja/entrega-e-devolucoes">Entrega e devoluções</Link>
             <Link href="/loja/termos-de-compra">Termos de compra</Link>
             <a href="mailto:pedidos@bispocoffees.com.br">

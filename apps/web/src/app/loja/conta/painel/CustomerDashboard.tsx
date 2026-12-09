@@ -1,5 +1,6 @@
 "use client";
 
+import { bispoWhatsappUrl } from "@/lib/bispo-contact";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -376,7 +377,7 @@ export default function CustomerDashboard() {
           <div className={styles.accountHelp}>
             <HelpCircle />
             <strong>Precisa de ajuda?</strong>
-            <a href="mailto:pedidos@bispocoffees.com.br">Falar com a Bispo</a>
+            <a href={bispoWhatsappUrl("Olá! Sou cliente da loja e preciso de ajuda com meu pedido.")} target="_blank" rel="noopener noreferrer">Fale conosco no WhatsApp</a>
           </div>
           <button className={styles.exit} type="button" onClick={logout}>
             <LogOut /> Sair da conta
