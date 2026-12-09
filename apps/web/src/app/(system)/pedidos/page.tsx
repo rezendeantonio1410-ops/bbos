@@ -33,6 +33,7 @@ import { OrderBillingPdfButton } from "@/components/order-billing-pdf-button";
 import { OrderDeliveryDateChange } from "@/components/order-delivery-date-change";
 import { OrderDueDateChange } from "@/components/order-due-date-change";
 import { OrderPdfLink } from "@/components/order-pdf-link";
+import { OrderInvoiceEmail } from "@/components/order-invoice-email";
 import {
   buildCustomerOrderInsights,
   cadenceText,
@@ -5360,6 +5361,7 @@ function OrderDrawer({
                   <SapField label="Criado em" value={new Date(order.orderedAt).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" })} />
                 </div>
               </div>
+              <OrderInvoiceEmail orderId={order.id} canResend={order.status !== "CANCELLED"} />
 {pixPending && manualPix && manualPixOpen && (
                 <div className="mt-2 rounded-lg border border-[#d9e1e8] bg-[#f5f6f7] p-3">
                   <p className="text-xs font-bold text-stone-900">
