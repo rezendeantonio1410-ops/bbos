@@ -395,17 +395,21 @@ export class ProductionController {
           reservedKg: Prisma.Decimal;
           physicalKg: Prisma.Decimal;
           availableCost: Prisma.Decimal;
+          producedKg: Prisma.Decimal;
+          consumedKg: Prisma.Decimal;
         }>
       >`
         SELECT
           "productionOrderId",
-          COALESCE(SUM("availableKg"), 0) AS "physicalKg",
-          COALESCE(SUM("reservedKg"), 0) AS "reservedKg",
+          COALESCE(SUM(GREATEST("availableKg",0)), 0) AS "physicalKg",
+          COALESCE(SUM(CASE WHEN "availableKg" > 0 THEN "reservedKg" ELSE 0 END), 0) AS "reservedKg",
           COALESCE(SUM(GREATEST("availableKg"-"reservedKg",0)), 0) AS "availableKg",
-          COALESCE(SUM("availableCost"), 0) AS "availableCost"
+          COALESCE(SUM(CASE WHEN "availableKg" > 0 THEN "availableCost" ELSE 0 END), 0) AS "availableCost",
+          COALESCE(SUM("producedKg"), 0) AS "producedKg",
+          -- O que já saiu do granel: empacotado pela OP ou direto pelos pedidos de venda.
+          COALESCE(SUM(GREATEST("producedKg"-GREATEST("availableKg",0),0)), 0) AS "consumedKg"
         FROM "RoastedWipLot"
         WHERE "companyId" = ${actor.companyId}
-          AND "availableKg" > 0
         GROUP BY "productionOrderId"
       `,
     ]);
@@ -420,6 +424,8 @@ export class ProductionController {
         wipPhysicalKg: Number(wip?.physicalKg ?? 0),
         wipReservedKg: Number(wip?.reservedKg ?? 0),
         wipAvailableCost: Number(wip?.availableCost ?? 0),
+        wipProducedKg: Number(wip?.producedKg ?? 0),
+        wipConsumedKg: Number(wip?.consumedKg ?? 0),
       };
     });
   }
