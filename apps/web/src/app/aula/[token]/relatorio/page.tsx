@@ -44,7 +44,7 @@ const FAMILY_EMOJI: Record<string, string> = { frutas: "🍓", flores: "🌸", c
 function badgeView(b: Badge, label: (code: string) => string) {
   switch (b.key) {
     case "primeiros-gostos": return { emoji: "👅", title: "Os 4 copinhos", text: "provou doce, ácido, salgado e amargo", color: "#e9a23b" };
-    case "cientista": return { emoji: "🧪", title: "Cientista do sabor", text: "fez os dois experimentos de juntar gostos", color: "#2a9d8f" };
+    case "cientista": return { emoji: "🧪", title: "Cientista do sabor", text: "fez os 3 experimentos de juntar gostos", color: "#2a9d8f" };
     case "mesmo-gosto": return { emoji: "❤️", title: "Gosto da turma", text: `seu favorito (${label(b.coffee ?? "")}) foi o mesmo da turma`, color: "#bb0000" };
     case "escritor": return { emoji: "✍️", title: "Poeta do café", text: `escreveu ${b.count} anotações com as próprias palavras`, color: "#6b4a3a" };
     case "maratona": return { emoji: "🏁", title: "Do começo ao fim", text: "respondeu todas as etapas", color: "#256f3a" };
@@ -123,7 +123,7 @@ function Relatorio() {
           </div>
 
           <div className="mt-5 grid grid-cols-1 gap-2.5 sm:grid-cols-3 print:grid-cols-3">
-            <Tile label="Seu favorito" value={s.myFavorite ? label(s.myFavorite) : "—"} small emoji={favFace?.emoji ?? (s.myFavorite ? "❤️" : undefined)} foot={s.classFavorite ? (s.myFavorite === s.classFavorite ? "igual ao da turma ❤️" : `da turma: ${label(s.classFavorite)}`) : favFace ? favFace.label : ""} />
+            <Tile label="Seu favorito" value={s.myFavorite ? label(s.myFavorite) : "—"} small emoji={favFace?.emoji ?? (s.myFavorite ? "❤️" : undefined)} foot={s.classFavorite && s.myFavorite !== s.classFavorite ? `da turma: ${label(s.classFavorite)}` : favFace ? favFace.label : ""} />
             <Tile label="Seu gosto preferido" value={s.favoriteTaste ? TASTE_LABEL[s.favoriteTaste] ?? s.favoriteTaste : "—"} small emoji={s.favoriteTaste ? TASTE_EMOJI[s.favoriteTaste] : undefined} foot="o copinho que você mais curtiu" />
             <Tile label="Seu momento" value={moment?.label ?? "—"} small emoji={moment?.emoji} foot="quando você mais tomaria esses cafés" />
           </div>
@@ -175,11 +175,11 @@ function Relatorio() {
         <section id="s1" className="px-5 pb-5 sm:px-6 print:pb-3">
           <h2 className="text-[15px] font-bold">Suas conquistas</h2>
           <p className="mb-2.5 text-[12px]" style={{ color: C.muted }}>Selos ganhos durante a aula.</p>
-          <div className="grid grid-cols-2 gap-2.5 md:grid-cols-4 print:grid-cols-4">
+          <div className="grid grid-cols-2 gap-2.5 md:grid-cols-4 print:grid-cols-6 print:gap-1.5">
             {badges.map((b) => (
-              <div key={b.title} className="keep rounded-2xl border-2 border-dashed p-3 text-center text-[11.5px] print:p-2 print:text-[10.5px]" style={{ borderColor: b.color, background: `${b.color}0f` }}>
-                <span className="block text-[28px] leading-none print:text-[22px]">{b.emoji}</span>
-                <b className="mt-1.5 block text-[13px]">{b.title}</b>
+              <div key={b.title} className="keep rounded-2xl border-2 border-dashed p-3 text-center text-[11.5px] print:p-1.5 print:text-[9px] print:leading-tight" style={{ borderColor: b.color, background: `${b.color}0f` }}>
+                <span className="block text-[28px] leading-none print:text-[18px]">{b.emoji}</span>
+                <b className="mt-1.5 block text-[13px] print:mt-1 print:text-[10.5px]">{b.title}</b>
                 <span style={{ color: C.muted }}>{b.text}</span>
               </div>
             ))}
