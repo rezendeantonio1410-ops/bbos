@@ -1,3 +1,4 @@
+import { BISPO_WHATSAPP_LABEL, bispoWhatsappUrl } from "@/lib/bispo-contact";
 import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
@@ -383,6 +384,9 @@ export default async function MicrolotPage({ params }: PageProps) {
             alt="Bispo Coffees"
           />
           <p>Sourcing Brazilian Coffees for the World.</p>
+          <a href={bispoWhatsappUrl("Olá! Vim pela loja da Bispo e tenho uma dúvida sobre um café.")} target="_blank" rel="noopener noreferrer">
+            Dúvidas? Fale conosco no WhatsApp {BISPO_WHATSAPP_LABEL}
+          </a>
           <Link href="/loja">Voltar à loja</Link>
         </footer>
 
