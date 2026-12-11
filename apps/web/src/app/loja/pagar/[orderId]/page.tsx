@@ -13,6 +13,7 @@ export default function StorefrontRetryPaymentPage() {
   const [pix, setPix] = useState<{
     qrCode?: string | null;
     qrCodeBase64?: string | null;
+    manual?: boolean;
     ticketUrl?: string | null;
   } | null>(null);
 
@@ -44,7 +45,11 @@ export default function StorefrontRetryPaymentPage() {
       }
       if (body.pix?.qrCode) {
         setPix(body.pix);
-        setMessage("Pix preparado. Escaneie o QR Code ou use o Pix Copia e Cola.");
+        setMessage(
+          body.pix.manual
+            ? "Pix preparado. O valor vai direto para a conta da Bispo Coffees (CNPJ 13.008.726/0001-12). Confirmamos o pedido assim que conferirmos o recebimento."
+            : "Pix preparado. Escaneie o QR Code ou use o Pix Copia e Cola.",
+        );
         return;
       }
       if (!body.checkoutUrl)
