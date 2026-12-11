@@ -201,6 +201,18 @@ export const CUPS = [
 export const TASTE_LABEL: Record<string, string> = { doce: "Doce", acido: "Ácido", salgado: "Salgado", amargo: "Amargo", umami: "Umami" };
 export const TASTE_EMOJI: Record<string, string> = { doce: "🍯", acido: "🍋", salgado: "🧂", amargo: "🫖", umami: "🍅" };
 
+/** Boas-vindas: quem conduz a aula (texto da página Sobre a Bispo). */
+export const FOUNDERS = [
+  { name: "Suzi Ninov", photo: "/brand/founders/suzi-ninov.jpg", role: "Cofundadora · no campo desde 2007", text: "Lê a planta, o solo e o manejo. Um café acompanhado por ela foi 1º lugar nacional em 2017." },
+  { name: "José Rezende", photo: "/brand/founders/jose-rezende.jpg", role: "Cofundador · Q-Grader desde 2010", text: "Filho de produtores, prova café desde 2004 e leva cafés do Brasil para o mundo." },
+];
+export const WELCOME = {
+  kicker: "Antes de começar · quem somos",
+  title: "A Bispo é o encontro de Suzi e José.",
+  text: "Suzi cuida do campo. José cuida da prova, da torra e do mercado. Um café só entra na Bispo quando os dois concordam.",
+  invite: "Hoje você vai provar café do jeito que eles provam: com calma, com atenção e sem resposta errada.",
+};
+
 export const UMAMI_EXAMPLES = [
   { emoji: "🧀", label: "Parmesão" },
   { emoji: "🍅", label: "Tomate maduro" },
