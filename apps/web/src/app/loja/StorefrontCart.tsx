@@ -804,7 +804,7 @@ export function StorefrontCartProvider({ children }: { children: ReactNode }) {
                     {quote ? "Continuar para pagamento →" : "Calcular o frete para continuar"}
                   </button>
                   <small className={sacola.trust}>
-                    Pix ou cartão · pagamento pelo Mercado Pago · sem cadastro
+                    Pix ou cartão · pagamento seguro · sem cadastro
                   </small>
                 </footer>
               </>

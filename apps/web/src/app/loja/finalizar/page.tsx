@@ -112,6 +112,7 @@ export default function CheckoutPage() {
       ticketUrl?: string | null;
       qrCode?: string | null;
       qrCodeBase64?: string | null;
+      manual?: boolean;
       expiresInSeconds?: number;
     } | null;
   } | null>(null);
@@ -468,7 +469,9 @@ export default function CheckoutPage() {
       } else if (paymentMethod === "PIX" && result.pix?.qrCode) {
         setOrder({ ...result, paymentMethod, pix: result.pix });
         setMessage(
-          "Pix gerado. Escaneie o QR Code ou use o Pix Copia e Cola. A confirmação será automática.",
+          result.pix.manual
+            ? "Pix gerado. O valor vai direto para a conta da Bispo Coffees. Assim que conferirmos o recebimento, o pedido é confirmado e você recebe o aviso."
+            : "Pix gerado. Escaneie o QR Code ou use o Pix Copia e Cola. A confirmação será automática.",
         );
       } else if (result.checkoutUrl) {
         setMessage(
@@ -837,7 +840,9 @@ export default function CheckoutPage() {
                 <small
                   style={{ display: "block", marginTop: 12, opacity: 0.72 }}
                 >
-                  O BBOS confirma o pagamento automaticamente.
+                  {order.pix.manual
+                    ? "Pix direto para a conta da Bispo Coffees (CNPJ 13.008.726/0001-12). Confirmamos o pedido assim que conferirmos o recebimento."
+                    : "O BBOS confirma o pagamento automaticamente."}
                 </small>
               </div>
             )}
