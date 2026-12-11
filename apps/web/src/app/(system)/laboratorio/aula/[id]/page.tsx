@@ -8,7 +8,7 @@ import { ChevronLeft, ChevronRight, Eye, EyeOff, Maximize2, X } from "lucide-rea
 import { StageIllustration } from "@/components/cupping-class-illustrations";
 import { CityBoard, CoffeeDot, MiniHistogram, NoteImage, coffeeColor } from "@/components/cupping-class-ui";
 import { CUPS, MIX_EXPERIMENTS, STAGES, TASTE_LABEL, coffeeLabel, noteOf } from "@/lib/cupping-class";
-import { HowtoResult, KitChecklist, LikingResult, MixesResult, ModulationCards, TastesResult, UmamiCard, type HowtoAgg, type LikingAgg, type MixesAgg, type TastesAgg } from "@/components/cupping-class-appreciation";
+import { HowtoResult, KitChecklist, LikingResult, Welcome, MixesResult, ModulationCards, TastesResult, UmamiCard, type HowtoAgg, type LikingAgg, type MixesAgg, type TastesAgg } from "@/components/cupping-class-appreciation";
 
 type Coffee = { code: string; name?: string; origin?: string; process?: string; notes?: string };
 type StageRes = { code: string; n: number; mean: number | null; histogram: number[]; divided: boolean; descriptors: Array<{ key: string; count: number; pct: number }> };
@@ -77,6 +77,7 @@ export default function ConduzirAulaPage() {
 
   const body = (big: boolean) => (
     <>
+      {stage < 0 && <div className="mb-6"><Welcome big={big} /></div>}
       {stage < 0 && (
         <div className={`grid items-center gap-6 ${big ? "md:grid-cols-[420px_1fr]" : "md:grid-cols-[260px_1fr]"}`}>
           {data.qrCodeDataUrl && <img src={data.qrCodeDataUrl} alt="QR da aula" className="w-full rounded-2xl border border-stone-200 bg-white p-2" />}
