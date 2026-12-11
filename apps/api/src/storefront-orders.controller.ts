@@ -32,6 +32,7 @@ import {
 } from "./storefront-order-sync";
 import { reserveMelhorEnvioFreight } from "./storefront-shipping-finance";
 import { recordPaidStorefrontOrder } from "./storefront-payment-finance";
+import { PIX_DIRECT_PROVIDER, buildDirectPix, pixProvider } from "./pix-direct";
 import { scheduledJobsDisabled } from "./scheduled-jobs";
 
 const groundProductIds = new Set(["essencial", "intenso"]);
@@ -96,6 +97,11 @@ export class StorefrontOrdersController
   ) {}
 
   async onModuleInit() {
+    // A confirmação do Pix pela chave CNPJ é ação da equipe, não tarefa agendada:
+    // fica disponível mesmo nas instâncias passivas.
+    this.salesOrderPayments.registerStorefrontPixConfirmer((input) =>
+      this.confirmDirectPixFromSalesOrder(input),
+    );
     // Preview instances sharing the production database must stay passive.
     if (scheduledJobsDisabled()) return;
     const pending = await this.database.$queryRawUnsafe<Array<{ id: string }>>(
@@ -253,7 +259,8 @@ export class StorefrontOrdersController
              SELECT p.id
                FROM "StorefrontPaymentAttempt" p
                JOIN "StorefrontOrder" o ON o.id=p."storefrontOrderId"
-              WHERE p."externalId" IS NOT NULL
+              WHERE p.provider='MERCADO_PAGO'
+                AND p."externalId" IS NOT NULL
                 AND p."externalId"=o."paymentExternalId"
                 AND o.status='AWAITING_PAYMENT'
                 AND (
@@ -333,7 +340,8 @@ export class StorefrontOrdersController
       >(
         `SELECT "externalId"
            FROM "SalesOrderPaymentAttempt"
-          WHERE status IN ('AWAITING_PAYMENT','PROCESSING','ERROR')
+          WHERE provider='MERCADO_PAGO'
+            AND status IN ('AWAITING_PAYMENT','PROCESSING','ERROR')
             AND "externalId" IS NOT NULL
             AND ("nextAttemptAt" IS NULL OR "nextAttemptAt" <= NOW())
           ORDER BY "updatedAt" ASC
@@ -673,6 +681,20 @@ export class StorefrontOrdersController
   private async cancelActiveMercadoPagoPayment(order: any) {
     const externalId = String(order.paymentExternalId || "").trim();
     if (!externalId) return { paid: false, cancelled: false };
+    if (order.paymentProvider === PIX_DIRECT_PROVIDER) {
+      // Pix pela chave CNPJ: não há cobrança no banco para cancelar. A tentativa
+      // fica marcada como substituída; um Pix já pago só é aprovado pela conferência.
+      await this.database.$executeRawUnsafe(
+        `UPDATE "StorefrontPaymentAttempt"
+            SET status='CANCELLED',"nextAttemptAt"=NULL,"processingStartedAt"=NULL,
+                metadata=COALESCE(metadata,'{}'::jsonb) || '{"supersededByNewAttempt":true}'::jsonb,
+                "updatedAt"=NOW()
+          WHERE provider=$2 AND "externalId"=$1 AND status<>'PAID'`,
+        externalId,
+        PIX_DIRECT_PROVIDER,
+      );
+      return { paid: false, cancelled: true };
+    }
 
     let providerOrder = await this.mercadoPago.getOrder(externalId);
     if (this.mercadoPagoOrderIsPaid(providerOrder)) {
@@ -916,11 +938,11 @@ export class StorefrontOrdersController
       const rows = await transaction.$queryRawUnsafe<any[]>(
         `SELECT so.id AS "salesOrderId",so."companyId",so."customerId",so."totalAmount",
                 sfo.code,sfo."paymentProvider",sfo."paidAt",
-                attempt.id AS "paymentAttemptId",attempt.method,attempt."amountCents",attempt."externalId"
+                attempt.id AS "paymentAttemptId",attempt.method,attempt."amountCents",attempt."externalId",attempt.metadata AS "attemptMetadata"
            FROM "SalesOrder" so
            JOIN "StorefrontOrder" sfo ON sfo.id=$1 AND sfo."companyId"=so."companyId"
            JOIN LATERAL (
-             SELECT p.id,p.method,p."amountCents",p."externalId"
+             SELECT p.id,p.method,p."amountCents",p."externalId",p.metadata
                FROM "StorefrontPaymentAttempt" p
               WHERE p."storefrontOrderId"=sfo.id AND p.status='PAID'
               ORDER BY p."paidAt" DESC NULLS LAST,p."createdAt" DESC
@@ -952,7 +974,10 @@ export class StorefrontOrdersController
         externalId: payment.externalId,
         amountCents: Number(payment.amountCents),
         orderTotal: Number(payment.totalAmount),
-        paidAt: payment.paidAt,
+        paidAt: payment.attemptMetadata?.confirmedPaidAt ?? payment.paidAt,
+        financialAccountId: payment.attemptMetadata?.confirmedAccountId ?? null,
+        confirmedByName: payment.attemptMetadata?.confirmedByName ?? null,
+        reference: payment.attemptMetadata?.confirmedReference ?? null,
       });
     });
   }
@@ -1090,7 +1115,7 @@ export class StorefrontOrdersController
     return { paid: false };
   }
 
-  private async beginPaymentAttempt(order: any, idempotencyKey: string) {
+  private async beginPaymentAttempt(order: any, idempotencyKey: string, provider = "MERCADO_PAGO") {
     return this.database.$transaction(async (transaction) => {
       const existing = await transaction.$queryRawUnsafe<any[]>(
         `SELECT * FROM "StorefrontPaymentAttempt"
@@ -1138,7 +1163,7 @@ export class StorefrontOrdersController
         `INSERT INTO "StorefrontPaymentAttempt"
           (id,"companyId","storefrontOrderId",provider,method,status,"attemptNumber",
            "amountCents","idempotencyKey",attempts,"nextAttemptAt",metadata,"createdAt","updatedAt")
-         VALUES ($1,$2,$3,'MERCADO_PAGO',$4,'CREATING',$5,$6,$7,0,NOW(),$8::jsonb,NOW(),NOW())
+         VALUES ($1,$2,$3,$9,$4,'CREATING',$5,$6,$7,0,NOW(),$8::jsonb,NOW(),NOW())
          RETURNING *`,
         id,
         lockedOrder.companyId,
@@ -1148,9 +1173,130 @@ export class StorefrontOrdersController
         Number(order.totalCents),
         idempotencyKey,
         JSON.stringify({ orderCode: order.code }),
+        provider,
       );
       return rows[0];
     });
+  }
+
+  /**
+   * A equipe conferiu no Itaú o Pix de um pedido da loja (chave CNPJ) e
+   * confirmou pelo pedido no BBOS. Devolve null se o pedido não é da loja ou
+   * não usa Pix direto (aí segue a confirmação manual comum).
+   */
+  private async confirmDirectPixFromSalesOrder(input: {
+    salesOrderId: string;
+    companyId: string;
+    financialAccountId: string;
+    reference: string;
+    paidAt: Date;
+    actor: { id: string; name: string; role: string };
+  }) {
+    const rows = await this.database.$queryRawUnsafe<any[]>(
+      `SELECT sfo.id,sfo.code,sfo.status,sfo."paymentProvider",sfo."paymentExternalId"
+         FROM "StorefrontOrder" sfo
+         JOIN "SalesOrder" so ON so.code=sfo.code AND so."companyId"=sfo."companyId"
+        WHERE so.id=$1 AND so."companyId"=$2
+        LIMIT 1`,
+      input.salesOrderId,
+      input.companyId,
+    );
+    const order = rows[0];
+    if (!order || order.paymentProvider !== PIX_DIRECT_PROVIDER) return null;
+    if (["PAID", "PREPARING", "INVOICED", "SHIPPED", "DELIVERED"].includes(order.status))
+      return { storefront: true, idempotent: true, status: order.status };
+    if (order.status !== "AWAITING_PAYMENT" || !order.paymentExternalId)
+      throw new BadRequestException(
+        "Este pedido da loja não está aguardando Pix. Atualize a página e confira o status.",
+      );
+    const marked = await this.database.$executeRawUnsafe(
+      `UPDATE "StorefrontPaymentAttempt"
+          SET status='PAID',"paidAt"=$3,"providerStatus"='confirmed_manually',
+              metadata=COALESCE(metadata,'{}'::jsonb) || $4::jsonb,
+              "nextAttemptAt"=NULL,"updatedAt"=NOW()
+        WHERE provider=$2 AND "externalId"=$1 AND status IN ('AWAITING_PAYMENT','PAID')`,
+      order.paymentExternalId,
+      PIX_DIRECT_PROVIDER,
+      input.paidAt,
+      JSON.stringify({
+        confirmedAccountId: input.financialAccountId,
+        confirmedReference: input.reference,
+        confirmedPaidAt: input.paidAt.toISOString(),
+        confirmedById: input.actor.id,
+        confirmedByName: input.actor.name,
+        confirmedByRole: input.actor.role,
+      }),
+    );
+    if (!marked)
+      throw new BadRequestException(
+        "O Pix deste pedido foi substituído por outra tentativa. Atualize a página.",
+      );
+    const result = await this.markAsPaid(
+      order.id,
+      order.paymentExternalId,
+      PIX_DIRECT_PROVIDER,
+    );
+    return { storefront: true, status: (result as any)?.status ?? "PAID" };
+  }
+
+  /**
+   * Pix pela chave CNPJ da Bispo (dinheiro direto no Itaú). O QR leva o valor
+   * exato e uma referência própria da tentativa; a aprovação vem da conferência.
+   */
+  private async ensureDirectPix(order: any, idempotencyKey: string) {
+    const attempt = await this.beginPaymentAttempt(
+      order,
+      `pix-cnpj-${idempotencyKey}`.slice(0, 128),
+      PIX_DIRECT_PROVIDER,
+    );
+    if (attempt.externalId && attempt.metadata?.pix)
+      return {
+        externalId: attempt.externalId,
+        checkoutUrl: null,
+        pix: attempt.metadata.pix,
+      };
+    const pix = await buildDirectPix(
+      Number(order.totalCents),
+      `storefront:${attempt.id}`,
+    );
+    const externalId = `PIX-${pix.txid}`;
+    await this.database.$transaction(async (transaction) => {
+      await transaction.$executeRawUnsafe(
+        `UPDATE "StorefrontPaymentAttempt"
+            SET status='AWAITING_PAYMENT',
+                "externalId"=$2,
+                "checkoutUrl"=NULL,
+                "providerStatus"='awaiting_manual_confirmation',
+                "providerStatusDetail"=NULL,
+                metadata=COALESCE(metadata,'{}'::jsonb) || $3::jsonb,
+                "lastError"=NULL,
+                "nextAttemptAt"=NULL,
+                "updatedAt"=NOW()
+          WHERE id=$1`,
+        attempt.id,
+        externalId,
+        JSON.stringify({ pix, txid: pix.txid }),
+      );
+      await transaction.$executeRawUnsafe(
+        `UPDATE "StorefrontOrder"
+            SET status=CASE WHEN status='PAID' THEN status ELSE 'AWAITING_PAYMENT' END,
+                "paymentProvider"=$3,
+                "paymentExternalId"=$2,
+                "updatedAt"=NOW()
+          WHERE id=$1`,
+        order.id,
+        externalId,
+        PIX_DIRECT_PROVIDER,
+      );
+    });
+    // O pedido precisa aparecer no BBOS para a equipe conferir o Pix.
+    await this.syncSalesOrder(order.id).catch((error) =>
+      console.error("Não foi possível sincronizar pedido Pix CNPJ no BBOS", {
+        storefrontOrderId: order.id,
+        error: error instanceof Error ? error.message : String(error),
+      }),
+    );
+    return { externalId, checkoutUrl: null, pix };
   }
 
   private async ensureMercadoPagoCheckout(
@@ -1181,7 +1327,17 @@ export class StorefrontOrdersController
       }
     }
 
-    if (!forceNew && order.paymentExternalId) {
+    if (
+      order.requestedPaymentMethod === "PIX" &&
+      pixProvider() === PIX_DIRECT_PROVIDER
+    )
+      return this.ensureDirectPix(order, idempotencyKey);
+
+    if (
+      !forceNew &&
+      order.paymentExternalId &&
+      order.paymentProvider !== PIX_DIRECT_PROVIDER
+    ) {
       const current = await this.mercadoPago.getOrder(order.paymentExternalId);
       const terminalFailure = new Set(["failed", "canceled", "expired"]);
       if (current.checkout_url && !terminalFailure.has(current.status || ""))
@@ -1815,7 +1971,7 @@ export class StorefrontOrdersController
     if (!suppliedToken && !accountOwnsOrder)
       throw new UnauthorizedException("Consulta de pedido não autorizada.");
     let rows = await this.database.$queryRawUnsafe<any[]>(
-      `SELECT id,code,status,"paidAt","totalCents","paymentExternalId","shippingServiceName","carrierName","estimatedDeliveryDays"
+      `SELECT id,code,status,"paidAt","totalCents","paymentExternalId","paymentProvider","shippingServiceName","carrierName","estimatedDeliveryDays"
          FROM "StorefrontOrder" WHERE id=$1 AND ("confirmationTokenHash"=$2 OR $3::boolean=TRUE OR $4::boolean=TRUE) LIMIT 1`,
       orderId,
       tokenHash(suppliedToken || ""),
@@ -1825,10 +1981,14 @@ export class StorefrontOrdersController
     if (!rows[0])
       throw new UnauthorizedException("Consulta de pedido não autorizada.");
     await this.syncSalesOrder(orderId);
-    if (rows[0].status === "AWAITING_PAYMENT" && rows[0].paymentExternalId) {
+    if (
+      rows[0].status === "AWAITING_PAYMENT" &&
+      rows[0].paymentExternalId &&
+      rows[0].paymentProvider !== PIX_DIRECT_PROVIDER
+    ) {
       await this.reconcileMercadoPago(rows[0]);
       rows = await this.database.$queryRawUnsafe<any[]>(
-        `SELECT id,code,status,"paidAt","totalCents","paymentExternalId","shippingServiceName","carrierName","estimatedDeliveryDays"
+        `SELECT id,code,status,"paidAt","totalCents","paymentExternalId","paymentProvider","shippingServiceName","carrierName","estimatedDeliveryDays"
            FROM "StorefrontOrder" WHERE id=$1 AND ("confirmationTokenHash"=$2 OR $3::boolean=TRUE OR $4::boolean=TRUE) LIMIT 1`,
         orderId,
         tokenHash(suppliedToken || ""),
@@ -1848,8 +2008,12 @@ export class StorefrontOrdersController
         orderId,
       ),
     ]);
-    const publicOrder = { ...rows[0] };
+    const publicOrder = {
+      ...rows[0],
+      pixManualConfirmation: rows[0].paymentProvider === PIX_DIRECT_PROVIDER,
+    };
     delete publicOrder.paymentExternalId;
+    delete publicOrder.paymentProvider;
     return { ...publicOrder, events, shipment: shipments[0] ?? null };
   }
 

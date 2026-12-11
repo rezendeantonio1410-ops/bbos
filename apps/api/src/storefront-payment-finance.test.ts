@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   recordPaidStorefrontOrder,
+  STOREFRONT_DIRECT_PIX_SOURCE,
   STOREFRONT_PAYMENT_SOURCE,
 } from "./storefront-payment-finance";
 
@@ -27,6 +28,12 @@ function financeDouble() {
     },
     financialAccount: {
       upsert: (input: any) => upsert(state.accounts, input.where.id, input),
+      findFirstOrThrow: ({ where }: any) => {
+        const found = state.accounts.get(where.id);
+        if (!found || found.companyId !== where.companyId || !found.active)
+          throw new Error("Conta não encontrada");
+        return found;
+      },
     },
     accountsReceivable: {
       upsert: (input: any) =>
@@ -135,5 +142,58 @@ test("bloqueia baixa financeira quando o provedor diverge do total do pedido", a
       paidAt: "2026-10-07T22:50:34.188Z",
     }),
     /divergente/,
+  );
+});
+
+test("Pix pela chave CNPJ entra na conta escolhida por quem conferiu, sem criar conta do Mercado Pago", async () => {
+  const { state, transaction } = financeDouble();
+  state.accounts.set("itau-1", { id: "itau-1", companyId: "company-1", name: "Itaú · conta corrente", active: true });
+  const input = {
+    salesOrderId: "sales-2",
+    storefrontOrderId: "store-2",
+    paymentAttemptId: "attempt-2",
+    companyId: "company-1",
+    customerId: "customer-1",
+    orderCode: "WEB-2",
+    provider: "PIX_CNPJ",
+    method: "PIX",
+    externalId: "PIX-abc",
+    amountCents: 9_000,
+    orderTotal: 90,
+    paidAt: "2026-12-11T15:00:00.000Z",
+    financialAccountId: "itau-1",
+    confirmedByName: "Pessoa Teste",
+    reference: "E000000000TESTE",
+  };
+  const first = await recordPaidStorefrontOrder(transaction as never, input);
+  const second = await recordPaidStorefrontOrder(transaction as never, input);
+  assert.equal(first?.idempotent, false);
+  assert.equal(second?.idempotent, true);
+  assert.equal(state.institutions.size, 0);
+  const payment = [...state.payments.values()][0];
+  assert.equal(payment.financialAccountId, "itau-1");
+  assert.equal(payment.source, STOREFRONT_DIRECT_PIX_SOURCE);
+  assert.equal(payment.reference, "E000000000TESTE");
+  assert.match(payment.notes, /Pessoa Teste/);
+  assert.equal([...state.receivables.values()][0].status, "PAID");
+});
+
+test("Pix pela chave CNPJ sem conta escolhida não dá baixa", async () => {
+  const { transaction } = financeDouble();
+  await assert.rejects(
+    recordPaidStorefrontOrder(transaction as never, {
+      salesOrderId: "sales-3",
+      storefrontOrderId: "store-3",
+      paymentAttemptId: "attempt-3",
+      companyId: "company-1",
+      customerId: "customer-1",
+      orderCode: "WEB-3",
+      provider: "PIX_CNPJ",
+      method: "PIX",
+      amountCents: 9_000,
+      orderTotal: 90,
+      paidAt: "2026-12-11T15:00:00.000Z",
+    }),
+    /sem a conta/,
   );
 });

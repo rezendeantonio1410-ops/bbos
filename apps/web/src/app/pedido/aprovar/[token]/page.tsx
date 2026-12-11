@@ -54,6 +54,7 @@ type Approval = {
     qrCodeBase64?: string | null;
     expiresAt?: string | null;
     paidAt?: string | null;
+    manualConfirmation?: boolean;
   } | null;
   paymentPreview?: {
     mode: "CREDIT" | "PIX" | "BLOCKED";
@@ -206,7 +207,7 @@ export default function PublicOrderApprovalPage() {
             <section id="pagamento" className="mt-4 rounded-3xl border border-stone-200 bg-white p-5">
               <p className="text-[10px] font-bold uppercase tracking-[.18em] text-[#76604e]">Pagamento seguro</p>
               <h2 className="mt-2 text-xl font-bold text-stone-950">Conclua com Pix</h2>
-              <p className="mt-1 text-xs leading-5 text-stone-500">Como esta compra não utiliza limite de crédito, o Pix foi preparado automaticamente.</p>
+              <p className="mt-1 text-xs leading-5 text-stone-500">{approval.payment.manualConfirmation ? "Pix direto para a conta da Bispo Coffees (CNPJ 13.008.726/0001-12). Confirmamos o pedido assim que conferirmos o recebimento." : "Como esta compra não utiliza limite de crédito, o Pix foi preparado automaticamente."}</p>
               {approval.payment.qrCodeBase64 && (
                 <div className="mx-auto mt-5 w-fit rounded-2xl border bg-white p-3">
                   {/* eslint-disable-next-line @next/next/no-img-element */}

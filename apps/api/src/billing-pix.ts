@@ -16,6 +16,10 @@ const field = (id: string, value: string) => {
   if (length > 99) throw new Error("Campo Pix excede o limite permitido.");
   return `${id}${String(length).padStart(2, "0")}${value}`;
 };
+/** Referência única e estável (25 caracteres) sem expor identificadores do banco. */
+export function pixTxid(seed: string): string {
+  return createHash("sha256").update(seed).digest("hex").slice(0, 25);
+}
 export function buildBillingPix(
   amountCents: number,
   receivableId: string,
@@ -26,11 +30,7 @@ export function buildBillingPix(
     amountCents > 99999999999
   )
     throw new Error("Saldo inválido para Pix.");
-  // Unique stable reference without exposing database identifiers.
-  const txid = createHash("sha256")
-    .update(receivableId)
-    .digest("hex")
-    .slice(0, 25);
+  const txid = pixTxid(receivableId);
   const payload =
     field("00", "01") +
     field("26", field("00", "br.gov.bcb.pix") + field("01", BISPO_PIX_KEY)) +

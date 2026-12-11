@@ -6,6 +6,8 @@ import {
 } from "@bbos/database";
 
 export const STOREFRONT_PAYMENT_SOURCE = "STOREFRONT_MERCADO_PAGO";
+/** Pix da loja pela chave CNPJ, conferido pela equipe (dinheiro direto no Itaú). */
+export const STOREFRONT_DIRECT_PIX_SOURCE = "STOREFRONT_PIX_CNPJ";
 
 type PaidStorefrontOrder = {
   salesOrderId: string;
@@ -20,6 +22,10 @@ type PaidStorefrontOrder = {
   amountCents: number;
   orderTotal: number;
   paidAt: Date | string;
+  /** Pix direto: conta que recebeu, escolhida por quem conferiu. */
+  financialAccountId?: string | null;
+  confirmedByName?: string | null;
+  reference?: string | null;
 };
 
 const providerInstitutionId = (companyId: string) =>
@@ -27,11 +33,55 @@ const providerInstitutionId = (companyId: string) =>
 const providerAccountId = (companyId: string) =>
   `payment-account:mercado-pago:${companyId}`;
 
+async function providerAccount(
+  transaction: Prisma.TransactionClient,
+  institutionId: string,
+  accountId: string,
+  companyId: string,
+) {
+  await transaction.financialInstitution.upsert({
+    where: { id: institutionId },
+    update: { name: "Mercado Pago", code: "MERCADO_PAGO", active: true },
+    create: {
+      id: institutionId,
+      companyId: companyId,
+      name: "Mercado Pago",
+      code: "MERCADO_PAGO",
+      country: "BR",
+      active: true,
+    },
+  });
+  return transaction.financialAccount.upsert({
+    where: { id: accountId },
+    update: {
+      financialInstitutionId: institutionId,
+      name: "Recebimentos · Mercado Pago",
+      active: true,
+    },
+    create: {
+      id: accountId,
+      companyId: companyId,
+      financialInstitutionId: institutionId,
+      name: "Recebimentos · Mercado Pago",
+      type: FinancialAccountType.DIGITAL_ACCOUNT,
+      currency: "BRL",
+      country: "BR",
+      openingBalance: 0,
+      active: true,
+    },
+  });
+}
+
 export async function recordPaidStorefrontOrder(
   transaction: Prisma.TransactionClient,
   input: PaidStorefrontOrder,
 ) {
-  if (input.provider !== "MERCADO_PAGO") return null;
+  const direct = input.provider === "PIX_CNPJ";
+  if (input.provider !== "MERCADO_PAGO" && !direct) return null;
+  if (direct && !input.financialAccountId)
+    throw new Error(
+      `Pix do pedido ${input.orderCode} sem a conta que recebeu o pagamento.`,
+    );
   const amount = Math.round(Number(input.amountCents)) / 100;
   const orderTotal = Math.round(Number(input.orderTotal) * 100) / 100;
   if (!Number.isFinite(amount) || amount <= 0 || amount !== orderTotal) {
@@ -45,37 +95,11 @@ export async function recordPaidStorefrontOrder(
   const paidAt = new Date(input.paidAt);
   const idempotencyKey = `storefront-payment:${input.paymentAttemptId}`;
 
-  await transaction.financialInstitution.upsert({
-    where: { id: institutionId },
-    update: { name: "Mercado Pago", code: "MERCADO_PAGO", active: true },
-    create: {
-      id: institutionId,
-      companyId: input.companyId,
-      name: "Mercado Pago",
-      code: "MERCADO_PAGO",
-      country: "BR",
-      active: true,
-    },
-  });
-  const account = await transaction.financialAccount.upsert({
-    where: { id: accountId },
-    update: {
-      financialInstitutionId: institutionId,
-      name: "Recebimentos · Mercado Pago",
-      active: true,
-    },
-    create: {
-      id: accountId,
-      companyId: input.companyId,
-      financialInstitutionId: institutionId,
-      name: "Recebimentos · Mercado Pago",
-      type: FinancialAccountType.DIGITAL_ACCOUNT,
-      currency: "BRL",
-      country: "BR",
-      openingBalance: 0,
-      active: true,
-    },
-  });
+  const account = direct
+    ? await transaction.financialAccount.findFirstOrThrow({
+        where: { id: input.financialAccountId!, companyId: input.companyId, active: true },
+      })
+    : await providerAccount(transaction, institutionId, accountId, input.companyId);
 
   const receivable = await transaction.accountsReceivable.upsert({
     where: { salesOrderId: input.salesOrderId },
@@ -113,9 +137,11 @@ export async function recordPaidStorefrontOrder(
       amount,
       paidAt,
       method: input.method,
-      source: STOREFRONT_PAYMENT_SOURCE,
-      reference: input.externalId ?? input.storefrontOrderId,
-      notes: `Pagamento ${input.method} confirmado pelo Mercado Pago para o pedido ${input.orderCode}.`,
+      source: direct ? STOREFRONT_DIRECT_PIX_SOURCE : STOREFRONT_PAYMENT_SOURCE,
+      reference: (direct ? input.reference : null) ?? input.externalId ?? input.storefrontOrderId,
+      notes: direct
+        ? `Pix pela chave CNPJ conferido por ${input.confirmedByName ?? "equipe Bispo"} para o pedido ${input.orderCode}.`
+        : `Pagamento ${input.method} confirmado pelo Mercado Pago para o pedido ${input.orderCode}.`,
       idempotencyKey,
     },
   });
@@ -129,7 +155,9 @@ export async function recordPaidStorefrontOrder(
       type: FinancialTransactionType.RECEIPT,
       amount,
       category: "Venda online · Loja Bispo",
-      description: `Recebimento do pedido ${input.orderCode} via Mercado Pago`,
+      description: direct
+        ? `Recebimento do pedido ${input.orderCode} via Pix (chave CNPJ)`
+        : `Recebimento do pedido ${input.orderCode} via Mercado Pago`,
       occurredAt: paidAt,
     },
   });
