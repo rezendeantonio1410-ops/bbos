@@ -14,6 +14,7 @@ import {
 } from "@bbos/database";
 import { randomUUID } from "node:crypto";
 import { MercadoPagoService } from "./mercado-pago.service";
+import { PIX_DIRECT_PROVIDER, buildDirectPix, pixProvider } from "./pix-direct";
 import { SalesOrderCustomerLifecycleService } from "./sales-order-customer-lifecycle.service";
 import { SalesOrdersService } from "./sales-orders.service";
 import { releaseSalesCommission } from "./sales-commission";
@@ -21,7 +22,7 @@ import { releaseSalesCommission } from "./sales-commission";
 type PaymentReason =
   "CASH_ORDER" | "CREDIT_NOT_APPROVED" | "INSUFFICIENT_CREDIT";
 
-type ManualPixActor = {
+export type ManualPixActor = {
   id: string;
   name: string;
   role: string;
@@ -36,9 +37,24 @@ type ManualPixInput = {
 
 const MANUAL_PIX_SOURCE = "SALES_ORDER_MANUAL_PIX";
 
+export type StorefrontPixConfirmer = (input: {
+  salesOrderId: string;
+  companyId: string;
+  financialAccountId: string;
+  reference: string;
+  paidAt: Date;
+  actor: ManualPixActor;
+}) => Promise<Record<string, unknown> | null>;
+
 @Injectable()
 export class SalesOrderPaymentsService {
   private readonly database = prisma;
+  private storefrontPixConfirmer?: StorefrontPixConfirmer;
+
+  /** A loja registra aqui como aprovar um pedido dela pago por Pix na chave CNPJ. */
+  registerStorefrontPixConfirmer(confirmer: StorefrontPixConfirmer) {
+    this.storefrontPixConfirmer = confirmer;
+  }
 
   constructor(
     private readonly mercadoPago: MercadoPagoService,
@@ -58,6 +74,7 @@ export class SalesOrderPaymentsService {
       expiresAt: attempt.expiresAt ?? null,
       paidAt: attempt.paidAt ?? null,
       paymentReason: attempt.paymentReason ?? null,
+      manualConfirmation: attempt.provider === PIX_DIRECT_PROVIDER,
     };
   }
 
@@ -174,6 +191,22 @@ export class SalesOrderPaymentsService {
       !preview.accounts.some((account) => account.id === financialAccountId)
     ) {
       throw new BadRequestException("Conta financeira inválida ou inativa.");
+    }
+
+    if (this.storefrontPixConfirmer) {
+      const handled = await this.storefrontPixConfirmer({
+        salesOrderId: orderId,
+        companyId: actor.companyId,
+        financialAccountId,
+        reference,
+        paidAt,
+        actor,
+      });
+      if (handled)
+        return {
+          idempotent: Boolean(handled.idempotent),
+          ...(await this.manualPixInfo(actor.companyId, orderId)),
+        };
     }
 
     await this.cancelPendingForManualConfirmation(orderId);
@@ -376,7 +409,7 @@ export class SalesOrderPaymentsService {
     if (!attempt) return;
     let providerStatus = "canceled";
     let providerStatusDetail: string | null = "manual_payment_confirmed";
-    if (attempt.externalId) {
+    if (attempt.externalId && attempt.provider === "MERCADO_PAGO") {
       try {
         let providerOrder = await this.mercadoPago.getOrder(attempt.externalId);
         if (this.mercadoPagoOrderIsPaid(providerOrder)) {
@@ -508,7 +541,7 @@ export class SalesOrderPaymentsService {
         `INSERT INTO "SalesOrderPaymentAttempt"
           (id,"companyId","salesOrderId",provider,method,status,"attemptNumber",
            "amountCents","idempotencyKey","paymentReason",attempts,"nextAttemptAt",metadata,"createdAt","updatedAt")
-         VALUES ($1,$2,$3,'MERCADO_PAGO','PIX','CREATING',$4,$5,$6,$7,0,NOW(),$8::jsonb,NOW(),NOW())
+         VALUES ($1,$2,$3,$9,'PIX','CREATING',$4,$5,$6,$7,0,NOW(),$8::jsonb,NOW(),NOW())
          RETURNING *`,
         randomUUID(),
         order.companyId,
@@ -518,12 +551,46 @@ export class SalesOrderPaymentsService {
         idempotencyKey,
         paymentReason,
         JSON.stringify({ paymentUrl }),
+        pixProvider(),
       );
       attempt = created[0];
     }
 
     if (attempt.externalId && attempt.qrCode)
       return this.publicPayment(attempt);
+
+    if (attempt.provider === PIX_DIRECT_PROVIDER) {
+      // Pix pela chave CNPJ: o dinheiro cai direto no Itaú; a equipe confirma
+      // pelo botão "Confirmar Pix recebido" do pedido.
+      const pix = await buildDirectPix(
+        Number(attempt.amountCents),
+        `sales-order:${attempt.id}`,
+      );
+      const updated = await this.database.$queryRawUnsafe<any[]>(
+        `UPDATE "SalesOrderPaymentAttempt"
+            SET status='AWAITING_PAYMENT',"externalId"=$2,"ticketUrl"=NULL,
+                "qrCode"=$3,"qrCodeBase64"=$4,"providerStatus"='awaiting_manual_confirmation',
+                "providerStatusDetail"=NULL,"expiresAt"=NULL,"lastError"=NULL,
+                "nextAttemptAt"=NULL,
+                metadata=metadata || $5::jsonb,"updatedAt"=NOW()
+          WHERE id=$1 RETURNING *`,
+        attempt.id,
+        `PIX-${pix.txid}`,
+        pix.qrCode,
+        pix.qrCodeBase64,
+        JSON.stringify({ paymentUrl, txid: pix.txid, manual: true }),
+      );
+      await this.customerLifecycle.record(
+        order.id,
+        "PAYMENT_AWAITING",
+        "Pedido confirmado · Pix disponível",
+        "Recebemos sua confirmação. O Pix já está disponível; assim que o pagamento for conferido pela equipe Bispo, o pedido segue para preparação.",
+        "BBOS",
+        `sales-order:pix-created:${attempt.id}`,
+        { paymentUrl, paymentReason },
+      );
+      return this.publicPayment(updated[0]);
+    }
 
     const items = await this.database.$queryRawUnsafe<any[]>(
       `SELECT "productName",sku,quantity,"unitPrice"
