@@ -206,6 +206,7 @@ export function OrderPackagingStep({ orderId, canOperate, onDone }: { orderId: s
   function card(item: PlanItem) {
         const what = `${item.packages.toLocaleString("pt-BR")} pacotes de ${item.packageWeightG} g`;
         const coffee = `${item.coffeeName} (linha ${item.lineName})`;
+        const missing = item.packageWeightG > 0 ? Math.round((item.requiredKg * 1000) / item.packageWeightG) : item.packages;
         if (item.state === "PACKED" || item.state === "FROM_STOCK")
           return (
             <div key={item.salesOrderItemId} className="flex items-center gap-2 rounded-xl bg-emerald-50 px-3 py-2.5 text-xs text-emerald-900">
@@ -217,7 +218,12 @@ export function OrderPackagingStep({ orderId, canOperate, onDone }: { orderId: s
           return (
             <div key={item.salesOrderItemId} className="rounded-xl border border-emerald-200 bg-white p-3">
               <p className="flex items-center gap-1.5 text-xs font-bold text-emerald-900"><PackageCheck size={14} /> Café torrado disponível na linha {item.lineName}</p>
-              <p className="mt-1 text-[11px] leading-4 text-stone-600">Há {kg(item.lineAvailableKg)} livres ou reservados para este item na linha. O pedido precisa de {kg(item.requiredKg)} para {what}. A embalagem deve usar esse saldo, com rastreabilidade dos lotes.</p>
+              <p className="mt-1 text-[11px] leading-4 text-stone-600">
+                {missing < item.packages
+                  ? `${(item.packages - missing).toLocaleString("pt-BR")} dos ${item.packages.toLocaleString("pt-BR")} pacotes já estão no estoque. Faltam ${missing.toLocaleString("pt-BR")} pacotes de ${item.packageWeightG} g (${kg(item.requiredKg)}).`
+                  : `O pedido precisa de ${kg(item.requiredKg)} para ${what}.`}{" "}
+                A linha tem {kg(item.lineAvailableKg)} torrados para isso, sem nova torra. O BBOS embala o que falta automaticamente, com rastreio dos lotes.
+              </p>
               <Link href="/producao" className="mt-2 inline-flex rounded-xl border px-4 py-2.5 text-[11px] font-bold text-stone-700">Acompanhar embalagem</Link>
             </div>
           );

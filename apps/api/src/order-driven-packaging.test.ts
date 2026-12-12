@@ -98,19 +98,19 @@ test("background reconciliation packages fully reserved roasted coffee", () => {
   assert.match(orders, /reconcileAutomaticPackaging/);
   assert.match(orders, /setInterval\(/);
   assert.match(orders, /reservation\.status !== "RESERVED"/);
-  assert.match(orders, /SALES_ORDER_AUTO_PACK:/);
+  assert.match(orders, /idempotencyKey: autoPackKey\(/);
+  assert.match(source("apps/api/src/order-auto-pack.ts"), /SALES_ORDER_AUTO_PACK:/);
   assert.match(orders, /sourceType: "SALES_ORDER_WIP_PACKAGING"/);
 });
 
-test("automatic packaging reuses the reservation created by the legacy stock trigger", () => {
+test("automatic packaging reserves before stock enters, so the legacy stock trigger cannot take the packages", () => {
   const orders = source("apps/api/src/sales-orders.service.ts");
-  assert.match(
-    orders,
-    /effectiveReservation\s*=\s*await transaction\.inventoryReservation\.findUnique/,
+  assert.match(orders, /inventoryReservation\.upsert\(\{\s*where: \{ salesOrderItemId: item\.id \}/);
+  assert.match(orders, /reservationId: reservation\.id/);
+  assert.ok(
+    orders.indexOf("inventoryReservation.upsert") <
+      orders.indexOf("quantityOnHand: { increment: step.packagesToCreate }"),
   );
-  assert.match(orders, /where: \{ salesOrderItemId: item\.id \}/);
-  assert.match(orders, /reservationId: effectiveReservation\?\.id \?\? null/);
-  assert.match(orders, /if \(effectiveReservation\)/);
 });
 
 test("automatic packaging leaves fiscal issue as the only manual action", () => {
