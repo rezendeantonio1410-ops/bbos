@@ -6,7 +6,7 @@ import { getApiBaseUrl } from "@/lib/api-url";
 import { FAMILY_LABEL, STAGES, TASTE_EMOJI, TASTE_LABEL, coffeeLabel, faceOf, howtoLabel, noteOf, type StageContent } from "@/lib/cupping-class";
 import { StageIllustration } from "@/components/cupping-class-illustrations";
 import { CoffeeDot, CoffeeRadar, MiniHistogram, NoteChip, NoteImage, coffeeColor } from "@/components/cupping-class-ui";
-import { HowtoInput, HowtoResult, KitChecklist, LikingInput, LikingResult, MixesInput, MixesResult, TastesInput, TastesResult, type HowtoAgg, type HowtoAnswer, type LikingAgg, type MixesAgg, type MixesAnswer, type TastesAgg, type TastesAnswer } from "@/components/cupping-class-appreciation";
+import { HowtoInput, HowtoResult, KitChecklist, LikingInput, Welcome, LikingResult, MixesInput, MixesResult, TastesInput, TastesResult, type HowtoAgg, type HowtoAnswer, type LikingAgg, type MixesAgg, type MixesAnswer, type TastesAgg, type TastesAnswer } from "@/components/cupping-class-appreciation";
 
 type CoffeeAnswer = { intensity?: number; descriptors?: string[]; text?: string };
 type Answers = { [stage: string]: unknown; favorite?: string[]; tastes?: TastesAnswer; mixes?: MixesAnswer; liking?: Record<string, number>; howto?: Record<string, HowtoAnswer> };
@@ -231,6 +231,7 @@ function Lobby({ state, name }: { state: State; name: string }) {
       <p className="text-[11px] font-bold uppercase tracking-[.12em] text-[#e76500]">{state.title}</p>
       <h1 className="mt-1 text-2xl font-bold">Oi, {name.split(" ")[0]}! Você está na sala.</h1>
       <p className="mt-2 text-sm text-stone-600"><b className="text-[#1d2d3e]">{state.participants}</b> {state.participants === 1 ? "pessoa já entrou" : "pessoas já entraram"}. O instrutor vai começar em instantes.</p>
+      <div className="mt-4"><Welcome /></div>
       <Kit coffees={state.coffees} />
       <KitChecklist coffees={state.coffees} />
       <p className="mt-3 rounded-2xl bg-[#fff4e5] p-3 text-[13px] text-[#5c3300]">Marque o que já está na mesa. A aula começa pelos <b>copinhos</b>: vamos provar os gostos antes do café.</p>

@@ -7,7 +7,7 @@
  * turma (celular e telão, com `big`).
  */
 import { useState } from "react";
-import { CUPS, FACES, HOWTO_GROUPS, KIT_ITEMS, MIX_EXPERIMENTS, MODULATION_CARDS, TASTE_EMOJI, TASTE_LABEL, UMAMI_EXAMPLES, faceOf, howtoLabel } from "@/lib/cupping-class";
+import { CUPS, FACES, FOUNDERS, WELCOME, HOWTO_GROUPS, KIT_ITEMS, MIX_EXPERIMENTS, MODULATION_CARDS, TASTE_EMOJI, TASTE_LABEL, UMAMI_EXAMPLES, faceOf, howtoLabel } from "@/lib/cupping-class";
 import { CoffeeDot, coffeeColor } from "@/components/cupping-class-ui";
 
 export type TastesAnswer = { tried?: string[]; favorite?: string };
@@ -57,6 +57,29 @@ export function KitChecklist({ coffees, big }: { coffees: Array<{ code: string; 
 }
 
 /* ---------------- Etapa 1 · os 5 gostos ---------------- */
+
+export function Welcome({ big }: { big?: boolean }) {
+  return (
+    <section className={cx(big, "rounded-2xl bg-[#1d2d3e] p-4 text-white", "rounded-3xl bg-[#1d2d3e] p-8 text-white")}>
+      <p className={`font-bold uppercase tracking-[.12em] text-[#f3b46b] ${big ? "text-lg" : "text-[11px]"}`}>{WELCOME.kicker}</p>
+      <h2 className={`font-bold leading-tight ${big ? "mt-1 text-5xl" : "mt-1 text-xl"}`}>{WELCOME.title}</h2>
+      <p className={`text-white/85 ${big ? "mt-3 max-w-5xl text-2xl" : "mt-1.5 text-[13px] leading-snug"}`}>{WELCOME.text}</p>
+      <div className={cx(big, "mt-3 grid grid-cols-2 gap-2", "mt-6 grid grid-cols-2 gap-6")}>
+        {FOUNDERS.map((f) => (
+          <div key={f.name} className={cx(big, "overflow-hidden rounded-xl bg-white/10", "flex overflow-hidden rounded-2xl bg-white/10")}>
+            <img src={f.photo} alt={f.name} className={cx(big, "h-28 w-full object-cover object-top", "h-56 w-56 shrink-0 object-cover object-top")} />
+            <div className={big ? "p-5" : "p-2.5"}>
+              <b className={`block ${big ? "text-3xl" : "text-[15px]"}`}>{f.name}</b>
+              <span className={`block font-bold text-[#f3b46b] ${big ? "mt-0.5 text-lg" : "text-[10.5px] leading-tight"}`}>{f.role}</span>
+              <p className={`text-white/85 ${big ? "mt-2 text-xl" : "mt-1 text-[11.5px] leading-snug"}`}>{f.text}</p>
+            </div>
+          </div>
+        ))}
+      </div>
+      <p className={`rounded-xl bg-[#fff4e5] font-bold text-[#5c3300] ${big ? "mt-6 p-4 text-2xl" : "mt-3 p-2.5 text-[13px]"}`}>☕ {WELCOME.invite}</p>
+    </section>
+  );
+}
 
 export function UmamiCard({ big }: { big?: boolean }) {
   return (
