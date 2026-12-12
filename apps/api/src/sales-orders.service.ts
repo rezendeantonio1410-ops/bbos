@@ -7,6 +7,7 @@ import {
 } from "@nestjs/common";
 import { randomUUID } from "node:crypto";
 import { isSignaPackagingOrder } from "./order-packaging-policy";
+import { autoPackKey, autoPackStep } from "./order-auto-pack";
 import {
   nextSignaStage,
   recordSignaStage,
@@ -192,11 +193,32 @@ export class SalesOrdersService implements OnModuleInit, OnModuleDestroy {
       }
       if (!["PENDING", "PARTIAL"].includes(String(reservation.status)))
         continue;
+      await this.fillRoastedReservation(
+        transaction,
+        companyId,
+        reservation,
+        item.stockProductId,
+      );
+    }
+  }
+
+  /** Reserva café torrado da linha (por ordem de torra) até cobrir a reserva do item. */
+  private async fillRoastedReservation(
+    transaction: Prisma.TransactionClient,
+    companyId: string,
+    reservation: {
+      id: string;
+      requestedKg: unknown;
+      reservedKg: unknown;
+      sourceProductLineId?: string | null;
+    },
+    stockProductId: string,
+  ) {
       let remainingKg = Math.max(
         0,
         Number(reservation.requestedKg) - Number(reservation.reservedKg),
       );
-      if (remainingKg <= 0.0005) continue;
+      if (remainingKg <= 0.0005) return;
       const lots = await transaction.$queryRawUnsafe<any[]>(
         `SELECT w.id,(w."availableKg"-w."reservedKg")::float AS available
            FROM "RoastedWipLot" w
@@ -212,7 +234,7 @@ export class SalesOrdersService implements OnModuleInit, OnModuleDestroy {
           ORDER BY w."producedAt",w.id
           FOR UPDATE OF w`,
         companyId,
-        item.stockProductId,
+        stockProductId,
         reservation.sourceProductLineId ?? null,
       );
       let allocatedKg = 0;
@@ -260,7 +282,6 @@ export class SalesOrdersService implements OnModuleInit, OnModuleDestroy {
         reservation.id,
         totalReservedKg,
       );
-    }
   }
 
   private async allocateGreenCoffeeForOrder(
@@ -575,7 +596,7 @@ export class SalesOrdersService implements OnModuleInit, OnModuleDestroy {
         for (const item of nonGreenItems) {
           const bulkReservation = bulkByItem.get(item.id);
           const existingReservation = item.reservations[0] ?? null;
-          let effectiveReservation = existingReservation;
+          const effectiveReservation = existingReservation;
           const existingReservedUnits = Number(
             existingReservation?.quantity ?? 0,
           );
@@ -639,98 +660,162 @@ export class SalesOrdersService implements OnModuleInit, OnModuleDestroy {
             await transaction.finishedProduct.findUniqueOrThrow({
               where: { id: finishedProduct.id },
             });
-          const producedPackages = Number(
-            bulkReservation?.packageQuantity ?? 0,
+          const bulkRows = await transaction.$queryRawUnsafe<any[]>(
+            `SELECT * FROM "RoastedWipReservation"
+              WHERE "companyId"=$1 AND "salesOrderItemId"=$2
+              FOR UPDATE`,
+            companyId,
+            item.id,
           );
-          const idempotencyKey = `SALES_ORDER_AUTO_PACK:${item.id}`;
-          const existingMovement = bulkReservation
-            ? await transaction.finishedGoodsMovement.findFirst({
-                where: { companyId, idempotencyKey },
+          let bulk = bulkRows[0] ?? null;
+          const packedRows = await transaction.$queryRawUnsafe<
+            Array<{ packages: number; kg: number }>
+          >(
+            `SELECT COALESCE(SUM("packageQuantity"),0)::int AS packages,
+                    COALESCE(SUM("totalWeightKg"),0)::float AS kg
+               FROM "FinishedGoodsMovement"
+              WHERE "companyId"=$1 AND "salesOrderItemId"=$2
+                AND type::text='PRODUCTION_IN'
+                AND "sourceType"='SALES_ORDER_WIP_PACKAGING'`,
+            companyId,
+            item.id,
+          );
+          const packedPackages = Number(packedRows[0]?.packages ?? 0);
+          const packedKg = Number(packedRows[0]?.kg ?? 0);
+          const effectiveReservedUnits =
+            existingReservation?.status === InventoryReservationStatus.ACTIVE
+              ? Number(existingReservation.quantity)
+              : 0;
+          const stepInput = () => ({
+            quantity: item.quantity,
+            reservedUnits: effectiveReservedUnits,
+            onHand: currentBalance.quantityOnHand,
+            reservedQuantity: currentBalance.reservedQuantity,
+            packageWeightG: item.productVariant.netWeightGrams,
+            bulk: bulk
+              ? {
+                  packageQuantity: Number(bulk.packageQuantity),
+                  requestedKg: Number(bulk.requestedKg),
+                  status: String(bulk.status),
+                }
+              : null,
+            packedPackages,
+            packedKg,
+          });
+          let step = autoPackStep(stepInput());
+          if (step.topUpPackages > 0 && bulk) {
+            // Pacotes embalados para este item foram entregues a outro
+            // pedido: amplia a reserva de café torrado para embalar o que
+            // falta, usando o saldo da linha (sem nova torra quando há café).
+            await transaction.$executeRawUnsafe(
+              `UPDATE "RoastedWipReservation"
+                  SET "packageQuantity"="packageQuantity"+$2,
+                      "requestedKg"="requestedKg"+$3,
+                      status=CASE WHEN "reservedKg">0 THEN 'PARTIAL' ELSE 'PENDING' END,
+                      "updatedAt"=NOW()
+                WHERE id=$1`,
+              bulk.id,
+              step.topUpPackages,
+              step.topUpKg,
+            );
+            const reopened = await transaction.$queryRawUnsafe<any[]>(
+              `SELECT * FROM "RoastedWipReservation" WHERE id=$1`,
+              bulk.id,
+            );
+            await this.fillRoastedReservation(
+              transaction,
+              companyId,
+              reopened[0],
+              item.productVariant.product.baseCoffeeProductId ??
+                item.productVariant.productId,
+            );
+            const refreshed = await transaction.$queryRawUnsafe<any[]>(
+              `SELECT * FROM "RoastedWipReservation" WHERE id=$1`,
+              bulk.id,
+            );
+            bulk = refreshed[0];
+            if (String(bulk.status) !== "RESERVED")
+              return notReady("WAITING_ROASTED_COFFEE");
+            step = autoPackStep(stepInput());
+          }
+
+          const availableNow =
+            currentBalance.quantityOnHand - currentBalance.reservedQuantity;
+          if (availableNow + step.packagesToCreate < step.reserveIncrement)
+            return notReady("WAITING_FINISHED_STOCK");
+
+          // A reserva nasce antes de os pacotes entrarem no estoque: assim a
+          // regra automática de estoque não entrega esses pacotes a outro
+          // pedido (foi o que travou um pedido em dez/2026).
+          const reservation = effectiveReservation
+            ? await transaction.inventoryReservation.update({
+                where: { id: effectiveReservation.id },
+                data: {
+                  productVariantId: item.productVariantId,
+                  finishedProductId: currentBalance.id,
+                  warehouseId: currentBalance.warehouseId,
+                  quantity: item.quantity,
+                  status: InventoryReservationStatus.ACTIVE,
+                  releasedAt: null,
+                  consumedAt: null,
+                },
               })
-            : null;
-          const packagesToCreate = existingMovement ? 0 : producedPackages;
-          if (packagesToCreate > 0) {
+            : await transaction.inventoryReservation.upsert({
+                where: { salesOrderItemId: item.id },
+                create: {
+                  companyId,
+                  salesOrderId,
+                  salesOrderItemId: item.id,
+                  productVariantId: item.productVariantId,
+                  finishedProductId: currentBalance.id,
+                  warehouseId: currentBalance.warehouseId,
+                  quantity: item.quantity,
+                  status: InventoryReservationStatus.ACTIVE,
+                  idempotencyKey: `SALES_RESERVATION:${item.id}`,
+                },
+                update: {
+                  productVariantId: item.productVariantId,
+                  finishedProductId: currentBalance.id,
+                  warehouseId: currentBalance.warehouseId,
+                  quantity: item.quantity,
+                  status: InventoryReservationStatus.ACTIVE,
+                  releasedAt: null,
+                  consumedAt: null,
+                },
+              });
+          if (step.packagesToCreate > 0 || step.reserveIncrement > 0) {
+            // Entrada e reserva no mesmo comando: o saldo livre não muda.
             await transaction.finishedProduct.update({
               where: { id: currentBalance.id },
-              data: { quantityOnHand: { increment: packagesToCreate } },
+              data: {
+                quantityOnHand: { increment: step.packagesToCreate },
+                reservedQuantity: { increment: step.reserveIncrement },
+              },
             });
-            // A automação histórica de produto acabado pode reservar o item
-            // assim que o saldo entra. Reaproveite essa reserva em vez de
-            // tentar criar uma segunda linha para o mesmo salesOrderItemId.
-            effectiveReservation =
-              await transaction.inventoryReservation.findUnique({
-                where: { salesOrderItemId: item.id },
-              });
+          }
+          if (step.packagesToCreate > 0) {
             await transaction.finishedGoodsMovement.create({
               data: {
                 companyId,
                 productionOrderId: null,
                 salesOrderId,
                 salesOrderItemId: item.id,
-                reservationId: effectiveReservation?.id ?? null,
+                reservationId: reservation.id,
                 productVariantId: item.productVariantId,
                 finishedProductId: currentBalance.id,
                 warehouseId: currentBalance.warehouseId,
                 type: "PRODUCTION_IN",
-                packageQuantity: packagesToCreate,
+                packageQuantity: step.packagesToCreate,
                 unit: "UN",
-                totalWeightKg: bulkReservation!.requestedKg,
+                totalWeightKg: step.kgToCreate,
                 sourceType: "SALES_ORDER_WIP_PACKAGING",
                 sourceId: salesOrderId,
-                idempotencyKey,
-                reason: `Empacotamento automático do pedido ${order.orderNumber ?? order.code}${isSignaPackagingOrder(order.customer?.name, order.createdByStorefrontPartner) ? " · embalagens fornecidas pela Signa, custo de aquisição R$ 0,00" : ""}`,
-              },
-            });
-          }
-
-          const refreshedBalance =
-            await transaction.finishedProduct.findUniqueOrThrow({
-              where: { id: currentBalance.id },
-            });
-          const effectiveReservedUnits =
-            effectiveReservation?.status === InventoryReservationStatus.ACTIVE
-              ? Number(effectiveReservation.quantity)
-              : 0;
-          const reserveIncrement = Math.max(
-            0,
-            item.quantity - effectiveReservedUnits,
-          );
-          const availableNow =
-            refreshedBalance.quantityOnHand - refreshedBalance.reservedQuantity;
-          if (availableNow < reserveIncrement)
-            return notReady("WAITING_FINISHED_STOCK");
-
-          if (reserveIncrement > 0) {
-            await transaction.finishedProduct.update({
-              where: { id: currentBalance.id },
-              data: { reservedQuantity: { increment: reserveIncrement } },
-            });
-          }
-          if (effectiveReservation) {
-            await transaction.inventoryReservation.update({
-              where: { id: effectiveReservation.id },
-              data: {
-                productVariantId: item.productVariantId,
-                finishedProductId: currentBalance.id,
-                warehouseId: currentBalance.warehouseId,
-                quantity: item.quantity,
-                status: InventoryReservationStatus.ACTIVE,
-                releasedAt: null,
-                consumedAt: null,
-              },
-            });
-          } else {
-            await transaction.inventoryReservation.create({
-              data: {
-                companyId,
-                salesOrderId,
-                salesOrderItemId: item.id,
-                productVariantId: item.productVariantId,
-                finishedProductId: currentBalance.id,
-                warehouseId: currentBalance.warehouseId,
-                quantity: item.quantity,
-                status: InventoryReservationStatus.ACTIVE,
-                idempotencyKey: `SALES_RESERVATION:${item.id}`,
+                idempotencyKey: autoPackKey(
+                  item.id,
+                  packedPackages,
+                  Number(bulk!.packageQuantity),
+                ),
+                reason: `${packedPackages > 0 ? "Embalagem complementar" : "Empacotamento automático"} do pedido ${order.orderNumber ?? order.code}${isSignaPackagingOrder(order.customer?.name, order.createdByStorefrontPartner) ? " · embalagens fornecidas pela Signa, custo de aquisição R$ 0,00" : ""}`,
               },
             });
           }
@@ -805,6 +890,13 @@ export class SalesOrdersService implements OnModuleInit, OnModuleDestroy {
         orderBy: { orderedAt: "asc" },
         take: 200,
       });
+      try {
+        await this.releaseRedundantRoastedReservations();
+      } catch (error) {
+        console.error("Falha ao soltar café torrado de pedidos já atendidos", {
+          message: error instanceof Error ? error.message : String(error),
+        });
+      }
       for (const order of candidates) {
         try {
           await this.automaticallyPackageReadyOrder(order.companyId, order.id);
@@ -818,6 +910,57 @@ export class SalesOrdersService implements OnModuleInit, OnModuleDestroy {
     } finally {
       this.automaticPackagingRunning = false;
     }
+  }
+
+  /**
+   * Item que já recebeu pacotes do estoque (reserva de pacotes completa) e
+   * passou da embalagem não precisa mais do café torrado reservado para ele.
+   * Solta essa reserva para a linha poder atender outros pedidos.
+   */
+  private async releaseRedundantRoastedReservations() {
+    await this.database.$transaction(async (transaction) => {
+      const rows = await transaction.$queryRawUnsafe<
+        Array<{ allocationId: string; wipLotId: string; releasable: number }>
+      >(
+        `SELECT allocation.id AS "allocationId",allocation."wipLotId",
+                (allocation."quantityKg"-allocation."consumedKg")::float AS releasable
+           FROM "RoastedWipReservation" reservation
+           JOIN "SalesOrder" so ON so.id=reservation."salesOrderId"
+           JOIN "SalesOrderItem" soi ON soi.id=reservation."salesOrderItemId"
+           JOIN "InventoryReservation" ir ON ir."salesOrderItemId"=soi.id
+           JOIN "RoastedWipReservationAllocation" allocation ON allocation."reservationId"=reservation.id
+          WHERE reservation.status IN ('PENDING','PARTIAL','RESERVED')
+            AND so.status::text IN ('RESERVED','PICKING','READY_TO_SHIP','INVOICED','SHIPPED','DELIVERED')
+            AND ir.status::text IN ('ACTIVE','CONSUMED') AND ir.quantity>=soi.quantity
+            AND NOT EXISTS (
+              SELECT 1 FROM "RoastedWipReservationAllocation" used
+               WHERE used."reservationId"=reservation.id AND used."consumedKg">0)
+            AND NOT EXISTS (
+              SELECT 1 FROM "FinishedGoodsMovement" m
+               WHERE m."salesOrderItemId"=soi.id AND m."sourceType"='SALES_ORDER_WIP_PACKAGING')
+          ORDER BY allocation."wipLotId"
+          FOR UPDATE OF reservation,allocation`,
+      );
+      for (const row of rows) {
+        if (Number(row.releasable) <= 0) continue;
+        await transaction.$executeRawUnsafe(
+          `UPDATE "RoastedWipLot"
+              SET "reservedKg"=GREATEST(0,"reservedKg"-$2),"updatedAt"=NOW()
+            WHERE id=$1`,
+          row.wipLotId,
+          Number(row.releasable),
+        );
+      }
+      if (!rows.length) return;
+      await transaction.$executeRawUnsafe(
+        `UPDATE "RoastedWipReservation" reservation
+            SET status='RELEASED',"updatedAt"=NOW()
+          WHERE reservation.id IN (
+            SELECT allocation."reservationId" FROM "RoastedWipReservationAllocation" allocation
+             WHERE allocation.id = ANY($1::text[]))`,
+        rows.map((row) => row.allocationId),
+      );
+    });
   }
 
   onModuleInit() {
