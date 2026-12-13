@@ -20,6 +20,7 @@
     }
   },
   "scripts": {
+    "test:bisu": "pnpm build && node --test tests/bisu-relationship.mjs",
     "build": "tsc -p tsconfig.json",
     "lint": "tsc -p tsconfig.json --noEmit",
     "typecheck": "tsc -p tsconfig.json --noEmit",

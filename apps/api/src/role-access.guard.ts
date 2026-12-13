@@ -138,6 +138,8 @@ export const CONTROLLER_ROLE_POLICY: Readonly<
   PartnerPortalController: ["PARTNER"],
   // BISU: o status é visto por todos (para o botão saber o que mostrar); a conversa, só pela diretoria.
   BisuController: ALL,
+  BisuPeopleController: [...LEADERSHIP, "SALES"],
+  BisuInstagramController: [...LEADERSHIP, "SALES"],
   BisuPartnerController: ["PARTNER"],
   StorefrontOperationsController: LEADERSHIP,
   FiscalInboundController: OPERATIONS_FINANCE,
@@ -150,6 +152,8 @@ export const CONTROLLER_ROLE_POLICY: Readonly<
 const HANDLER_ROLE_POLICY: Readonly<
   Record<string, Readonly<Record<string, readonly BbosRole[]>>>
 > = {
+  BisuPeopleController: { operators: LEADERSHIP, assign: LEADERSHIP, erase: ["ADMIN"] },
+  BisuInstagramController: { authorize: ["ADMIN"], callback: ["ADMIN"] },
   BisuController: { chat: [...LEADERSHIP, "SALES"] },
   DashboardController: {
     home: [...CORE, "ACCOUNTANT"],

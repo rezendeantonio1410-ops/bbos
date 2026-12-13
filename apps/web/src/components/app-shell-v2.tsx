@@ -149,7 +149,7 @@ const accountantAllowedRoutes = new Set([
 ]);
 const accountantAllowedPrefixes = ["/custos/produtos/"] as const;
 
-export function AppShellV2({ children }: { children: ReactNode }) {
+export function AppShellV2({ children, bisuEnabled = false }: { children: ReactNode; bisuEnabled?: boolean }) {
   const pathname = usePathname();
   const router = useRouter();
   const [sessionUser, setSessionUser] = useState<ShellUser | null>(null);
@@ -235,8 +235,8 @@ export function AppShellV2({ children }: { children: ReactNode }) {
   }, [sessionState]);
 
   const navGroups = useMemo(
-    () => navigationForRole(sessionUser?.role),
-    [sessionUser?.role],
+    () => navigationForRole(sessionUser?.role, bisuEnabled),
+    [sessionUser?.role, bisuEnabled],
   );
   const mobileQuickLinks = useMemo(
     () =>

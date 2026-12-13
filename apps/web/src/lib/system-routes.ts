@@ -7,6 +7,7 @@ export const protectedSystemPrefixes = [
   "/cafe-verde",
   "/clientes",
   "/atendimento",
+  "/bisu",
   "/por-perto",
   "/campo",
   "/minha-bi",

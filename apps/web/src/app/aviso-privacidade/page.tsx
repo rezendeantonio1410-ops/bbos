@@ -26,6 +26,11 @@ export default function PrivacyNoticePage() {
         <h2 className="mt-8 text-xl font-semibold">Compartilhamento e segurança</h2>
         <p className="mt-3 leading-7 text-stone-700">Dados estritamente necessários podem ser compartilhados com operadores de pagamento, logística, hospedagem e atendimento. Adotamos controles técnicos e organizacionais proporcionais ao risco e não comercializamos dados pessoais.</p>
         <p className="mt-8 text-xs text-stone-500">Controladora: Bispo Coffees Ltda · CNPJ 13.008.726/0001-12 · Londrina, PR. Atualizado em 29 de setembro de 2026.</p>
+        <section id="instagram" className="mt-6 border-t pt-4">
+          <h2 className="text-lg font-semibold">Atendimento pelo Instagram</h2>
+          <p className="mt-2 leading-7 text-stone-700">Quando você envia uma mensagem a @bispo.coffees, a equipe pode registrar o conteúdo, o identificador da conversa e os interesses de atendimento no BBOS. A BISU sugere respostas para revisão pela equipe.</p>
+          <p className="mt-2 leading-7 text-stone-700">Para consultar, corrigir ou pedir a exclusão do seu cadastro e histórico de atendimento, envie “Meus dados” pelo Direct de @bispo.coffees. A equipe confirma a identidade pelo próprio canal. Documentos de pedidos e notas fiscais seguem os prazos aplicáveis à operação.</p>
+        </section>
       </article>
     </main>
   );

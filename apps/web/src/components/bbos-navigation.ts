@@ -503,14 +503,26 @@ export const bbosNavigation: BbosNavGroup[] = [
   },
 ];
 
-export function navigationForRole(role?: string | null) {
+const bisuRelationships: BbosNavItem = {
+  href: "/bisu",
+  label: "Relacionamentos",
+  description: "Pessoas, interesses e oportunidades",
+  icon: UsersRound,
+  roles: ["ADMIN", "EXECUTIVE", "SALES"],
+  keywords: ["bisu", "instagram", "funil", "crm"],
+};
+
+export function navigationForRole(role?: string | null, bisuEnabled = false) {
   if (!role || !KNOWN_ROLES.has(role as BbosRole)) return [];
   const resolved = role as BbosRole;
   return bbosNavigation
-    .map((group) => ({
-      ...group,
-      items: group.items.filter((item) => item.roles.includes(resolved)),
-    }))
+    .map((group) => {
+      const items = group.items.filter((item) => item.roles.includes(resolved));
+      if (bisuEnabled && group.id === "commercial" && bisuRelationships.roles.includes(resolved)) {
+        items.push(bisuRelationships);
+      }
+      return { ...group, items };
+    })
     .filter((group) => group.items.length > 0);
 }
 

@@ -18,6 +18,7 @@ test("all internal management roots require a session", () => {
     "/aplicativo",
     "/clientes",
     "/atendimento",
+    "/bisu",
     "/fornecedores",
     "/corretores",
     "/notas-entrada",
@@ -348,4 +349,16 @@ test("telas internas chamam a API pelo proxy do próprio site, nunca por endere�
     return source.includes('"use client"') && /process\.env\.NEXT_PUBLIC_API_URL|localhost:3001/.test(source);
   });
   assert.deepEqual(offenders, []);
+});
+
+test("Relacionamentos aparece somente quando o piloto está habilitado e o perfil tem acesso", () => {
+  const seesCRM = (role: string, enabled: boolean) => navigationForRole(role, enabled)
+    .some(group => group.items.some(item => item.href === "/bisu"));
+  for (const role of ["ADMIN", "EXECUTIVE", "SALES"]) {
+    assert.equal(seesCRM(role, true), true);
+    assert.equal(seesCRM(role, false), false);
+  }
+  for (const role of ["ACCOUNTANT", "FINANCE", "PARTNER", "MARKETPLACE_OPERATOR"]) {
+    assert.equal(seesCRM(role, true), false);
+  }
 });

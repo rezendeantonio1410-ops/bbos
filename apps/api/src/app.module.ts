@@ -76,6 +76,9 @@ import { NearbyController } from "./nearby.controller";
 import { VisitTextController } from "./visit-text.controller";
 import { VisitTextPolishService } from "./visit-text-polish";
 import { BisuService } from "./bisu";
+import { BisuPeopleController } from "./bisu-people.controller";
+import { BisuInstagramController } from "./bisu-instagram.controller";
+import { BisuInstagramInboxService } from "./bisu-instagram-inbox.service";
 import { BisuController } from "./bisu.controller";
 import { BisuPartnerController } from "./bisu-partner.controller";
 import { GeocodingService } from "./geocoding.service";
@@ -126,6 +129,8 @@ import { BillingEmailService } from "./billing-email.service";
 @Module({
   controllers: [
     BisuController,
+    BisuPeopleController,
+    BisuInstagramController,
     BisuPartnerController,
     CnpjRegistryController,
     HealthController,
@@ -231,6 +236,7 @@ import { BillingEmailService } from "./billing-email.service";
     GeocodingService,
     VisitTextPolishService,
     BisuService,
+    BisuInstagramInboxService,
     SalesOrderCustomerLifecycleService,
     SalesOrderPaymentsService,
     SalesOrderTermApprovalService,
