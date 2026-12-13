@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, ForbiddenException, Get, NotFoundException, Post, Req, OnModuleDestroy } from "@nestjs/common";
+import { BadRequestException, Body, Controller, ForbiddenException, Get, NotFoundException, Post, Patch, Param, Req, OnModuleDestroy } from "@nestjs/common";
 import { PrismaClient } from "@bbos/database";
 import type { Request } from "express";
 import type { AuthenticatedActor } from "./auth-context";
@@ -27,6 +27,26 @@ export class BisuController implements OnModuleDestroy {
       orderBy: [{ updatedAt: "desc" }, { id: "asc" }],
       take: 100,
     });
+  }
+
+  @Get("funnel")
+  async funnel(@Req() { user }: SignedRequest) {
+    const companyId = this.company(user);
+    const stages = ["ATTRACT", "CONNECT", "UNDERSTAND", "DELIGHT", "WIN", "CONVERT", "RETAIN"] as const;
+    const groups = await this.db.bisuPerson.groupBy({ by: ["stage"], where: { companyId }, _count: { _all: true } });
+    const counts = stages.map(stage => ({ stage, count: groups.find(group => group.stage === stage)?._count._all ?? 0 }));
+    return { kind: "current_stage_snapshot", total: counts.reduce((sum, row) => sum + row.count, 0), stages: counts, updatedAt: new Date().toISOString() };
+  }
+
+  @Patch(":id/stage")
+  async changeStage(@Req() { user }: SignedRequest, @Param("id") id: string, @Body() body: Record<string, unknown>) {
+    const companyId = this.company(user);
+    const stages = ["ATTRACT", "CONNECT", "UNDERSTAND", "DELIGHT", "WIN", "CONVERT", "RETAIN"] as const;
+    const stage = stages.find(value => value === body?.stage);
+    if (!stage) throw new BadRequestException("Etapa inválida.");
+    const result = await this.db.bisuPerson.updateMany({ where: { companyId, id }, data: { stage } });
+    if (!result.count) throw new NotFoundException("Relacionamento não encontrado.");
+    return { id, stage };
   }
 
   @Post()
