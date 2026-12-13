@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "locale": "pt-BR",
+  "status": "founder_guidance",
+  "purpose": "Recomendação de espresso por preferência sensorial, não por hierarquia de qualidade.",
+  "defaultRecommendation": "Caramelo",
+  "recommendations": [
+    {
+      "name": "Caramelo",
+      "guidance": "Espresso de entrada da Bispo."
+    },
+    {
+      "name": "Tangerina",
+      "guidance": "Mais complexo e frutado."
+    },
+    {
+      "name": "Singular",
+      "guidance": "Para quem aprecia cafés muito complexos."
+    },
+    {
+      "name": "Raros",
+      "guidance": "Para quem adora um desafio sensorial."
+    }
+  ],
+  "constraints": [
+    "Respeitar a preferência explícita da pessoa.",
+    "Consultar catálogo, preço e disponibilidade antes de oferecer compra.",
+    "Não inventar notas sensoriais.",
+    "Responder diretamente e perguntar apenas o indispensável.",
+    "Não pressionar para comprar produtos mais caros.",
+    "Identificar-se como assistente virtual; não fingir ser José ou Suzi."
+  ]
+}

@@ -18,6 +18,7 @@ import {
   House,
   LayoutDashboard,
   MapPin,
+  ContactRound,
   Menu,
   PackageCheck,
   PackageOpen,
@@ -43,13 +44,14 @@ const nav = [
   { href: "/pedidos", label: "Pedidos", icon: ShoppingBag },
   { href: "/quilometragem", label: "Quilometragem", icon: MapPin },
   { href: "/vendas", label: "Vendas", icon: BarChart3 },
+  { href: "/bisu", label: "Relacionamentos", icon: ContactRound },
   { href: "/commerce", label: "Commerce", icon: Globe2 },
   { href: "/bi", label: "BI Executivo", icon: BrainCircuit },
   { href: "/financeiro", label: "Financeiro", icon: CircleDollarSign },
   { href: "/custos", label: "Custos", icon: Calculator },
 ];
 
-export function AppShell({ children }: { children: ReactNode }) {
+export function AppShell({ children, bisuEnabled = false }: { children: ReactNode; bisuEnabled?: boolean }) {
   const pathname = usePathname();
   const router = useRouter();
   const [sessionUser, setSessionUser] = useState<(SessionIdentity & { initials: string; corporateTitle: string }) | null>(null);
@@ -92,6 +94,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     );
   }
   const user = sessionUser;
+  const showBisu = bisuEnabled && !!user && ["ADMIN", "EXECUTIVE", "SALES"].includes(user.role);
   const logout = async () => { await fetch(`${getApiRoot()}/auth/logout`, { method: "POST", credentials: "include" }); window.location.href = "/login"; };
   return (
     <div className="min-h-screen bg-[var(--surface-page)] lg:grid lg:grid-cols-[264px_1fr]">
@@ -117,7 +120,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <ChevronDown size={14} className="text-stone-400" />
         </div>
         <nav className="flex-1 space-y-1 px-3">
-          {nav.map(({ href, label, icon: Icon }) => {
+          {nav.filter(item => item.href !== "/bisu" || showBisu).map(({ href, label, icon: Icon }) => {
             const active = pathname === href;
             return (
               <Link
@@ -167,6 +170,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             />
           </div>
           <div className="flex items-center gap-3">
+            {showBisu && <Link href="/bisu" aria-label="Relacionamentos" className="rounded-lg p-2 text-stone-600 lg:hidden"><ContactRound size={18} /></Link>}
             <Link href="/quilometragem" aria-label="Quilometragem" title="Quilometragem"
               className="rounded-lg p-2 text-stone-600 hover:bg-stone-100 lg:hidden">
               <MapPin size={18} />

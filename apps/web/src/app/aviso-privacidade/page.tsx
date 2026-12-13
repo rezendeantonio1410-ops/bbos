@@ -16,6 +16,11 @@ export default function PrivacyNoticePage() {
         <p className="mt-4 leading-7 text-stone-700">
           Para informações sobre seus dados e exercício dos direitos previstos na legislação aplicável, utilize os canais de contato já informados pela Bispo Coffees na relação comercial.
         </p>
+        <section id="instagram" className="mt-6 border-t pt-4">
+          <h2 className="text-lg font-semibold">Atendimento pelo Instagram</h2>
+          <p className="mt-2 leading-7 text-stone-700">Quando você envia uma mensagem a @bispo.coffees, a equipe pode registrar o conteúdo, o identificador da conversa e os interesses de atendimento no BBOS. A BISU sugere respostas para revisão pela equipe.</p>
+          <p className="mt-2 leading-7 text-stone-700">Para consultar, corrigir ou pedir a exclusão do seu cadastro e histórico de atendimento, envie “Meus dados” pelo Direct de @bispo.coffees. A equipe confirma a identidade pelo próprio canal. Documentos de pedidos e notas fiscais seguem os prazos aplicáveis à operação.</p>
+        </section>
       </article>
     </main>
   );
