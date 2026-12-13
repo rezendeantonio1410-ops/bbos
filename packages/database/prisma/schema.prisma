@@ -394,6 +394,7 @@ enum CuppingParticipantStatus {
 }
 
 model Company {
+  bisuPeople BisuPerson[]
   id                       String                       @id @default(cuid())
   name                     String
   tradeName                String
@@ -2188,4 +2189,60 @@ model MileageTrip {
 
   @@id([userId, id])
   @@index([startedAt])
+}
+
+enum BisuRelationshipStage {
+  ATTRACT
+  CONNECT
+  UNDERSTAND
+  DELIGHT
+  WIN
+  CONVERT
+  RETAIN
+}
+
+enum BisuInterestEvidence {
+  DECLARED
+  INFERRED
+}
+
+model BisuPerson {
+  id String @id @default(cuid())
+  companyId String
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  displayName String?
+  stage BisuRelationshipStage @default(CONNECT)
+  interests BisuPersonInterest[]
+  identities BisuChannelIdentity[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([companyId, id])
+  @@index([companyId, stage])
+}
+
+model BisuPersonInterest {
+  companyId String
+  personId String
+  person BisuPerson @relation(fields: [companyId, personId], references: [companyId, id], onDelete: Cascade)
+  interest String
+  evidence BisuInterestEvidence
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@id([companyId, personId, interest])
+}
+
+model BisuChannelIdentity {
+  id String @id @default(cuid())
+  companyId String
+  personId String
+  person BisuPerson @relation(fields: [companyId, personId], references: [companyId, id], onDelete: Cascade)
+  channel String
+  accountScope String
+  externalId String
+  createdAt DateTime @default(now())
+
+  @@unique([companyId, channel, accountScope, externalId])
+  @@index([companyId, personId])
 }
