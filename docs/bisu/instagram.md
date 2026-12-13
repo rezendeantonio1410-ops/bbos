@@ -21,7 +21,7 @@ Configure os segredos no gerenciador do ambiente. O token do Instagram só passa
 ## No painel Meta
 
 1. No app BISU Human 360, configure a API do Instagram com **Instagram Login** para a conta profissional **@bispo.coffees**. Confirme o nível de acesso, a verificação empresarial e o modo exigidos pela Meta para mensagens do público.
-2. Para os domínios de produção da Bispo, o retorno OAuth proposto é `https://bbos.bispocoffees.com.br/api/bisu/instagram/callback`. O webhook deve apontar diretamente à API em `https://api.bispocoffees.com.br/api/bisu/instagram/webhook`. Em homologação, substitua ambos os domínios pelos publicados. Inscreva o aplicativo no campo `messages`, usando o mesmo token de verificação do servidor.
+2. No BBOS em produção, configure o retorno OAuth em `https://bbos.bispocoffees.com.br/api/bisu/instagram/callback`. Para o webhook, use o endereço público direto do serviço `bbos-api-rc1`, `https://bbos-api-rc1.onrender.com/api/bisu/instagram/webhook`. Em homologação, substitua ambos os domínios pelos publicados. Inscreva o aplicativo no campo `messages`, usando o valor de `BISU_IG_VERIFY_TOKEN` guardado no ambiente de `bbos-api-rc1`.
 3. No BBOS, entre com o administrador da empresa e abra **Relacionamentos → Autorizar Instagram**. Confira @bispo.coffees e conceda acesso básico e de mensagens. A central passa a exibir **Autorizado · aguardando o primeiro Direct**.
 4. Envie um Direct de teste de outra conta autorizada. A primeira entrega processada deve aparecer no histórico da pessoa e alterar o status para **Recebendo mensagens**. Acompanhe novas mensagens na central. Antes de responder, revise no Instagram a conversa e as condições comerciais vigentes.
 
