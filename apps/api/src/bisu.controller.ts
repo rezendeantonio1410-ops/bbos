@@ -49,9 +49,19 @@ export class BisuController implements OnModuleDestroy {
     const stages = ["ATTRACT", "CONNECT", "UNDERSTAND", "DELIGHT", "WIN", "CONVERT", "RETAIN"] as const;
     const stage = stages.find(value => value === body?.stage);
     if (!stage) throw new BadRequestException("Etapa inválida.");
-    const result = await this.db.bisuPerson.updateMany({ where: { companyId, id }, data: { stage } });
-    if (!result.count) throw new NotFoundException("Relacionamento não encontrado.");
-    return { id, stage };
+    return this.db.$transaction(async tx => {
+      const result = await tx.bisuPerson.updateMany({ where: { companyId, id }, data: { stage } });
+      if (!result.count) throw new NotFoundException("Relacionamento não encontrado.");
+      await tx.bisuRelationshipEvent.create({data:{companyId,personId:id,actorId:user.id,kind:"stage_changed",detail:{stage}}});
+      return { id, stage };
+    });
+  }
+
+  @Get(":id/history")
+  async history(@Req() { user }: SignedRequest, @Param("id") id: string) {
+    const companyId = this.company(user);
+    if (!(await this.db.bisuPerson.findFirst({where:{companyId,id},select:{id:true}}))) throw new NotFoundException("Relacionamento não encontrado.");
+    return this.db.bisuRelationshipEvent.findMany({where:{companyId,personId:id},orderBy:[{createdAt:"desc"},{id:"desc"}],take:100});
   }
 
   @Patch(":id/interests")
@@ -70,6 +80,7 @@ export class BisuController implements OnModuleDestroy {
         create:{companyId,personId:id,interest,evidence:"INFERRED"},
         update:{}
       });
+      await tx.bisuRelationshipEvent.create({data:{companyId,personId:id,actorId:user.id,kind:"interests_updated",detail:{interests}}});
       return tx.bisuPersonInterest.findMany({where:{companyId,personId:id}});
     });
   }
