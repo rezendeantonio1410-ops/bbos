@@ -1,0 +1,43 @@
+name: BISU validation
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: test
+          POSTGRES_USER: test
+          POSTGRES_PASSWORD: test
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      DATABASE_URL: postgresql://test:test@localhost:5432/test
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm db:generate
+      - run: pnpm --filter @bbos/shared test:bisu
+      - run: pnpm --filter @bbos/database build
+      - name: Validate BISU migration on disposable PostgreSQL
+        run: |
+          schema=packages/database/prisma/schema.prisma
+          introduced=$(git log --reverse -S'enum BisuRelationshipStage' --format=%H -- "$schema" | sed -n '1p')
+          git show "$introduced^:$schema" > "$RUNNER_TEMP/pre-bisu.prisma"
+          bash scripts/validate-bisu-migration.sh "$RUNNER_TEMP/pre-bisu.prisma"
+      - run: pnpm --filter @bbos/api build
+      - run: node --test apps/api/tests/bisu-*.cjs
+      - run: pnpm typecheck
+      - run: pnpm build

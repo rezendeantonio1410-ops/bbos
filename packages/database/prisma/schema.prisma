@@ -420,6 +420,9 @@ enum CuppingParticipantInviteStatus {
 }
 
 model Company {
+  bisuPeople BisuPerson[]
+  bisuInstagram BisuInstagramAccount?
+  bisuGrants BisuInstagramGrant[]
   id                           String                        @id @default(cuid())
   name                         String
   tradeName                    String
@@ -504,6 +507,7 @@ model DataCleanupArchive {
 }
 
 model User {
+  bisuAssignedPeople BisuPerson[]
   id                  String               @id @default(cuid())
   companyId           String
   company             Company              @relation(fields: [companyId], references: [id], onDelete: Cascade)
@@ -2105,6 +2109,7 @@ model CustomerProductPriceEvent {
 }
 
 model SalesOrder {
+  bisuOpportunity BisuOpportunity?
   id                           String                        @id @default(cuid())
   companyId                    String
   company                      Company                       @relation(fields: [companyId], references: [id], onDelete: Cascade)
@@ -2817,4 +2822,131 @@ model PayableAttachment {
   createdAt         DateTime        @default(now())
 
   @@index([companyId, accountsPayableId])
+}
+
+enum BisuRelationshipStage {
+  ATTRACT
+  CONNECT
+  UNDERSTAND
+  DELIGHT
+  WIN
+  CONVERT
+  RETAIN
+}
+
+enum BisuInterestEvidence {
+  DECLARED
+  INFERRED
+}
+
+model BisuPerson {
+  id String @id @default(cuid())
+  companyId String
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  displayName String?
+  ownerId String?
+  owner User? @relation(fields: [ownerId], references:[id], onDelete:SetNull)
+  stage BisuRelationshipStage @default(CONNECT)
+  interests BisuPersonInterest[]
+  events BisuRelationshipEvent[]
+  identities BisuChannelIdentity[]
+  opportunities BisuOpportunity[]
+  stageSince DateTime @default(now())
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([companyId, id])
+  @@index([companyId, stage])
+  @@index([companyId, ownerId])
+}
+
+model BisuPersonInterest {
+  companyId String
+  personId String
+  person BisuPerson @relation(fields: [companyId, personId], references: [companyId, id], onDelete: Cascade)
+  interest String
+  evidence BisuInterestEvidence
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@id([companyId, personId, interest])
+}
+
+model BisuChannelIdentity {
+  id String @id @default(cuid())
+  companyId String
+  personId String
+  person BisuPerson @relation(fields: [companyId, personId], references: [companyId, id], onDelete: Cascade)
+  channel String
+  accountScope String
+  externalId String
+  createdAt DateTime @default(now())
+
+  @@unique([companyId, channel, accountScope, externalId])
+  @@index([companyId, personId])
+}
+
+model BisuRelationshipEvent {
+  id String @id @default(cuid())
+  companyId String
+  personId String
+  person BisuPerson @relation(fields: [companyId, personId], references: [companyId, id], onDelete: Cascade)
+  actorId String
+  kind String
+  detail Json
+  createdAt DateTime @default(now())
+
+  @@index([companyId, personId, createdAt])
+}
+
+model BisuInstagramAccount {
+  companyId   String   @id
+  company     Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  accountId   String   @unique
+  username    String
+  authorizedAt DateTime
+  expiresAt   DateTime
+  lastInbound DateTime?
+  inbox       BisuInstagramInbox[]
+}
+
+model BisuInstagramGrant {
+  digest    String @id
+  companyId String
+  company   Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  actorId   String
+  expiresAt DateTime
+
+  @@index([expiresAt])
+}
+
+model BisuInstagramInbox {
+  id          String @id @default(cuid())
+  accountId   String
+  account     BisuInstagramAccount @relation(fields: [accountId], references: [accountId], onDelete: Cascade)
+  messageKey  String
+  senderId    String?
+  text        String?
+  occurredAt  DateTime
+  receivedAt  DateTime @default(now())
+  processedAt DateTime?
+
+  @@unique([accountId, messageKey])
+  @@index([processedAt, receivedAt])
+}
+
+model BisuOpportunity {
+  id          String @id @default(cuid())
+  companyId   String
+  personId    String
+  person      BisuPerson @relation(fields: [companyId, personId], references: [companyId, id], onDelete: Cascade)
+  interest    String
+  nextAction  String
+  ownerId     String
+  campaign    String?
+  orderId     String? @unique
+  order       SalesOrder? @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  createdAt   DateTime @default(now())
+
+  @@index([companyId, personId])
 }

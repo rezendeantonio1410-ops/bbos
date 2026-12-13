@@ -143,6 +143,7 @@ export const bbosNavigation: BbosNavGroup[] = [
         ],
         keywords: ["pedido", "venda", "estoque"],
       },
+      { href: "/bisu", label: "Relacionamentos", description: "Pessoas, interesses e oportunidades", icon: UsersRound, roles: ["ADMIN", "EXECUTIVE", "SALES"], keywords: ["bisu", "instagram", "funil", "crm"] },
       {
         href: "/clientes",
         label: "Clientes",
@@ -503,13 +504,13 @@ export const bbosNavigation: BbosNavGroup[] = [
   },
 ];
 
-export function navigationForRole(role?: string | null) {
+export function navigationForRole(role?: string | null, bisuEnabled = false) {
   if (!role || !KNOWN_ROLES.has(role as BbosRole)) return [];
   const resolved = role as BbosRole;
   return bbosNavigation
     .map((group) => ({
       ...group,
-      items: group.items.filter((item) => item.roles.includes(resolved)),
+      items: group.items.filter((item) => item.roles.includes(resolved) && (bisuEnabled || item.href !== "/bisu")),
     }))
     .filter((group) => group.items.length > 0);
 }
