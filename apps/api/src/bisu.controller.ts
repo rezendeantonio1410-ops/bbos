@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, ForbiddenException, Get, NotFoundException, Post, Patch, Param, Req, OnModuleDestroy } from "@nestjs/common";
+import { BadRequestException, Body, Controller, ForbiddenException, Get, NotFoundException, Post, Patch, Param, Query, Req, OnModuleDestroy } from "@nestjs/common";
 import { PrismaClient } from "@bbos/database";
 import type { Request } from "express";
 import type { AuthenticatedActor } from "./auth-context";
@@ -19,10 +19,15 @@ export class BisuController implements OnModuleDestroy {
   }
 
   @Get()
-  async list(@Req() { user }: SignedRequest) {
+  async list(@Req() { user }: SignedRequest, @Query("stage") requestedStage?: string, @Query("cursor") cursor?: string) {
     const companyId = this.company(user);
+    const stages = ["ATTRACT", "CONNECT", "UNDERSTAND", "DELIGHT", "WIN", "CONVERT", "RETAIN"] as const;
+    const stage = stages.find(value => value === requestedStage);
+    if (requestedStage && !stage) throw new BadRequestException("Etapa inválida.");
+    if (cursor && !(await this.db.bisuPerson.findFirst({ where: { companyId, id: cursor, ...(stage ? { stage } : {}) }, select: { id: true } }))) throw new BadRequestException("Cursor inválido.");
     return this.db.bisuPerson.findMany({
-      where: { companyId },
+      where: { companyId, ...(stage ? { stage } : {}) },
+      ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
       include: { interests: true },
       orderBy: [{ updatedAt: "desc" }, { id: "asc" }],
       take: 100,
