@@ -21,9 +21,10 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test:cost-v2": "node --test tests/cost-engine-v2.mjs",
     "test:products": "node --test tests/product-presentation.mjs",
-    "test:finished-goods": "node --test tests/finished-goods-inventory.mjs"
-    ,"test:sales-inventory": "node --test tests/sales-inventory-engine.mjs",
-    "test:cost-period": "node --test tests/cost-period-engine.mjs"
+    "test:finished-goods": "node --test tests/finished-goods-inventory.mjs",
+    "test:sales-inventory": "node --test tests/sales-inventory-engine.mjs",
+    "test:cost-period": "node --test tests/cost-period-engine.mjs",
+    "test:bisu": "pnpm build && node --test tests/bisu-relationship.mjs"
   },
   "devDependencies": {
     "typescript": "^5.9.2"
