@@ -261,6 +261,41 @@ test("DM, replay, tenant boundaries, operator review, attribution and deletion t
   });
   await json(await call(link, seller, "PATCH", { code: order.code }), 200);
   await json(await call(link, seller, "PATCH", { code: order.code }), 200);
+  const second = await json(
+    await call("people/" + id + "/opportunities", seller, "POST", {
+      interest: "white_label",
+      nextAction: "Segunda entrega",
+    }),
+    201,
+  );
+  const otherOrder = await prisma.salesOrder.create({
+    data: {
+      companyId,
+      customerId: customer.id,
+      createdByStorefrontPartnerId: sellerPartner.id,
+      code: "USD-" + nonce,
+      status: "INVOICED",
+      orderType: "SAMPLE",
+      quantity: 1,
+      unitPrice: 10,
+      totalAmount: 10,
+      currency: "USD",
+      invoicedAt: new Date(),
+    },
+  });
+  const secondLink = "people/" + id + "/opportunities/" + second.id + "/order";
+  await json(
+    await call(secondLink, seller, "PATCH", { code: otherOrder.code }),
+    400,
+  );
+  await prisma.salesOrder.update({
+    where: { id: otherOrder.id },
+    data: { orderType: "COMMERCIAL" },
+  });
+  await json(
+    await call(secondLink, seller, "PATCH", { code: otherOrder.code }),
+    200,
+  );
   const f = await json(
     await call(
       "people/funnel?days=7&channel=instagram&interest=white_label",
@@ -270,7 +305,11 @@ test("DM, replay, tenant boundaries, operator review, attribution and deletion t
   );
   assert.equal(f.total, 1);
   assert.equal(f.converted, 1);
-  assert.equal(f.billedAmount, "50");
+  assert.deepEqual(f.billedAmounts, [
+    { currency: "BRL", value: "50" },
+    { currency: "USD", value: "10" },
+  ]);
+  assert.equal(f.billedOrders, 2);
   assert.equal(
     (await json(await call("people/funnel?channel=manual", seller), 200)).total,
     0,
@@ -295,6 +334,8 @@ test("DM, replay, tenant boundaries, operator review, attribution and deletion t
     await prisma.bisuRelationshipEvent.count({ where: { companyId } }),
     0,
   );
-  await prisma.salesOrder.delete({ where: { id: order.id } });
+  await prisma.salesOrder.deleteMany({
+    where: { id: { in: [order.id, otherOrder.id] } },
+  });
   await prisma.customer.delete({ where: { id: customer.id } });
 });

@@ -189,47 +189,46 @@ export class BisuPeopleController implements OnModuleDestroy {
     const salesScope = partner ? salesOrderPortfolioWhere(partner) : {};
     const billed = {
       companyId,
+      orderType: "COMMERCIAL",
       OR: [{ invoicedAt: { not: null } }, { status: "INVOICED" as const }],
       NOT: { status: "CANCELLED" as const },
       AND: [salesScope],
     };
-    const [groups, converted, billedOrders, previousTotal, company] =
-      await Promise.all([
-        this.db.bisuPerson.groupBy({
-          by: ["stage"],
-          where,
-          _count: { _all: true },
-        }),
-        this.db.bisuPerson.count({
-          where: {
-            ...where,
-            opportunities: {
-              some: {
-                order: {
-                  is: {
-                    companyId,
-                    ...salesScope,
-                    status: { notIn: ["DRAFT", "CANCELLED"] },
-                  },
+    const [groups, converted, billedOrders, previousTotal] = await Promise.all([
+      this.db.bisuPerson.groupBy({
+        by: ["stage"],
+        where,
+        _count: { _all: true },
+      }),
+      this.db.bisuPerson.count({
+        where: {
+          ...where,
+          opportunities: {
+            some: {
+              order: {
+                is: {
+                  companyId,
+                  ...salesScope,
+                  orderType: "COMMERCIAL",
+                  status: { notIn: ["DRAFT", "CANCELLED"] },
                 },
               },
             },
           },
-        }),
-        this.db.salesOrder.aggregate({
-          where: {
-            ...billed,
-            bisuOpportunity: { is: { companyId, person: where } },
-          },
-          _sum: { totalAmount: true },
-          _count: true,
-        }),
-        previous ? this.db.bisuPerson.count({ where: previous }) : null,
-        this.db.company.findUniqueOrThrow({
-          where: { id: companyId },
-          select: { currency: true },
-        }),
-      ]);
+        },
+      }),
+      this.db.salesOrder.groupBy({
+        by: ["currency"],
+        orderBy: { currency: "asc" },
+        where: {
+          ...billed,
+          bisuOpportunity: { is: { companyId, person: where } },
+        },
+        _sum: { totalAmount: true },
+        _count: { _all: true },
+      }),
+      previous ? this.db.bisuPerson.count({ where: previous }) : null,
+    ]);
     const counts = stages.map((stage) => ({
       stage,
       count: groups.find((row) => row.stage === stage)?._count._all ?? 0,
@@ -240,9 +239,11 @@ export class BisuPeopleController implements OnModuleDestroy {
       stages: counts,
       converted,
       previousTotal,
-      billedAmount: billedOrders._sum.totalAmount?.toString() ?? null,
-      billedOrders: billedOrders._count,
-      currency: company.currency,
+      billedAmounts: billedOrders.map((row) => ({
+        currency: row.currency,
+        value: row._sum.totalAmount!.toString(),
+      })),
+      billedOrders: billedOrders.reduce((sum, row) => sum + row._count._all, 0),
       updatedAt: new Date().toISOString(),
     };
   }
@@ -314,6 +315,7 @@ export class BisuPeopleController implements OnModuleDestroy {
           where: {
             companyId,
             code,
+            orderType: "COMMERCIAL",
             ...(partner ? salesOrderPortfolioWhere(partner) : {}),
           },
         });

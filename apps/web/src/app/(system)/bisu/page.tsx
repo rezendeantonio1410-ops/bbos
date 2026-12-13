@@ -267,14 +267,18 @@ export default function BisuPage() {
             </div>
             <div className="rounded-xl border bg-white p-4">
               <h2>Faturamento atribuído</h2>
-              <strong className="text-2xl">
-                {f.billedAmount === null
-                  ? "—"
-                  : new Intl.NumberFormat("pt-BR", {
+              {f.billedAmounts.length ? (
+                f.billedAmounts.map((amount) => (
+                  <strong key={amount.currency} className="block text-2xl">
+                    {new Intl.NumberFormat("pt-BR", {
                       style: "currency",
-                      currency: f.currency,
-                    }).format(Number(f.billedAmount))}
-              </strong>
+                      currency: amount.currency,
+                    }).format(Number(amount.value))}
+                  </strong>
+                ))
+              ) : (
+                <strong className="text-2xl">—</strong>
+              )}
               <p className="text-xs">
                 {f.billedOrders} pedidos faturados vinculados à seleção.
               </p>

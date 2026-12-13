@@ -42,9 +42,8 @@ export type Funnel = {
   updatedAt: string;
   converted: number;
   previousTotal: number | null;
-  billedAmount: string | null;
+  billedAmounts: { currency: string; value: string }[];
   billedOrders: number;
-  currency: string;
 };
 export type Connection = {
   state:
