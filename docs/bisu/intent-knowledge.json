@@ -1,0 +1,54 @@
+{
+  "version": 1,
+  "locale": "pt-BR",
+  "relationshipModel": "person-centered",
+  "intents": [
+    {
+      "id": "home",
+      "label": "Consumo pessoal"
+    },
+    {
+      "id": "workplace",
+      "label": "Consumo na empresa"
+    },
+    {
+      "id": "hospitality",
+      "label": "Cafeteria e restaurante"
+    },
+    {
+      "id": "white_label",
+      "label": "White Label"
+    },
+    {
+      "id": "resale",
+      "label": "Revenda"
+    },
+    {
+      "id": "green_coffee",
+      "label": "Café verde"
+    },
+    {
+      "id": "international",
+      "label": "Negócios internacionais"
+    },
+    {
+      "id": "education",
+      "label": "Conhecimento e curiosidade"
+    },
+    {
+      "id": "other",
+      "label": "Outros interesses"
+    }
+  ],
+  "rules": [
+    "Interpretar a mensagem inicial antes de recomendar.",
+    "Se a intenção estiver clara, responder diretamente.",
+    "Se estiver ambígua, fazer uma pergunta aberta e breve.",
+    "Permitir múltiplos interesses por pessoa.",
+    "Distinguir interesses declarados de inferidos e permitir correção.",
+    "Não exigir dados cadastrais prematuramente.",
+    "Não dividir relacionamentos em B2B e B2C.",
+    "Consultar condições comerciais aprovadas antes de prometer preços ou prazos."
+  ],
+  "openingExample": "Olá! Que bom ter você por aqui. Me conta, o que você está buscando no universo do café?"
+}
