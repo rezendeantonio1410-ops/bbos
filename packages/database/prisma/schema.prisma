@@ -2213,6 +2213,7 @@ model BisuPerson {
   displayName String?
   stage BisuRelationshipStage @default(CONNECT)
   interests BisuPersonInterest[]
+  events BisuRelationshipEvent[]
   identities BisuChannelIdentity[]
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -2245,4 +2246,17 @@ model BisuChannelIdentity {
 
   @@unique([companyId, channel, accountScope, externalId])
   @@index([companyId, personId])
+}
+
+model BisuRelationshipEvent {
+  id String @id @default(cuid())
+  companyId String
+  personId String
+  person BisuPerson @relation(fields: [companyId, personId], references: [companyId, id], onDelete: Cascade)
+  actorId String
+  kind String
+  detail Json
+  createdAt DateTime @default(now())
+
+  @@index([companyId, personId, createdAt])
 }
