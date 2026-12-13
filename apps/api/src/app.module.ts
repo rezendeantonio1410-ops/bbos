@@ -1,3 +1,4 @@
+import { BisuController } from "./bisu.controller";
 import { Module } from "@nestjs/common";
 import { DashboardController } from "./dashboard.controller";
 import { DashboardService } from "./dashboard.service";
@@ -38,6 +39,7 @@ import { CuppingPublicController } from "./cupping-public.controller";
 
 @Module({
   controllers: [
+    BisuController,
     HealthController,
     MileageController,
     DashboardController,
