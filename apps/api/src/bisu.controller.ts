@@ -64,6 +64,18 @@ export class BisuController implements OnModuleDestroy {
     return this.db.bisuRelationshipEvent.findMany({where:{companyId,personId:id},orderBy:[{createdAt:"desc"},{id:"desc"}],take:100});
   }
 
+  @Post(":id/notes")
+  async addNote(@Req() { user }: SignedRequest, @Param("id") id: string, @Body() body: Record<string, unknown>) {
+    const companyId = this.company(user);
+    const note = body?.note;
+    if (typeof note !== "string" || !note.trim() || note.length > 4000) throw new BadRequestException("Nota inválida.");
+    return this.db.$transaction(async tx => {
+      const person = await tx.bisuPerson.updateMany({where:{companyId,id},data:{updatedAt:new Date()}});
+      if (!person.count) throw new NotFoundException("Relacionamento não encontrado.");
+      return tx.bisuRelationshipEvent.create({data:{companyId,personId:id,actorId:user.id,kind:"note_added",detail:{note:note.trim()}}});
+    });
+  }
+
   @Patch(":id/interests")
   async setInterests(@Req() { user }: SignedRequest, @Param("id") id: string, @Body() body: Record<string, unknown>) {
     const companyId = this.company(user);
@@ -92,6 +104,10 @@ export class BisuController implements OnModuleDestroy {
     if (typeof name !== "string" || !name.trim() || name.trim().length > 160) {
       throw new BadRequestException("Informe o nome da pessoa.");
     }
-    return this.db.bisuPerson.create({ data: { companyId, displayName: name.trim() } });
+    return this.db.$transaction(async tx => {
+      const person = await tx.bisuPerson.create({ data: { companyId, displayName: name.trim() } });
+      await tx.bisuRelationshipEvent.create({data:{companyId,personId:person.id,actorId:user.id,kind:"person_created",detail:{stage:person.stage}}});
+      return person;
+    });
   }
 }
