@@ -67,8 +67,8 @@ export class BisuController implements OnModuleDestroy {
       await tx.bisuPersonInterest.deleteMany({where:{companyId,personId:id,interest:{notIn:interests}}});
       for (const interest of interests) await tx.bisuPersonInterest.upsert({
         where:{companyId_personId_interest:{companyId,personId:id,interest}},
-        create:{companyId,personId:id,interest,evidence:"DECLARED"},
-        update:{evidence:"DECLARED"}
+        create:{companyId,personId:id,interest,evidence:"INFERRED"},
+        update:{}
       });
       return tx.bisuPersonInterest.findMany({where:{companyId,personId:id}});
     });
