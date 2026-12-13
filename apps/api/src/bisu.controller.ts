@@ -54,6 +54,26 @@ export class BisuController implements OnModuleDestroy {
     return { id, stage };
   }
 
+  @Patch(":id/interests")
+  async setInterests(@Req() { user }: SignedRequest, @Param("id") id: string, @Body() body: Record<string, unknown>) {
+    const companyId = this.company(user);
+    const allowed = ["home","workplace","hospitality","white_label","resale","green_coffee","international","education","other"];
+    const values = body?.interests;
+    if (!Array.isArray(values) || values.length > allowed.length || values.some(v => typeof v !== "string" || !allowed.includes(v))) throw new BadRequestException("Interesses inválidos.");
+    const interests = [...new Set<string>(values)];
+    return this.db.$transaction(async tx => {
+      const person = await tx.bisuPerson.updateMany({where:{companyId,id},data:{updatedAt:new Date()}});
+      if (!person.count) throw new NotFoundException("Relacionamento não encontrado.");
+      await tx.bisuPersonInterest.deleteMany({where:{companyId,personId:id,interest:{notIn:interests}}});
+      for (const interest of interests) await tx.bisuPersonInterest.upsert({
+        where:{companyId_personId_interest:{companyId,personId:id,interest}},
+        create:{companyId,personId:id,interest,evidence:"DECLARED"},
+        update:{evidence:"DECLARED"}
+      });
+      return tx.bisuPersonInterest.findMany({where:{companyId,personId:id}});
+    });
+  }
+
   @Post()
   async create(@Req() { user }: SignedRequest, @Body() body: Record<string, unknown>) {
     const companyId = this.company(user);
