@@ -4,6 +4,7 @@ const SESSION_COOKIE = "bbos_session";
 
 const protectedPrefixes = [
   "/home",
+  "/bisu",
   "/dashboard",
   "/dashboard-industrial",
   "/recebimento",

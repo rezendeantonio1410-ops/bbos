@@ -1,3 +1,5 @@
+import { BisuInstagramController } from "./bisu-instagram.controller";
+import { BisuInstagramInboxService } from "./bisu-instagram-inbox.service";
 import { BisuController } from "./bisu.controller";
 import { Module } from "@nestjs/common";
 import { DashboardController } from "./dashboard.controller";
@@ -40,6 +42,7 @@ import { CuppingPublicController } from "./cupping-public.controller";
 @Module({
   controllers: [
     BisuController,
+    BisuInstagramController,
     HealthController,
     MileageController,
     DashboardController,
@@ -64,6 +67,7 @@ import { CuppingPublicController } from "./cupping-public.controller";
     CuppingPublicController,
   ],
   providers: [
+    BisuInstagramInboxService,
     DashboardService,
     ProductsService,
     ProductsRepository,
