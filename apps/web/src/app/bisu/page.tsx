@@ -15,13 +15,19 @@ export default function BisuPage(){
   const [people,setPeople]=useState<Person[]>([]);
   const [selected,setSelected]=useState<Stage|null>(null);
   const [name,setName]=useState("");
+  const [more,setMore]=useState(false);
   const [error,setError]=useState("");
   const [busy,setBusy]=useState(false);
   const load=useCallback(async()=>{
-    const [f,p]=await Promise.all([api<Funnel>("/funnel"),api<Person[]>("")]);
-    setFunnel(f);setPeople(p);
-  },[]);
+    const [f,p]=await Promise.all([api<Funnel>("/funnel"),api<Person[]>(selected?"?stage="+selected:"")]);
+    setFunnel(f);setPeople(p);setMore(p.length===100);
+  },[selected]);
   useEffect(()=>{load().catch((e:Error)=>setError(e.message));},[load]);
+  async function nextPage(){
+    const last=people[people.length-1]; if(!last||busy)return;
+    setBusy(true);setError("");
+    try{const p=await api<Person[]>("?"+(selected?"stage="+selected+"&":"")+"cursor="+encodeURIComponent(last.id));setPeople(old=>[...old,...p.filter(row=>!old.some(x=>x.id===row.id))]);setMore(p.length===100);}catch(e){setError(e instanceof Error?e.message:"Falha na consulta.");}finally{setBusy(false);}
+  }
   async function mutate(path:string,method:string,body:object){
     setBusy(true);setError("");
     try{await api(path,{method,headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});setName("");await load();}
@@ -37,9 +43,9 @@ export default function BisuPage(){
       {stages.map(([id,label])=>{const count=funnel.stages.find(s=>s.stage===id)?.count??0;return <button key={id} type="button" aria-pressed={selected===id} onClick={()=>setSelected(selected===id?null:id)} className="block w-full rounded-lg p-3 text-left hover:bg-neutral-100 hover:text-neutral-900"><span className="flex justify-between"><span>{label}</span><strong>{count}</strong></span><span className="mt-2 block h-3 rounded bg-neutral-200"><span className="block h-3 rounded bg-amber-800" style={{width:(funnel.total?100*count/funnel.total:0)+"%"}}/></span></button>;})}
       <p className="text-xs">Atualizado em {new Date(funnel.updatedAt).toLocaleString("pt-BR")}</p></section>
       <form className="flex flex-wrap gap-2" onSubmit={e=>{e.preventDefault();void mutate("","POST",{displayName:name});}}><input aria-label="Nome da pessoa" placeholder="Nome da pessoa" value={name} onChange={e=>setName(e.target.value)} maxLength={160} required className="rounded border p-2"/><button disabled={busy||!name.trim()} className="rounded bg-neutral-800 px-4 text-white">Adicionar pessoa</button></form>
-      <section className="space-y-3"><h2 className="text-xl font-semibold">{selected?stages.find(s=>s[0]===selected)?.[1]:"Relacionamentos recentes"}</h2><p className="text-sm">Até 100 registros recentes; filtro aplicado a essa lista.</p>
+      <section className="space-y-3"><h2 className="text-xl font-semibold">{selected?stages.find(s=>s[0]===selected)?.[1]:"Relacionamentos recentes"}</h2><p className="text-sm">Consulta por etapa, com paginação.</p>
       {people.filter(p=>!selected||p.stage===selected).map(p=><article key={p.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3"><div><strong>{p.displayName||"Pessoa sem nome"}</strong><p className="text-sm">{p.interests.map(i=>i.interest).join(", ")||"Interesse a compreender"}</p></div><select aria-label="Etapa do relacionamento" value={p.stage} disabled={busy} onChange={e=>void mutate("/"+encodeURIComponent(p.id)+"/stage","PATCH",{stage:e.target.value})} className="rounded border p-2">{stages.map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></article>)}
-      {!people.some(p=>!selected||p.stage===selected)&&<p>Nenhum relacionamento nesta lista.</p>}</section>
+      {!people.some(p=>!selected||p.stage===selected)&&<p>Nenhum relacionamento nesta lista.</p>}{more&&<button disabled={busy} onClick={()=>void nextPage()} className="rounded border p-2">Carregar mais</button>}</section>
     </>}
   </main>;
 }
