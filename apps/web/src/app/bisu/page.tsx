@@ -1,0 +1,45 @@
+"use client";
+import { useCallback, useEffect, useState } from "react";
+
+const stages = [["ATTRACT","Atrair"],["CONNECT","Conectar"],["UNDERSTAND","Compreender"],["DELIGHT","Encantar"],["WIN","Conquistar"],["CONVERT","Converter"],["RETAIN","Fidelizar"]] as const;
+type Stage = typeof stages[number][0];
+type Person = { id:string; displayName:string|null; stage:Stage; interests:{interest:string}[] };
+type Funnel = {total:number; stages:{stage:Stage;count:number}[]; updatedAt:string};
+async function api<T>(path:string, options?:RequestInit):Promise<T>{
+  const response=await fetch("/api/bisu/people"+path,{...options,credentials:"include",cache:"no-store"});
+  if(!response.ok) throw new Error(response.status===404?"BISU ainda não habilitada.":response.status===401||response.status===403?"Acesso não autorizado.":"Não foi possível concluir a operação.");
+  return response.json() as Promise<T>;
+}
+export default function BisuPage(){
+  const [funnel,setFunnel]=useState<Funnel|null>(null);
+  const [people,setPeople]=useState<Person[]>([]);
+  const [selected,setSelected]=useState<Stage|null>(null);
+  const [name,setName]=useState("");
+  const [error,setError]=useState("");
+  const [busy,setBusy]=useState(false);
+  const load=useCallback(async()=>{
+    const [f,p]=await Promise.all([api<Funnel>("/funnel"),api<Person[]>("")]);
+    setFunnel(f);setPeople(p);
+  },[]);
+  useEffect(()=>{load().catch((e:Error)=>setError(e.message));},[load]);
+  async function mutate(path:string,method:string,body:object){
+    setBusy(true);setError("");
+    try{await api(path,{method,headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});setName("");await load();}
+    catch(e){setError(e instanceof Error?e.message:"Falha na operação.");}
+    finally{setBusy(false);}
+  }
+  return <main className="mx-auto max-w-6xl space-y-6 p-6">
+    <header><p className="text-sm">BISU · Human 360</p><h1 className="text-3xl font-semibold">Central de relacionamento</h1><p>Pessoas no centro. Tecnologia nos bastidores.</p></header>
+    {error&&<p role="alert">{error}</p>}
+    {!funnel&&!error&&<p>Carregando relacionamentos…</p>}
+    {funnel&&<>
+      <section className="rounded-xl border p-5"><h2 className="text-xl font-semibold">Grande funil</h2><p>{funnel.total} pessoas cadastradas · posição atual, não taxa de conversão</p>
+      {stages.map(([id,label])=>{const count=funnel.stages.find(s=>s.stage===id)?.count??0;return <button key={id} type="button" aria-pressed={selected===id} onClick={()=>setSelected(selected===id?null:id)} className="block w-full rounded-lg p-3 text-left hover:bg-neutral-100 hover:text-neutral-900"><span className="flex justify-between"><span>{label}</span><strong>{count}</strong></span><span className="mt-2 block h-3 rounded bg-neutral-200"><span className="block h-3 rounded bg-amber-800" style={{width:(funnel.total?100*count/funnel.total:0)+"%"}}/></span></button>;})}
+      <p className="text-xs">Atualizado em {new Date(funnel.updatedAt).toLocaleString("pt-BR")}</p></section>
+      <form className="flex flex-wrap gap-2" onSubmit={e=>{e.preventDefault();void mutate("","POST",{displayName:name});}}><input aria-label="Nome da pessoa" placeholder="Nome da pessoa" value={name} onChange={e=>setName(e.target.value)} maxLength={160} required className="rounded border p-2"/><button disabled={busy||!name.trim()} className="rounded bg-neutral-800 px-4 text-white">Adicionar pessoa</button></form>
+      <section className="space-y-3"><h2 className="text-xl font-semibold">{selected?stages.find(s=>s[0]===selected)?.[1]:"Relacionamentos recentes"}</h2><p className="text-sm">Até 100 registros recentes; filtro aplicado a essa lista.</p>
+      {people.filter(p=>!selected||p.stage===selected).map(p=><article key={p.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3"><div><strong>{p.displayName||"Pessoa sem nome"}</strong><p className="text-sm">{p.interests.map(i=>i.interest).join(", ")||"Interesse a compreender"}</p></div><select aria-label="Etapa do relacionamento" value={p.stage} disabled={busy} onChange={e=>void mutate("/"+encodeURIComponent(p.id)+"/stage","PATCH",{stage:e.target.value})} className="rounded border p-2">{stages.map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></article>)}
+      {!people.some(p=>!selected||p.stage===selected)&&<p>Nenhum relacionamento nesta lista.</p>}</section>
+    </>}
+  </main>;
+}
