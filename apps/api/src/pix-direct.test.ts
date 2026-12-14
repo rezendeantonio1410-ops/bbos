@@ -3,12 +3,13 @@ import { test } from "node:test";
 import { BISPO_PIX_KEY, pixCrc16 } from "./billing-pix";
 import { PIX_DIRECT_PROVIDER, buildDirectPix, pixProvider } from "./pix-direct";
 
-test("Pix direto só liga quando PIX_PROVIDER pede", () => {
-  assert.equal(pixProvider({}), "MERCADO_PAGO");
-  assert.equal(pixProvider({ PIX_PROVIDER: "mercado_pago" }), "MERCADO_PAGO");
-  assert.equal(pixProvider({ PIX_PROVIDER: "qualquer" }), "MERCADO_PAGO");
-  for (const value of ["cnpj", "CNPJ", "pix-cnpj", "direto", "itau"])
+test("Pix próprio é o padrão; Mercado Pago só quando pedido explicitamente", () => {
+  assert.equal(pixProvider({}), PIX_DIRECT_PROVIDER);
+  assert.equal(pixProvider({ PIX_PROVIDER: "" }), PIX_DIRECT_PROVIDER);
+  for (const value of ["cnpj", "CNPJ", "pix-cnpj", "direto", "itau", "qualquer"])
     assert.equal(pixProvider({ PIX_PROVIDER: value }), PIX_DIRECT_PROVIDER);
+  for (const value of ["mercado_pago", "Mercado Pago", "mercado-pago", "mercadopago"])
+    assert.equal(pixProvider({ PIX_PROVIDER: value }), "MERCADO_PAGO");
 });
 
 test("QR do Pix direto leva a chave CNPJ, o valor exato e CRC válido", async () => {

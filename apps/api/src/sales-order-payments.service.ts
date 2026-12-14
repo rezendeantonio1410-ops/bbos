@@ -504,7 +504,11 @@ export class SalesOrderPaymentsService {
     const email = String(order.email ?? "")
       .trim()
       .toLowerCase();
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    // O e-mail só é exigido pelo Mercado Pago; o Pix próprio da Bispo não precisa dele.
+    if (
+      pixProvider() !== PIX_DIRECT_PROVIDER &&
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
+    ) {
       throw new BadRequestException(
         "Cadastre um e-mail válido para enviar o Pix deste pedido.",
       );

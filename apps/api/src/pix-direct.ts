@@ -4,9 +4,9 @@
  * pedido. Sem a API do banco, o BBOS não sabe sozinho que o Pix caiu: a
  * confirmação é feita pela equipe (botão "Confirmar Pix") ou pelo extrato.
  *
- * Liga/desliga pela variável PIX_PROVIDER da API:
- * - "mercado_pago" (padrão): continua como antes.
- * - "cnpj": Pix da loja e do link de pagamento do pedido passa a ser direto.
+ * É o padrão da Bispo: a loja e o link de pagamento dos pedidos usam o Pix
+ * próprio. O Mercado Pago só volta se a variável PIX_PROVIDER da API pedir
+ * explicitamente "mercado_pago".
  */
 import * as QRCode from "qrcode";
 import { BISPO_PIX_KEY, buildBillingPix, pixTxid } from "./billing-pix";
@@ -16,7 +16,7 @@ export type PixProvider = "MERCADO_PAGO" | typeof PIX_DIRECT_PROVIDER;
 
 export function pixProvider(env: NodeJS.ProcessEnv = process.env): PixProvider {
   const raw = String(env.PIX_PROVIDER ?? "").trim().toLowerCase().replace(/[\s-]/g, "_");
-  return ["cnpj", "pix_cnpj", "direto", "itau"].includes(raw) ? PIX_DIRECT_PROVIDER : "MERCADO_PAGO";
+  return ["mercado_pago", "mercadopago", "mp"].includes(raw) ? "MERCADO_PAGO" : PIX_DIRECT_PROVIDER;
 }
 
 /** Tempo que o QR fica na tela como "válido" (o BR Code estático não expira no banco). */
