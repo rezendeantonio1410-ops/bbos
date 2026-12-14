@@ -9,7 +9,7 @@ test("a tracked carrier shipment cannot be completed as recipient delivery by a 
   const service = new SalesOrdersService({ record: async () => { throw new Error("must not publish delivery"); } } as never);
   Object.defineProperty(service, "database", { value: {
     salesOrder: { findFirst: async () => ({ id: "tracked", status: SalesOrderStatus.SHIPPED, shippingProvider: "MELHOR_ENVIO", freightResponsibility: "SENDER" }), update: async () => { throw new Error("must not complete order"); } },
-    $queryRawUnsafe: async () => [{ id: "shipment" }],
+    $queryRawUnsafe: async () => [{ id: "shipment", status: "IN_TRANSIT", postedAt: new Date("2026-12-11T12:00:00Z") }],
   } });
   for (const method of ["PICKUP", "MANUAL_DELIVERY"] as const) await assert.rejects(service.deliver("company", "tracked", { method }), /entrega ao cliente será confirmada pelo rastreamento/);
 });
@@ -64,6 +64,7 @@ test("manual delivery dispatches inventory once and closes the order with audit"
   assert.deepEqual(shipments[0]?.[2], {
     allowMissingCarrierLabel: true,
     skipCustomerNotification: true,
+    skipCarrierPosting: true,
   });
   assert.equal(updates[0]?.data.status, SalesOrderStatus.DELIVERED);
   assert.ok(updates[0]?.data.deliveredAt instanceof Date);
@@ -102,6 +103,7 @@ test("authorized cash shipment carries executive identity and does not mark a pa
   assert.deepEqual(shipments[0]?.[2], {
     allowMissingCarrierLabel: true,
     skipCustomerNotification: true,
+    skipCarrierPosting: true,
     unpaidReleaseAuthorizedBy: { actorId: "admin-1", name: "José", role: "ADMIN" },
   });
 });
@@ -203,4 +205,32 @@ test("orders screen exposes explicit shipment and completion actions", () => {
   );
   assert.match(dashboard, /so\.status NOT IN \('DELIVERED','CANCELLED'\)/);
   assert.match(dashboard, /resolved\.status='DELIVERED'/);
+});
+
+test("a purchased label that was never posted does not block hand delivery and is flagged as unused", async () => {
+  const shipmentUpdates: unknown[][] = [];
+  const shipCalls: any[] = [];
+  const service = new SalesOrdersService({ record: async () => undefined } as never);
+  Object.defineProperty(service, "database", { value: {
+    salesOrder: {
+      findFirst: async () => ({ id: "label-only", status: SalesOrderStatus.INVOICED, shippingProvider: "MELHOR_ENVIO", freightResponsibility: "CUSTOMER" }),
+      update: async (input: any) => input.data,
+    },
+    $queryRawUnsafe: async () => [
+      { id: "reship", status: "LABEL_READY", postedAt: null, carrierPostedAt: null },
+      { id: "first", status: "EXCEPTION", postedAt: null, carrierPostedAt: null },
+    ],
+    $executeRawUnsafe: async (...args: unknown[]) => { shipmentUpdates.push(args); return 1; },
+  } });
+  service.ship = async (...args: any[]) => { shipCalls.push(args); return { orderId: "label-only", idempotent: false, movementIds: [], greenReservationIds: [] }; };
+
+  const result: any = await service.deliver("company", "label-only", { method: "MANUAL_DELIVERY", actorName: "Operador Teste" });
+
+  assert.equal(result.status, "DELIVERED");
+  assert.equal(result.carrierLabelUnused, true);
+  assert.equal(shipCalls.length, 1);
+  assert.equal(shipCalls[0][2].skipCarrierPosting, true);
+  const metadata = JSON.parse(String(shipmentUpdates.at(-1)?.[4]));
+  assert.equal(metadata.carrierLabelUnused, true);
+  assert.equal(metadata.manualDeliveryMethod, "MANUAL_DELIVERY");
 });
