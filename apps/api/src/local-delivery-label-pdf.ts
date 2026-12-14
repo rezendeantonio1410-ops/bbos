@@ -1,4 +1,5 @@
 import { billingPdfDrawing as draw } from "./customer-order-pdf";
+import { ART_VIEWBOX, DELIVERY_ART } from "./local-delivery-art";
 
 /**
  * Etiqueta da entrega própria da Bispo (Londrina), 10 × 15 cm, para a
@@ -45,7 +46,7 @@ export function buildLocalDeliveryLabelPdf(label: LocalDeliveryLabel) {
   page.push(`0.85 0.87 0.86 RG 1 w ${M / 2} ${M / 2} ${W - M} ${H - M} re S`);
   const logoW = 112;
   page.push(`q ${logoW} 0 0 ${((logoW * 240) / 860).toFixed(2)} ${M + 2} ${H - M - 36} cm /Logo Do Q`);
-  scooter(page, H - 52);
+  scooter(page, H - 63);
 
   // Título elegante: letras espaçadas entre filetes finos.
   line(page, M, H - 66, W - M, H - 66, "#C9B8A6", 0.5);
@@ -103,38 +104,41 @@ function circle(cx: number, cy: number, r: number) {
   return `${cx + r} ${cy} m ${cx + r} ${cy + k} ${cx + k} ${cy + r} ${cx} ${cy + r} c ${cx - k} ${cy + r} ${cx - r} ${cy + k} ${cx - r} ${cy} c ${cx - r} ${cy - k} ${cx - k} ${cy - r} ${cx} ${cy - r} c ${cx + k} ${cy - r} ${cx + r} ${cy - k} ${cx + r} ${cy} c h`;
 }
 
-/**
- * Ilustração em traço fino: entregador numa scooter de linhas curvas, cachecol ao vento
- * e o baú da Bispo com um café fumegando. Desenhada em coordenadas locais (0–110 × 0–60)
- * e posicionada com `cm`; `y` é a linha de referência do topo da etiqueta.
- */
+/** Ilustração da entrega (ver `local-delivery-art.ts`), com a base em `y`. */
 function scooter(page: string[], y: number) {
-  const ink = hex(INK), accent = hex(ACCENT), soft = hex("#B9AEA3");
-  const s = 0.8;
-  page.push(`q 1 J 1 j ${s} 0 0 ${s} ${269 - 101 * s} ${y - 8} cm`);
-  // Rastro de velocidade: fios curvos que saem de trás da scooter.
-  page.push(`${soft} RG 1 w -38 22 m -24 22 -16 25 -4 25 c S -30 14 m -18 14 -10 16 2 16 c S -34 31 m -24 31 -18 33 -10 33 c S`);
-  // Rodas com cubo.
-  page.push(`${ink} RG 1.6 w ${circle(28, 9, 8.5)} S ${circle(92, 9, 8.5)} S`);
-  page.push(`${ink} RG 0.9 w ${circle(28, 9, 3)} S ${circle(92, 9, 3)} S`);
-  // Carenagem traseira arredondada, assoalho e escudo frontal.
-  page.push(`${ink} RG 1.6 w 13 12 m 13 22 21 29 36 29 c 46 29 52 23 54 16 c 73 16 l 80 16 85 25 85 40 c S`);
-  page.push(`${ink} RG 1.6 w 13 12 m 17 12 l S`);
-  // Para-lama dianteiro e coluna de direção.
-  page.push(`${ink} RG 1.6 w 81 13 m 83 20 101 21 103 13 c S 86 38 m 91 19 l S`);
-  // Guidão e farol.
-  page.push(`${ink} RG 1.6 w 80 43 m 84 44 88 44 90 42 c S`);
-  page.push(`${ink} RG 1.2 w ${circle(92.5, 40.5, 2.4)} S`);
-  // Banco.
-  page.push(`${ink} rg 34 29 m 36 33 50 33 52 29 c h f`);
-  // Entregador: cabeça, tronco inclinado, braço ao guidão e perna ao assoalho.
-  page.push(`${ink} RG 1.6 w ${circle(61, 54, 4.6)} S`);
-  page.push(`${ink} RG 1.6 w 44 32 m 49 40 52 44 57 47 c S 57 47 m 63 45 l 68 42 l 80 43 l S 44 32 m 58 31 l 64 17 l 69 17 l S`);
-  // Cachecol ao vento, na cor da marca.
-  page.push(`${accent} RG 1.3 w 58 49 m 52 51 48 47 42 49 c 38 50.5 36 48 33 49 c S`);
-  // Baú da Bispo com café.
-  page.push(`${ink} RG 1.4 w 10 31 m 30 31 l 30 46 l 30 47.5 29 48.5 27.5 48.5 c 12.5 48.5 l 11 48.5 10 47.5 10 46 c h S 14 31 m 14 29 l S 26 31 m 26 29 l S`);
-  page.push(`${accent} RG 1.2 w 15.5 35 m 15.5 42 l 23.5 42 l 23.5 35 l 23.5 33.8 22.5 33 21.3 33 c 17.7 33 l 16.5 33 15.5 33.8 15.5 35 c h S 23.5 40.5 m 27 40.5 27 36 23.5 36 c S`);
-  page.push(`${accent} RG 1 w 17.5 51 m 15.5 54 19.5 56 17.5 59 c S 21.5 51 m 19.5 54 23.5 56 21.5 59 c S`);
+  const scale = 0.5;
+  const left = W - M - ART_VIEWBOX.width * scale;
+  // Espelha o eixo y: a arte vem em coordenadas de SVG (y para baixo).
+  page.push(`q 1 J 1 j ${scale} 0 0 ${-scale} ${left} ${y + ART_VIEWBOX.height * scale} cm`);
+  for (const shape of DELIVERY_ART) {
+    const geometry = shape.circle ? circle(...shape.circle) : svgPathToPdf(shape.d ?? "");
+    const paint = [shape.fill ? `${hex(shape.fill)} rg` : "", shape.stroke ? `${hex(shape.stroke)} RG ${shape.width ?? 1} w` : ""].join(" ");
+    const op = shape.fill && shape.stroke ? "B" : shape.fill ? "f" : "S";
+    page.push(`${paint} ${geometry} ${op}`);
+  }
   page.push("Q");
+}
+
+/** Converte um caminho SVG com M, L, C e Z absolutos em operadores de PDF. */
+export function svgPathToPdf(d: string) {
+  const ops: Record<string, string> = { M: "m", L: "l", C: "c", Z: "h" };
+  const arity: Record<string, number> = { M: 2, L: 2, C: 6, Z: 0 };
+  const out: string[] = [];
+  let command = "";
+  let args: string[] = [];
+  for (const token of d.match(/[MLCZ]|-?\d*\.?\d+/g) ?? []) {
+    if (token in ops) {
+      command = token;
+      args = [];
+      if (token === "Z") out.push("h");
+      continue;
+    }
+    args.push(token);
+    if (command && args.length === arity[command]) {
+      out.push(`${args.join(" ")} ${ops[command]}`);
+      args = [];
+      if (command === "M") command = "L";
+    }
+  }
+  return out.join(" ");
 }
