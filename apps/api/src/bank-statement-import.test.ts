@@ -169,6 +169,49 @@ test("pagamento parcial do cliente baixa parte do título e o resto fica em aber
   assert.equal(by.more!.group, "INCOME");
 });
 
+test("dois Pix do mesmo cliente no mesmo dia baixam os pedidos dele, nunca o de outro cliente com palavra parecida", () => {
+  const lines = [
+    L("a", "2099-12-14", 2950, "OFICINA EXEMPLO COFFEE MAQUINAS", "12121212000112"),
+    L("b", "2099-12-14", 885, "OFICINA EXEMPLO COFFEE MAQUINAS", "12121212000112"),
+    L("c", "2099-12-14", 600, "LOJA SEM DOCUMENTO COFFEE", ""),
+  ];
+  const plans = planStatement(lines, {
+    payments: [],
+    payables: [],
+    installments: [],
+    receivables: [
+      // Outro cliente, vencimento mais antigo e só a palavra "Coffee" em comum.
+      { id: "outro", label: "P-2099-000004 · Outro", amount: 4304.5, dueDate: "2099-12-03", taxId: "34343434000134", name: "Revenda Exemplo Coffee" },
+      { id: "b33", label: "B-2099-000033 · Oficina", amount: 2950, dueDate: "2099-12-07", taxId: "12121212000112", name: "Oficina Exemplo" },
+      { id: "b39", label: "B-2099-000039 · Oficina", amount: 885, dueDate: "2099-12-14", taxId: "12121212000112", name: "Oficina Exemplo" },
+      { id: "sem", label: "B-2099-000050 · Cafeteria", amount: 600, dueDate: "2099-12-10", taxId: "", name: "Cafeteria Coffee" },
+    ],
+    customers: [],
+    accountId: "itau",
+    companyTaxId: "77777777000100",
+    ownerNames: [],
+    learned: new Map(),
+  });
+  const by = Object.fromEntries(plans.map((p) => [p.line.externalId, p]));
+  assert.deepEqual(by.a!.settlement!.allocations.map((x) => [x.id, x.amount]), [["b33", 2950]]);
+  assert.deepEqual(by.b!.settlement!.allocations.map((x) => [x.id, x.amount]), [["b39", 885]]);
+  // Só "Coffee" em comum não basta para dar baixa.
+  assert.equal(by.c!.group, "INCOME");
+});
+
+test("soma exata de títulos do cliente mesmo quando o mais antigo não cabe", () => {
+  const plans = planStatement([L("x", "2099-12-14", 1300, "CLIENTE EXEMPLO", "56565656000156"), L("y", "2099-12-14", 200, "CLIENTE EXEMPLO", "56565656000156")], {
+    payments: [], payables: [], installments: [],
+    receivables: [
+      { id: "big", label: "B-1", amount: 5000, dueDate: "2099-11-01", taxId: "56565656000156", name: "Cliente Exemplo" },
+      { id: "m1", label: "B-2", amount: 1000, dueDate: "2099-11-10", taxId: "56565656000156", name: "Cliente Exemplo" },
+      { id: "m2", label: "B-3", amount: 500, dueDate: "2099-11-20", taxId: "56565656000156", name: "Cliente Exemplo" },
+    ],
+    customers: [], accountId: "itau", companyTaxId: "77777777000100", ownerNames: [], learned: new Map(),
+  });
+  assert.deepEqual(plans[0]!.settlement!.allocations.map((x) => x.id), ["m1", "m2"]);
+});
+
 test("transferência do Mercado Pago vira repasse do Mercado Livre e da loja, não venda no cartão", async () => {
   const { suggestIncome } = await import("./statement-matching");
   const line = { description: "PIX RECEBIDO", counterparty: "MERCADO PAGO INSTITUICAO DE PAGAMENTO", taxId: "10573521000191", amount: 1200, date: "2026-12-12" } as never;

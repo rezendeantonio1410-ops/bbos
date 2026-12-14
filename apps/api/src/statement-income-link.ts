@@ -63,3 +63,23 @@ export function pickLooseIncomes(incomes: LooseIncome[], owner: ReceivableOwner,
   if (target > 0) walk(0, [], 0);
   return best ?? [];
 }
+
+export type WrongPayerLine = { id: string; amount: number; taxId: string; notes: string };
+
+/**
+ * Baixa do extrato que caiu no pedido de outro cliente: o CNPJ/CPF do Pix é de
+ * outra empresa (raiz diferente). Devolve as linhas do extrato daquela baixa
+ * (mesmo pagador, mesmo dia, nota com o pedido) quando somam o valor pago;
+ * senão null (não mexe). Título já quitado também não: a comissão já foi liberada.
+ */
+export function wrongPayerLines(
+  payment: { amount: number; receivableTaxId: string; receivableStatus: string; orderCode: string },
+  line: { taxId: string },
+  siblings: WrongPayerLine[],
+): WrongPayerLine[] | null {
+  if (!payment.receivableTaxId || !line.taxId || sameTaxId(payment.receivableTaxId, line.taxId)) return null;
+  if (payment.receivableStatus === "PAID" || !payment.orderCode) return null;
+  const group = siblings.filter((s) => s.amount > 0 && sameTaxId(s.taxId, line.taxId) && s.notes.includes(payment.orderCode));
+  const total = group.reduce((sum, s) => sum + cents(s.amount), 0);
+  return group.length && total === cents(payment.amount) ? group : null;
+}
