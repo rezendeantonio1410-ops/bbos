@@ -31,6 +31,7 @@ import { getApiBaseUrl } from "@/lib/api-url";
 import { LineProductPicker } from "@/components/line-product-picker";
 import { OrderBillingPdfButton } from "@/components/order-billing-pdf-button";
 import { OrderDeliveryDateChange } from "@/components/order-delivery-date-change";
+import { OrderExportTracking } from "@/components/order-export-tracking";
 import { OrderDueDateChange } from "@/components/order-due-date-change";
 import { OrderPdfLink } from "@/components/order-pdf-link";
 import { OrderInvoiceEmail } from "@/components/order-invoice-email";
@@ -90,6 +91,34 @@ const paymentOptions = [
   "45 dias",
   "60 dias",
 ];
+// Modal da exportação e Incoterms válidos (Incoterms 2020).
+// FAS, FOB, CFR e CIF são exclusivos do transporte marítimo/fluvial.
+const EXPORT_MODES = [
+  { value: "AIR", label: "Aéreo", origin: "Ex.: Aeroporto de Londrina (LDB), PR", destination: "Ex.: Aeroporto de Orlando (MCO), FL, EUA" },
+  { value: "SEA", label: "Marítimo", origin: "Ex.: Porto de Paranaguá, PR", destination: "Ex.: Porto de Miami, FL, EUA" },
+  { value: "ROAD", label: "Rodoviário", origin: "Ex.: Londrina, PR", destination: "Ex.: Assunção, Paraguai" },
+] as const;
+type ExportMode = (typeof EXPORT_MODES)[number]["value"];
+const ANY_MODE_INCOTERMS = ["EXW", "FCA", "CPT", "CIP", "DAP", "DPU", "DDP"];
+const SEA_ONLY_INCOTERMS = ["FAS", "FOB", "CFR", "CIF"];
+const INCOTERM_HINT: Record<string, string> = {
+  EXW: "Cliente retira na Bispo. Local nomeado: a origem.",
+  FCA: "Bispo entrega ao transportador do cliente na origem.",
+  FAS: "Bispo entrega ao lado do navio no porto de origem.",
+  FOB: "Bispo entrega a bordo do navio no porto de origem.",
+  CPT: "Bispo paga o transporte até o destino. Risco passa na origem.",
+  CIP: "Bispo paga transporte e seguro até o destino. Risco passa na origem.",
+  CFR: "Bispo paga o frete marítimo até o porto de destino.",
+  CIF: "Bispo paga frete marítimo e seguro até o porto de destino.",
+  DAP: "Bispo entrega no destino, sem descarregar e sem desembaraço de importação.",
+  DPU: "Bispo entrega descarregado no destino.",
+  DDP: "Bispo entrega no destino com impostos de importação pagos.",
+};
+/** E e F: o local nomeado é a origem. C e D: é o destino. */
+const incotermNamesOrigin = (term: string) => /^(EXW|FCA|FAS|FOB)$/.test(term);
+const incotermsForMode = (mode: ExportMode | "") =>
+  mode === "SEA" ? [...ANY_MODE_INCOTERMS.slice(0, 2), ...SEA_ONLY_INCOTERMS, ...ANY_MODE_INCOTERMS.slice(2)] : ANY_MODE_INCOTERMS;
+
 const freightLabels: Record<string, string> = {
   BISPO: "Frete negociado pela Bispo",
   CUSTOMER: "Cotação pela plataforma Bispo",
@@ -254,6 +283,15 @@ type Order = {
   customerReference?: string | null;
   incoterm?: string | null;
   incotermLocation?: string | null;
+  channelPayload?: {
+    exportShipment?: {
+      mode?: string;
+      modeLabel?: string;
+      origin?: string;
+      destination?: string;
+      trackingCode?: string | null;
+    };
+  } | null;
   currency?: string | null;
   customsDeclaredValue?: string | number | null;
   notes?: string | null;
@@ -1766,7 +1804,14 @@ function NewOrder({
   const [customerReference, setCustomerReference] = useState(initialCustomerReference ?? "");
   const [notes, setNotes] = useState("");
   const [incoterm, setIncoterm] = useState("");
-  const [incotermLocation, setIncotermLocation] = useState("");
+  const [exportMode, setExportMode] = useState<ExportMode | "">("");
+  const [exportOrigin, setExportOrigin] = useState("");
+  const [exportDestination, setExportDestination] = useState("");
+  const [exportTrackingCode, setExportTrackingCode] = useState("");
+  const incotermLocation = incoterm
+    ? (incotermNamesOrigin(incoterm) ? exportOrigin : exportDestination).trim()
+    : "";
+  const exportModeLabel = EXPORT_MODES.find((mode) => mode.value === exportMode)?.label ?? "";
   const [exchangeRateToBrl, setExchangeRateToBrl] = useState("");
   const [exchangeRateDate, setExchangeRateDate] = useState("");
   const [customsDeclaredValue, setCustomsDeclaredValue] = useState("");
@@ -1808,7 +1853,8 @@ function NewOrder({
     notes.trim() ||
     brokerId ||
     incoterm.trim() ||
-    incotermLocation.trim() ||
+    exportOrigin.trim() ||
+    exportDestination.trim() ||
     customsDeclaredValue,
   );
 
@@ -2038,8 +2084,8 @@ function NewOrder({
                       freightResponsibility === "CUSTOMER_CARRIER" &&
                       !carrierName.trim()
                     ? "Informe a transportadora indicada pelo distribuidor."
-                    : isExport && (!incoterm.trim() || !incotermLocation.trim())
-                      ? "Informe o Incoterm e o local nomeado da exportação."
+                    : isExport && (!exportMode || !exportOrigin.trim() || !exportDestination.trim() || !incoterm)
+                      ? "Informe o transporte, a origem, o destino e o Incoterm da exportação."
                       : isSample &&
                           isExport &&
                           (!customsDeclaredValue ||
@@ -2106,8 +2152,8 @@ function NewOrder({
       )
         return setError("Informe a transportadora do distribuidor.");
       if (manualFreightInvalid) return setError("Revise o valor do frete.");
-      if (isExport && (!incoterm.trim() || !incotermLocation.trim()))
-        return setError("Informe o Incoterm e o local da exportação.");
+      if (isExport && (!exportMode || !exportOrigin.trim() || !exportDestination.trim() || !incoterm))
+        return setError("Informe o transporte, a origem, o destino e o Incoterm.");
       return goToMobileStep(4);
     }
   };
@@ -2432,8 +2478,8 @@ function NewOrder({
     ) {
       return setError("Informe a transportadora indicada pelo distribuidor.");
     }
-    if (isExport && (!incoterm.trim() || !incotermLocation.trim())) {
-      return setError("Informe o Incoterm e o local nomeado da exportação.");
+    if (isExport && (!exportMode || !exportOrigin.trim() || !exportDestination.trim() || !incoterm)) {
+      return setError("Informe o transporte, a origem, o destino e o Incoterm da exportação.");
     }
     if (
       isSample &&
@@ -2526,6 +2572,10 @@ function NewOrder({
         notes,
         incoterm: isExport ? incoterm : undefined,
         incotermLocation: isExport ? incotermLocation : undefined,
+        exportMode: isExport ? exportMode : undefined,
+        exportOrigin: isExport ? exportOrigin.trim() : undefined,
+        exportDestination: isExport ? exportDestination.trim() : undefined,
+        exportTrackingCode: isExport ? exportTrackingCode.trim() || undefined : undefined,
         currency: isExport ? orderCurrency : undefined,
         exchangeRateToBrl:
           isExport && orderCurrency !== "BRL"
@@ -3794,23 +3844,68 @@ function NewOrder({
                 </Field>}
                 {isExport && (
                   <>
-                    <Field label="Incoterm">
+                    <div className="sm:col-span-2">
+                      <p className="mb-2 text-xs font-semibold text-stone-600">Transporte internacional</p>
+                      <div className="grid grid-cols-3 gap-2">
+                        {EXPORT_MODES.map((mode) => (
+                          <button
+                            key={mode.value}
+                            type="button"
+                            aria-pressed={exportMode === mode.value}
+                            onClick={() => {
+                              setExportMode(mode.value);
+                              if (incoterm && !incotermsForMode(mode.value).includes(incoterm)) setIncoterm("");
+                            }}
+                            className={`rounded-xl border px-3 py-2.5 text-xs font-bold transition ${exportMode === mode.value ? "border-emerald-800 bg-emerald-50 text-stone-900 ring-1 ring-emerald-800" : "border-stone-200 bg-white text-stone-700 hover:border-stone-400"}`}
+                          >
+                            {mode.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <Field label="Origem">
                       <input
-                        value={incoterm}
-                        onChange={(event) =>
-                          setIncoterm(event.target.value.toUpperCase())
-                        }
-                        placeholder="Ex.: FOB, CIF"
+                        value={exportOrigin}
+                        onChange={(event) => setExportOrigin(event.target.value)}
+                        placeholder={EXPORT_MODES.find((mode) => mode.value === exportMode)?.origin ?? "Escolha o transporte"}
                       />
                     </Field>
-                    <Field label="Local do Incoterm">
+                    <Field label="Destino">
                       <input
-                        value={incotermLocation}
-                        onChange={(event) =>
-                          setIncotermLocation(event.target.value)
-                        }
-                        placeholder="Ex.: Santos, Barcelona"
+                        value={exportDestination}
+                        onChange={(event) => setExportDestination(event.target.value)}
+                        placeholder={EXPORT_MODES.find((mode) => mode.value === exportMode)?.destination ?? "Escolha o transporte"}
                       />
+                    </Field>
+                    <Field label="Código de rastreio · opcional">
+                      <input
+                        value={exportTrackingCode}
+                        maxLength={60}
+                        onChange={(event) => setExportTrackingCode(event.target.value)}
+                        placeholder="AWB ou código da transportadora · pode informar depois"
+                      />
+                    </Field>
+                    <Field label="Incoterm">
+                      <select
+                        value={incoterm}
+                        disabled={!exportMode}
+                        onChange={(event) => setIncoterm(event.target.value)}
+                      >
+                        <option value="">{exportMode ? "Selecione" : "Escolha o transporte"}</option>
+                        {incotermsForMode(exportMode).map((term) => (
+                          <option key={term} value={term}>{term}</option>
+                        ))}
+                      </select>
+                      {incoterm ? (
+                        <small className="mt-1 block text-[9px] font-normal leading-4 text-stone-500">
+                          {INCOTERM_HINT[incoterm]}
+                          {incotermLocation ? ` Fica: ${incoterm} ${incotermLocation}.` : ""}
+                        </small>
+                      ) : exportMode && exportMode !== "SEA" ? (
+                        <small className="mt-1 block text-[9px] font-normal leading-4 text-stone-500">
+                          FOB e CIF valem só para navio. No {exportModeLabel.toLowerCase()}, use FCA no lugar de FOB e CIP no lugar de CIF.
+                        </small>
+                      ) : null}
                     </Field>
                     <Field label="Moeda da tabela">
                       <input value={orderCurrency} readOnly />
@@ -5462,6 +5557,19 @@ function OrderDrawer({
                   {order.carrierName && <SapField label="Transportadora" value={order.carrierName} />}
                   {order.customerReference && <SapField label="Referência" value={order.customerReference} />}
                   {order.incoterm && <SapField label="Incoterm" value={`${order.incoterm}${order.incotermLocation ? ` · ${order.incotermLocation}` : ""}`} />}
+                  {order.channelPayload?.exportShipment && (
+                    <>
+                      <SapField label="Transporte" value={order.channelPayload.exportShipment.modeLabel ?? "—"} />
+                      <SapField label="Origem" value={order.channelPayload.exportShipment.origin ?? "—"} />
+                      <SapField label="Destino" value={order.channelPayload.exportShipment.destination ?? "—"} />
+                      <SapField label="Rastreio" value={order.channelPayload.exportShipment.trackingCode || "ainda não informado"} />
+                      {canOperate && order.status !== "CANCELLED" && (
+                        <div className="mt-1 pl-[104px]">
+                          <OrderExportTracking orderId={order.id} current={order.channelPayload.exportShipment.trackingCode ?? null} onDone={onChanged} />
+                        </div>
+                      )}
+                    </>
+                  )}
                   {order.broker && (
                     <SapField
                       label="Corretor"

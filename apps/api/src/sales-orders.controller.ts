@@ -1,3 +1,4 @@
+import { parseTrackingCode, resolveExportShipment, type ExportShipment } from "./export-transport";
 import { customerPriceProfilePredicate } from "./customer-price-profile-sql";
 import { transportDetails } from "./transport-details";
 import {
@@ -75,6 +76,10 @@ type SalesOrderCommercialTerms = {
   customerReference?: string;
   incoterm?: string;
   incotermLocation?: string;
+  exportMode?: string;
+  exportOrigin?: string;
+  exportDestination?: string;
+  exportTrackingCode?: string;
   currency?: string;
   exchangeRateToBrl?: number;
   exchangeRateDate?: string;
@@ -1208,6 +1213,52 @@ export class SalesOrdersController {
    * pagamentos ficam iguais. Fica no histórico com motivo e data anterior.
    */
   /** Remarcar a entrega (só José ou Suzi): muda a data prevista e fica no histórico. */
+  /** Código de rastreio do envio internacional (informado à mão). */
+  @Patch(":id/export-tracking")
+  async changeExportTracking(
+    @Param("id") id: string,
+    @Req() request: any,
+    @Body() body: { trackingCode?: unknown },
+  ) {
+    const actor = await this.actorForOrder(request, id);
+    let trackingCode: string | null;
+    try {
+      trackingCode = parseTrackingCode(body?.trackingCode);
+    } catch (error) {
+      throw new BadRequestException(error instanceof Error ? error.message : "Rastreio inválido.");
+    }
+    return this.salesOrders.database.$transaction(async (tx) => {
+      const rows = await tx.$queryRawUnsafe<Array<{ status: string; shipment: Record<string, unknown> | null }>>(
+        `SELECT status::text AS status,"channelPayload"->'exportShipment' AS shipment
+           FROM "SalesOrder" WHERE id=$1 AND "companyId"=$2 FOR UPDATE`,
+        id, actor.companyId,
+      );
+      const order = rows[0];
+      if (!order) throw new BadRequestException("Pedido não encontrado.");
+      if (!order.shipment) throw new BadRequestException("Este pedido não tem transporte internacional cadastrado.");
+      if (order.status === "CANCELLED") throw new BadRequestException("Pedido cancelado.");
+      const previous = (order.shipment.trackingCode as string | null) ?? null;
+      await tx.$executeRawUnsafe(
+        `UPDATE "SalesOrder"
+            SET "channelPayload"=jsonb_set("channelPayload",'{exportShipment,trackingCode}',to_jsonb($2::text)),
+                "updatedAt"=NOW()
+          WHERE id=$1 AND "companyId"=$3`,
+        id, trackingCode, actor.companyId,
+      );
+      await tx.$executeRawUnsafe(
+        `INSERT INTO "SalesOrderEditAudit"
+        (id,"companyId","salesOrderId","actorId","actorName","actorRole",reason,
+         "beforeSnapshot","afterSnapshot","createdAt")
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9::jsonb,NOW())`,
+        randomUUID(), actor.companyId, id, actor.id, actor.name, actor.role,
+        "Rastreio da exportação atualizado",
+        JSON.stringify({ trackingCode: previous }),
+        JSON.stringify({ trackingCode }),
+      );
+      return { ok: true, orderId: id, trackingCode };
+    });
+  }
+
   @Patch(":id/delivery-date")
   async changeDeliveryDate(
     @Param("id") id: string,
@@ -1503,6 +1554,22 @@ export class SalesOrdersController {
       throw new BadRequestException(
         "Pedidos de exportação exigem Incoterm e local nomeado.",
       );
+    }
+    let exportShipment: ExportShipment | null = null;
+    if (resolvedChannelType === "EXPORTACAO" && incoterm) {
+      try {
+        exportShipment = resolveExportShipment({
+          mode: body.exportMode,
+          origin: body.exportOrigin,
+          destination: body.exportDestination,
+          trackingCode: body.exportTrackingCode,
+          incoterm,
+        });
+      } catch (cause) {
+        throw new BadRequestException(
+          cause instanceof Error ? cause.message : "Transporte inválido.",
+        );
+      }
     }
     const isExport = resolvedChannelType === "EXPORTACAO";
     if (
@@ -1880,7 +1947,10 @@ export class SalesOrdersController {
     const shippingProvider =
       shippingQuote?.provider ?? deliveryPolicy.shippingProvider;
     const shippingServiceName =
-      shippingQuote?.serviceName ?? deliveryPolicy.shippingServiceName;
+      shippingQuote?.serviceName ??
+      deliveryPolicy.shippingServiceName ??
+      exportShipment?.modeLabel ??
+      null;
     const customerReference =
       String(body.customerReference ?? "").trim() || null;
     await this.salesOrders.database.$executeRawUnsafe(
@@ -1897,6 +1967,8 @@ export class SalesOrdersController {
               "shippingServiceId"=$11,
               "shippingServiceName"=$12,
               "estimatedDeliveryDays"=$13,
+              "channelPayload"=CASE WHEN $14::jsonb IS NULL THEN "channelPayload"
+                ELSE COALESCE("channelPayload",'{}'::jsonb) || jsonb_build_object('exportShipment',$14::jsonb) END,
               "updatedAt"=NOW()
         WHERE id=$1`,
       order.id,
@@ -1912,6 +1984,7 @@ export class SalesOrdersController {
       shippingQuote?.serviceId ?? null,
       shippingServiceName,
       shippingQuote?.deliveryDays ?? null,
+      exportShipment ? JSON.stringify(exportShipment) : null,
     );
 
     if (shippingQuote) {
