@@ -46,7 +46,13 @@ const SAMPLE_COLUMNS = `s.id,s."buyerId",b.name AS "buyerName",b.country AS "buy
 const CONTRACT_COLUMNS = `c.id,c."buyerId",b.name AS "buyerName",b.country AS "buyerCountry",c.code,c.product,
   c."quantityKg"::float AS "quantityKg",c."unitPrice"::float AS "unitPrice",c."priceUnit",c.currency,c.incoterm,
   to_char(c."shipmentFrom",'YYYY-MM-DD') AS "shipmentFrom",to_char(c."shipmentTo",'YYYY-MM-DD') AS "shipmentTo",
-  c.status,c.notes,c."createdAt",c."updatedAt"`;
+  c.status,c.notes,c."createdAt",c."updatedAt",
+  so.id AS "salesOrderId",COALESCE(so."orderNumber",so.code) AS "salesOrderCode",so.status::text AS "salesOrderStatus"`;
+/** O pedido de venda ligado ao contrato: o pedido leva o código do contrato em "Referência". */
+const CONTRACT_ORDER_JOIN = `LEFT JOIN LATERAL (
+    SELECT x.id,x."orderNumber",x.code,x.status FROM "SalesOrder" x
+     WHERE x."companyId"=c."companyId" AND x."customerReference"=c.code AND x.status::text<>'CANCELLED'
+     ORDER BY x."createdAt" DESC LIMIT 1) so ON TRUE`;
 
 /**
  * Export area (separate from the domestic market): foreign buyers, samples
@@ -278,7 +284,7 @@ export class ExportsController {
   async contracts(@Req() request: any) {
     const actor = await this.actor(request);
     return this.db.$queryRawUnsafe(
-      `SELECT ${CONTRACT_COLUMNS} FROM "ExportContract" c JOIN "ExportBuyer" b ON b.id=c."buyerId"
+      `SELECT ${CONTRACT_COLUMNS} FROM "ExportContract" c JOIN "ExportBuyer" b ON b.id=c."buyerId" ${CONTRACT_ORDER_JOIN}
         WHERE c."companyId"=$1 ORDER BY c."createdAt" DESC LIMIT 500`, actor.companyId);
   }
 
@@ -303,7 +309,7 @@ export class ExportsController {
         `UPDATE "ExportSample" SET "contractId"=$3,"updatedAt"=NOW() WHERE id=$1 AND "companyId"=$2 AND "buyerId"=$4`,
         c.sampleId, actor.companyId, id, c.buyerId);
     const rows = await this.db.$queryRawUnsafe(
-      `SELECT ${CONTRACT_COLUMNS} FROM "ExportContract" c JOIN "ExportBuyer" b ON b.id=c."buyerId" WHERE c.id=$1`, id);
+      `SELECT ${CONTRACT_COLUMNS} FROM "ExportContract" c JOIN "ExportBuyer" b ON b.id=c."buyerId" ${CONTRACT_ORDER_JOIN} WHERE c.id=$1`, id);
     return rows[0];
   }
 
@@ -317,7 +323,52 @@ export class ExportsController {
       id, actor.companyId, status, typeof body?.notes === "string" ? body.notes.slice(0, 2000) : null);
     if (!updated) throw new NotFoundException("Contrato não encontrado.");
     const rows = await this.db.$queryRawUnsafe(
-      `SELECT ${CONTRACT_COLUMNS} FROM "ExportContract" c JOIN "ExportBuyer" b ON b.id=c."buyerId" WHERE c.id=$1`, id);
+      `SELECT ${CONTRACT_COLUMNS} FROM "ExportContract" c JOIN "ExportBuyer" b ON b.id=c."buyerId" ${CONTRACT_ORDER_JOIN} WHERE c.id=$1`, id);
     return rows[0];
+  }
+
+  /**
+   * "Lançar venda": o contrato fechado vira pedido de venda. Garante o comprador como
+   * cliente internacional (reaproveita o cadastro do mesmo país pela identificação
+   * fiscal ou pelo nome) e devolve o que o Novo pedido precisa para abrir preenchido.
+   */
+  @Post("contracts/:id/sales-customer")
+  async contractSalesCustomer(@Param("id") id: string, @Req() request: any) {
+    const actor = await this.actor(request);
+    const rows = await this.db.$queryRawUnsafe(
+      `SELECT ${CONTRACT_COLUMNS},b.email,b.phone,b.address,b.city,b."taxId" FROM "ExportContract" c
+         JOIN "ExportBuyer" b ON b.id=c."buyerId" ${CONTRACT_ORDER_JOIN}
+        WHERE c.id=$1 AND c."companyId"=$2`, id, actor.companyId);
+    const contract = rows[0];
+    if (!contract) throw new NotFoundException("Contrato não encontrado.");
+    if (contract.status === "CANCELLED") throw new BadRequestException("Contrato cancelado não vira venda.");
+    if (contract.salesOrderId) return { customerId: null, reference: contract.code, salesOrderId: contract.salesOrderId };
+    const country = String(contract.buyerCountry ?? "").toUpperCase();
+    const taxId = String(contract.taxId ?? "").trim();
+    const found = await this.db.$queryRawUnsafe(
+      `SELECT id,segment FROM "Customer"
+        WHERE "companyId"=$1 AND UPPER("countryCode")=$2 AND active=true
+          AND (($3<>'' AND UPPER(COALESCE("foreignTaxId",''))=UPPER($3)) OR LOWER(TRIM(name))=LOWER(TRIM($4)))
+        ORDER BY (UPPER(COALESCE("foreignTaxId",''))=UPPER($3)) DESC,"createdAt" ASC LIMIT 1`,
+      actor.companyId, country, taxId, contract.buyerName);
+    let customerId: string;
+    if (found[0]) {
+      customerId = found[0].id;
+      // Sem segmento o pedido não cai no canal Exportação.
+      if (!found[0].segment)
+        await this.db.$executeRawUnsafe(
+          `UPDATE "Customer" SET segment='Exportação',"updatedAt"=NOW() WHERE id=$1 AND "companyId"=$2`, customerId, actor.companyId);
+    } else {
+      customerId = randomUUID();
+      let countryName = country;
+      try { countryName = new Intl.DisplayNames(["pt-BR"], { type: "region" }).of(country) ?? country; } catch { /* mantém o código */ }
+      await this.db.$executeRawUnsafe(
+        `INSERT INTO "Customer" (id,"companyId",name,"legalName","countryCode","countryName","foreignTaxId",segment,email,phone,
+                address,city,"paymentTerms",active,"creditStatus","creditLimit","createdAt","updatedAt")
+         VALUES ($1,$2,$3,$3,$4,$5,$6,'Exportação',$7,$8,$9,$10,'À vista',true,'NOT_ANALYZED',0,NOW(),NOW())`,
+        customerId, actor.companyId, contract.buyerName, country, countryName, taxId || null,
+        contract.email || null, contract.phone || null, contract.address || null, contract.city || null);
+    }
+    return { customerId, reference: contract.code, salesOrderId: null };
   }
 }

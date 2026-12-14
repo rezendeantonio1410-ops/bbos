@@ -11,6 +11,13 @@ type Contract = {
   id: string; buyerId: string; buyerName: string; buyerCountry: string; code: string; product: string; quantityKg: number;
   unitPrice: number | null; priceUnit: string; currency: string; incoterm: string | null; shipmentFrom: string | null;
   shipmentTo: string | null; status: string; notes: string | null;
+  salesOrderId: string | null; salesOrderCode: string | null; salesOrderStatus: string | null;
+};
+/** Contrato fechado (assinado em diante) é venda: precisa de um pedido de venda ligado. */
+const CLOSED = new Set(["SIGNED", "SHIPPED", "COMPLETED"]);
+const ORDER_STATUS: Record<string, string> = {
+  DRAFT: "rascunho, ainda não conta", CONFIRMED: "confirmado", RESERVED: "reservado", PICKING: "em separação",
+  READY_TO_SHIP: "pronto para envio", INVOICED: "faturado", IN_PRODUCTION: "em produção", SHIPPED: "enviado", DELIVERED: "entregue",
 };
 const kg = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 0 });
 const STATUS_TONE: Record<string, string> = {
@@ -49,6 +56,21 @@ function ContractsInner() {
       setCreating({ buyerId: params.get("cliente") ?? "", sampleId: params.get("amostra") ?? "", product: params.get("produto") ?? "", currency: "USD", priceUnit: "PER_LB" });
   }, [params]);
 
+  const [launching, setLaunching] = React.useState("");
+  async function launchSale(contract: Contract) {
+    setLaunching(contract.id);
+    try {
+      const result = await exportsApi<{ customerId: string | null; reference: string; salesOrderId: string | null }>(
+        `/contracts/${contract.id}/sales-customer`, { method: "POST", body: {} });
+      window.location.href = result.salesOrderId
+        ? `/pedidos?pedido=${encodeURIComponent(result.salesOrderId)}`
+        : `/pedidos?novo=1&cliente=${encodeURIComponent(result.customerId ?? "")}&referencia=${encodeURIComponent(result.reference)}`;
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Não foi possível lançar a venda.");
+      setLaunching("");
+    }
+  }
+
   async function changeStatus(contract: Contract, status: string) {
     try {
       await exportsApi(`/contracts/${contract.id}`, { method: "PATCH", body: { status } });
@@ -72,10 +94,23 @@ function ContractsInner() {
         {loading ? <p className="p-5 text-sm">Carregando…</p> : !contracts.length ? (
           <p className="p-5 text-sm text-[var(--bbos-text-secondary)]">Nenhum contrato ainda. Uma amostra aprovada pode virar contrato com um toque.</p>
         ) : contracts.map((c) => (
-          <article key={c.id} className="grid gap-2 p-4 sm:grid-cols-[1fr_1.4fr_1.2fr_auto] sm:items-center">
+          <article key={c.id} className="grid gap-2 p-4 sm:grid-cols-[1fr_1.4fr_1.2fr_auto_auto] sm:items-center">
             <div><p className="font-semibold">{c.code}</p><p className="text-xs text-[var(--bbos-text-secondary)]">{flag(c.buyerCountry)} {c.buyerName}</p></div>
             <div><p className="font-semibold">{c.product}</p><p className="text-xs text-[var(--bbos-text-secondary)]">{kg.format(c.quantityKg)} kg ≈ {kg.format(c.quantityKg / 60)} sacas{c.unitPrice !== null ? ` · ${c.currency} ${c.unitPrice} ${PRICE_UNIT_LABEL[c.priceUnit]}` : ""}{c.incoterm ? ` · ${c.incoterm}` : ""}</p></div>
             <div className="text-xs text-[var(--bbos-text-secondary)]">{c.shipmentFrom || c.shipmentTo ? `Embarque ${[c.shipmentFrom, c.shipmentTo].filter(Boolean).map((d) => d!.split("-").reverse().slice(0, 2).join("/")).join(" a ")}` : "embarque a definir"}</div>
+            <div className="text-xs sm:text-right">
+              {c.salesOrderId ? (
+                <a href={`/pedidos?pedido=${encodeURIComponent(c.salesOrderId)}`} className="font-semibold text-[var(--bbos-success)] underline-offset-2 hover:underline">
+                  Venda {c.salesOrderCode} · {ORDER_STATUS[c.salesOrderStatus ?? ""] ?? c.salesOrderStatus}
+                </a>
+              ) : CLOSED.has(c.status) ? (
+                <button type="button" className={primaryClass} disabled={launching === c.id} onClick={() => void launchSale(c)}>
+                  {launching === c.id ? "Abrindo…" : "Lançar venda"}
+                </button>
+              ) : (
+                <span className="text-[var(--bbos-text-secondary)]">Vira venda ao assinar</span>
+              )}
+            </div>
             <select aria-label={`Situação do contrato ${c.code}`} value={c.status} onChange={(e) => void changeStatus(c, e.target.value)} className={`min-h-10 rounded-full border-0 px-3 text-xs font-bold ${STATUS_TONE[c.status]}`}>
               {Object.entries(CONTRACT_STATUS_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
             </select>

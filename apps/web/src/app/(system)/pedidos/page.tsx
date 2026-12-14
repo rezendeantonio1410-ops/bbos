@@ -732,6 +732,7 @@ export default function OrdersPage() {
   const [brokers, setBrokers] = useState<Broker[]>([]);
   // Cliente já escolhido ao abrir "Novo pedido" pela carteira do vendedor (?cliente=).
   const [newOrderCustomerId, setNewOrderCustomerId] = useState("");
+  const [newOrderReference, setNewOrderReference] = useState("");
   const [creating, setCreating] = useState<"COMMERCIAL" | "SAMPLE" | null>(
     null,
   );
@@ -818,10 +819,12 @@ export default function OrdersPage() {
   const closeNewOrder = () => {
     setCreating(null);
     setNewOrderCustomerId("");
+    setNewOrderReference("");
     const url = new URL(window.location.href);
     if (!url.searchParams.has("novo")) return;
     url.searchParams.delete("novo");
     url.searchParams.delete("cliente");
+    url.searchParams.delete("referencia");
     window.history.replaceState(
       {},
       "",
@@ -834,6 +837,8 @@ export default function OrdersPage() {
     const searchParams = new URLSearchParams(window.location.search);
     if (searchParams.get("novo") === "1") {
       setNewOrderCustomerId(searchParams.get("cliente") ?? "");
+      // Vindo de um contrato de exportação: o código do contrato vira a referência do pedido.
+      setNewOrderReference(searchParams.get("referencia") ?? "");
       setCreating("COMMERCIAL");
     }
     if (searchParams.get("filtro") === "atrasados") {
@@ -1261,6 +1266,7 @@ export default function OrdersPage() {
           variants={variants}
           brokers={brokers}
           initialCustomerId={newOrderCustomerId}
+          initialCustomerReference={newOrderReference}
           onClose={closeNewOrder}
           onCreated={async () => {
             closeNewOrder();
@@ -1711,6 +1717,7 @@ function NewOrder({
   variants,
   brokers,
   initialCustomerId,
+  initialCustomerReference,
   onClose,
   onCreated,
 }: {
@@ -1720,6 +1727,7 @@ function NewOrder({
   variants: StockOption[];
   brokers: Broker[];
   initialCustomerId?: string;
+  initialCustomerReference?: string;
   onClose: () => void;
   onCreated: () => Promise<void>;
 }) {
@@ -1754,7 +1762,7 @@ function NewOrder({
   >("");
   const [carrierName, setCarrierName] = useState("");
   const [expectedDeliveryDate, setExpectedDeliveryDate] = useState("");
-  const [customerReference, setCustomerReference] = useState("");
+  const [customerReference, setCustomerReference] = useState(initialCustomerReference ?? "");
   const [notes, setNotes] = useState("");
   const [incoterm, setIncoterm] = useState("");
   const [incotermLocation, setIncotermLocation] = useState("");
