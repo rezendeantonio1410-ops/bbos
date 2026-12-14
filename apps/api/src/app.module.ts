@@ -94,6 +94,7 @@ import { StorefrontShippingService } from "./storefront-shipping.service";
 import { StorefrontLifecycleService } from "./storefront-lifecycle.service";
 import { CustomerNotificationService } from "./customer-notification.service";
 import { SalesOrderCustomerLifecycleService } from "./sales-order-customer-lifecycle.service";
+import { StatementIncomeLinkService } from "./statement-income-link.service";
 import { SalesOrderPaymentsService } from "./sales-order-payments.service";
 import { SalesOrderTermApprovalService } from "./sales-order-term-approval.service";
 import { IntegrationWorkerService } from "./integration-worker.service";
@@ -238,6 +239,7 @@ import { BillingEmailService } from "./billing-email.service";
     BisuService,
     BisuInstagramInboxService,
     SalesOrderCustomerLifecycleService,
+    StatementIncomeLinkService,
     SalesOrderPaymentsService,
     SalesOrderTermApprovalService,
     IntegrationWorkerService,
