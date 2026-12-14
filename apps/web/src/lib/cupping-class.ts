@@ -124,7 +124,7 @@ export const STAGES: StageContent[] = [
     steps: ["Moagem certa", "10 g de pó para 150 ml", "Água de 90 a 96 °C, cerca de 3 min"],
     fact: "Primeiro saem os ácidos, depois os doces e por último os amargos. Por isso o ponto certo é o equilíbrio.",
     practice: "Passe o mesmo café com a água fervendo e com a água 30 segundos depois de ferver. Compare.",
-    hostTip: "Maikon conduz. Mostre a escala da extração e as correções.",
+    hostTip: "Maikon conduz. Mostre a escala da extração e apresente os métodos: V60, Chemex, prensa francesa e espresso.",
   },
   {
     key: "drip", kind: "slide", short: "Preparando os drips", title: "Vamos passar os cafés", subtitle: "Parte 7 · preparo · com Maikon", slide: "/aula/drip.jpg", host: "Maikon",
