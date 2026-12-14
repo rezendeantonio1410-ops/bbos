@@ -11,16 +11,24 @@ type Db = Pick<typeof prisma, "$queryRawUnsafe">;
  * tarifa do Mercado Livre, comissão e imposto (5% sobre CNPJ, CPF zero).
  * Mercado Livre ainda não importado entra com o custo médio do café.
  * Mesma regra na Central de comando e no Plano.
+ * Rascunho não é venda: só entram pedidos fora de DRAFT e CANCELLED.
+ * Frete cobrado do cliente (Melhor Envio ou valor informado à mão) é repasse e
+ * não entra como custo; só o frete que a Bispo absorve.
  */
+/** Frete pago ao Melhor Envio menos o que os clientes pagaram de frete nesses envios. */
+export function netFreightCost(paidToPlatform: number, chargedToCustomers: number) {
+  return Math.max(0, paidToPlatform - chargedToCustomers);
+}
+
 export async function loadMarginWindow(db: Db, companyId: string, start: Date, until: Date, yearAgo: Date) {
     const [items, ctx, orderRows, mlRows, payRows, energyRows] = await Promise.all([
       loadSaleItems(db, companyId, start, until),
       loadCostContext(db, companyId, yearAgo),
-      db.$queryRawUnsafe<Array<{ cnpj: number; freight: number }>>(
+      db.$queryRawUnsafe<Array<{ cnpj: number; chargedPlatformFreight: number }>>(
         `SELECT COALESCE(SUM(o."totalAmount") FILTER (WHERE length(regexp_replace(upper(COALESCE(c."taxId",'')),'[^0-9A-Z]','','g'))=14),0)::float AS cnpj,
-                COALESCE(SUM(o.freight),0)::float AS freight
+                COALESCE(SUM(o.freight) FILTER (WHERE o."shippingProvider"='MELHOR_ENVIO'),0)::float AS "chargedPlatformFreight"
            FROM "SalesOrder" o JOIN "Customer" c ON c.id=o."customerId"
-          WHERE o."companyId"=$1 AND o."orderType"='COMMERCIAL' AND o.status::text<>'CANCELLED'
+          WHERE o."companyId"=$1 AND o."orderType"='COMMERCIAL' AND o.status::text NOT IN ('CANCELLED','DRAFT')
             AND o."orderedAt">=$2 AND o."orderedAt"<$3 AND ${NOT_INTERNAL}`,
         companyId, start, until,
       ),
@@ -61,7 +69,9 @@ export async function loadMarginWindow(db: Db, companyId: string, start: Date, u
       coffee: totals.coffee + mlKg * avg,
       packaging: totals.packaging + mlUnits * ctx.packagingPerUnit,
       roastEnergy: energyPerKg === null ? null : (totals.kg + mlKg) * energyPerKg,
-      freight: (orderRows[0]?.freight ?? 0) + (payRows[0]?.freight ?? 0) + mlRows.reduce((s, r) => s + (r.first ? r.freight : 0), 0),
+      // Frete cobrado do cliente é repasse: não é custo da Bispo. Fica como custo
+      // só o que a Bispo paga ao Melhor Envio além do que o cliente pagou.
+      freight: netFreightCost(payRows[0]?.freight ?? 0, orderRows[0]?.chargedPlatformFreight ?? 0) + mlRows.reduce((s, r) => s + (r.first ? r.freight : 0), 0),
       marketplaceFee: mlRows.reduce((s, r) => s + r.fee, 0),
       commission: payRows[0]?.commission ?? 0,
       cnpjRevenue: orderRows[0]?.cnpj ?? 0,

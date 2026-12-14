@@ -1003,7 +1003,7 @@ export class DashboardService implements OnModuleDestroy {
               (COALESCE(o."orderNumber",'') LIKE 'WEB-%') AS "webStore", false AS marketplace,
               SUM(o."totalAmount")::float AS revenue,COUNT(*)::int AS orders
          FROM "SalesOrder" o JOIN "Customer" c ON c.id=o."customerId"
-        WHERE o."companyId"=$1 AND o."orderType"='COMMERCIAL' AND o.status::text<>'CANCELLED' AND o."orderedAt">=$2 AND ${NOT_INTERNAL}
+        WHERE o."companyId"=$1 AND o."orderType"='COMMERCIAL' AND o.status::text NOT IN ('CANCELLED','DRAFT') AND o."orderedAt">=$2 AND ${NOT_INTERNAL}
         GROUP BY 1,2,3,4
        UNION ALL
        SELECT ${day('COALESCE(moi."orderedAt",moi."firstSeenAt")')},NULL,false,false,true,SUM(COALESCE(moi."grossAmount",0))::float,COUNT(*)::int
@@ -1086,7 +1086,7 @@ export class DashboardService implements OnModuleDestroy {
            FROM "SalesOrderItem" i JOIN "SalesOrder" o ON o.id=i."salesOrderId" JOIN "Customer" c ON c.id=o."customerId"
            LEFT JOIN "ProductVariant" v ON v.id=i."productVariantId" LEFT JOIN "Product" p ON p.id=v."productId"
            LEFT JOIN "Product" bp ON bp.id=COALESCE(p."baseCoffeeProductId",p.id) LEFT JOIN "ProductLine" bl ON bl.id=bp."productLineId"
-          WHERE o."companyId"=$1 AND o."orderType"='COMMERCIAL' AND o.status::text<>'CANCELLED'
+          WHERE o."companyId"=$1 AND o."orderType"='COMMERCIAL' AND o.status::text NOT IN ('CANCELLED','DRAFT')
             AND o."orderedAt">=$2 AND o."orderedAt"<=$3 AND ${NOT_INTERNAL}`, companyId, from, now),
       this.db.$queryRawUnsafe<Array<{ customerId: string; firstAt: Date }>>(
         `SELECT "customerId",MIN("orderedAt") AS "firstAt" FROM "SalesOrder"
