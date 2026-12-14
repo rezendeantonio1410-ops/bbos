@@ -34,6 +34,7 @@ import { OrderDeliveryDateChange } from "@/components/order-delivery-date-change
 import { seaTermNotePt } from "@/lib/exports";
 import { placeName } from "@/lib/export-contract-document";
 import { OrderExportTracking } from "@/components/order-export-tracking";
+import { OrderStatementLink } from "@/components/order-statement-link";
 import { OrderExportNotices } from "@/components/order-export-notices";
 import { OrderDueDateChange } from "@/components/order-due-date-change";
 import { OrderPdfLink } from "@/components/order-pdf-link";
@@ -5537,6 +5538,7 @@ function OrderDrawer({
                     <SapField key={i} label={partialPayments.length > 1 ? `Pago ${i + 1}` : "Pago"} value={`${money.format(p.amount)} em ${new Date(p.paidAt).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" })}${p.method ? ` · ${p.method === "PIX" ? "Pix" : p.method === "BOLETO" ? "boleto" : p.method === "BANK_TRANSFER" ? "transferência" : p.method.toLowerCase()}` : ""}`} />
                   ))}
                   {(pixPending || termOpen || isPartial) && billingSummary?.openAmount != null && <SapField label={isPartial ? "Saldo pendente" : "Saldo"} value={money.format(billingSummary.openAmount)} />}
+                  {(pixPending || termOpen || isPartial) && canOperate && <OrderStatementLink orderId={order.id} onDone={onChanged} />}
                   {pixPending && billingSummary?.openAmount == null && <SapField label="Valor" value={money.format(manualPix!.amount)} />}
                   {!(pixPending || termOpen) && <SapField label="Valor" value={money.format(Number(manualPix?.paid ? (manualPix.approval?.amount ?? manualPix.amount) : order.totalAmount))} />}
                   {manualPix?.paid && (
