@@ -8,6 +8,7 @@ import {
 import { randomUUID } from "node:crypto";
 import { isSignaPackagingOrder } from "./order-packaging-policy";
 import { autoPackKey, autoPackStep } from "./order-auto-pack";
+import { shipmentWasPosted } from "./manual-delivery-policy";
 import {
   nextSignaStage,
   recordSignaStage,
@@ -2190,6 +2191,7 @@ export class SalesOrdersService implements OnModuleInit, OnModuleDestroy {
     options: {
       allowMissingCarrierLabel?: boolean;
       skipCustomerNotification?: boolean;
+      skipCarrierPosting?: boolean;
       unpaidReleaseAuthorizedBy?: {
         actorId: string;
         name: string;
@@ -2483,7 +2485,8 @@ export class SalesOrdersService implements OnModuleInit, OnModuleDestroy {
           greenReservationIds.push(reservation.id);
         }
         if (carrierHandover) {
-          await transaction.$executeRawUnsafe(
+          // Entrega em mãos: a etiqueta não foi para a transportadora, não marca como postada.
+          if (!options.skipCarrierPosting) await transaction.$executeRawUnsafe(
             `UPDATE "Shipment" SET status=CASE WHEN status IN ('PENDING','CARTED','PURCHASED','LABEL_READY') THEN 'POSTED' ELSE status END,
               "postedAt"=COALESCE("postedAt",NOW()),
               metadata=COALESCE(metadata,'{}'::jsonb) || jsonb_build_object('carrierHandoverConfirmedAt',NOW()),"updatedAt"=NOW()
@@ -2652,24 +2655,35 @@ export class SalesOrdersService implements OnModuleInit, OnModuleDestroy {
       },
     });
     if (!current) throw new NotFoundException("Pedido não encontrado.");
+    // Etiqueta comprada e ainda não postada não prende o pedido: ele pode ser
+    // entregue em mãos, e a etiqueta fica marcada como não usada.
+    let unusedCarrierLabel = false;
     if (
       current.shippingProvider === "MELHOR_ENVIO" &&
       current.freightResponsibility !== "PICKUP"
     ) {
       const tracked = await this.database.$queryRawUnsafe<
-        Array<{ id: string }>
+        Array<{
+          id: string;
+          status?: string | null;
+          postedAt?: Date | null;
+          carrierPostedAt?: string | null;
+        }>
       >(
-        `SELECT id FROM "Shipment" WHERE "companyId"=$1 AND "salesOrderId"=$2
+        `SELECT id,status,"postedAt",metadata->>'posted_at' AS "carrierPostedAt"
+           FROM "Shipment" WHERE "companyId"=$1 AND "salesOrderId"=$2
           AND provider='MELHOR_ENVIO' AND status<>'CANCELLED'
           AND (NULLIF("labelUrl",'') IS NOT NULL OR NULLIF("trackingCode",'') IS NOT NULL)
-          ORDER BY "createdAt" DESC LIMIT 1`,
+          ORDER BY "createdAt" DESC`,
         companyId,
         id,
       );
-      if (tracked.length)
+      if (tracked.some((shipment) => shipmentWasPosted(shipment)))
         throw new BadRequestException(
           "Este pedido é acompanhado pela transportadora. Confirme a entrega à transportadora em Expedição; a entrega ao cliente será confirmada pelo rastreamento.",
         );
+      unusedCarrierLabel =
+        tracked.length > 0 && current.status !== SalesOrderStatus.DELIVERED;
     }
     if (current.status === SalesOrderStatus.CANCELLED) {
       throw new BadRequestException(
@@ -2700,6 +2714,9 @@ export class SalesOrdersService implements OnModuleInit, OnModuleDestroy {
           manualDeliveryConfirmedAt: deliveredAt.toISOString(),
           manualDeliveryConfirmedBy: actorName,
           manualDeliveryMethod: input.method,
+          ...(unusedCarrierLabel
+            ? { carrierLabelUnused: true, carrierLabelUnusedAt: deliveredAt.toISOString() }
+            : {}),
         }),
       );
     };
@@ -2737,6 +2754,8 @@ export class SalesOrdersService implements OnModuleInit, OnModuleDestroy {
         await this.ship(companyId, id, {
           allowMissingCarrierLabel: true,
           skipCustomerNotification: true,
+          // Entrega em mãos não passa pela transportadora: a etiqueta não vira "postada".
+          skipCarrierPosting: true,
           ...(input.unpaidReleaseAuthorizedBy
             ? { unpaidReleaseAuthorizedBy: input.unpaidReleaseAuthorizedBy }
             : {}),
@@ -2784,6 +2803,7 @@ export class SalesOrdersService implements OnModuleInit, OnModuleDestroy {
       status: "DELIVERED",
       deliveredAt,
       shipmentReconciled: true,
+      carrierLabelUnused: unusedCarrierLabel,
     };
   }
 

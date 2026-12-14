@@ -348,6 +348,15 @@ const shipmentStatusLabel: Record<string, string> = {
   CANCELLED: "Frete cancelado",
 };
 
+/** Pacote já entregue à transportadora? Então a entrega só é concluída pelo rastreio. */
+const carrierLabelPosted = (shipment: { status?: string | null; postedAt?: string | null; metadata?: unknown } | null | undefined) => {
+  if (!shipment) return false;
+  if (shipment.postedAt) return true;
+  const meta = shipment.metadata as { posted_at?: unknown } | null | undefined;
+  if (typeof meta?.posted_at === "string" && meta.posted_at.trim()) return true;
+  return ["POSTED", "SHIPPED", "IN_TRANSIT", "OUT_FOR_DELIVERY", "DELIVERED"].includes(String(shipment.status ?? "").toUpperCase());
+};
+
 type ShipmentInfo = {
   transportDetails?: OrderTransportDetailsData | null;
   postedAt?: string | null;
@@ -4684,12 +4693,14 @@ function OrderDrawer({
       }
       await onChanged();
       if (endpoint === "invoice") await loadFulfillment();
+      return payload as Record<string, unknown>;
     } catch (cause) {
       setError(
         cause instanceof Error
           ? cause.message
           : "Não foi possível avançar o pedido.",
       );
+      return null;
     } finally {
       setBusy(false);
     }
@@ -5176,18 +5187,23 @@ function OrderDrawer({
                         {busy ? "Processando…" : order.shippingProvider === "MELHOR_ENVIO" ? "Confirmar entrega à transportadora" : "Confirmar expedição"}
                       </button>
                     )}
-                  {/* Melhor Envio sem etiqueta: pedido entregue por outro meio (ex.: em mãos). */}
+                  {/* Melhor Envio sem postagem: pedido entregue por outro meio (ex.: em mãos),
+                      com ou sem etiqueta comprada. Depois de postado, só o rastreio conclui. */}
                   {fulfillment?.fiscalStatus === "AUTHORIZED" &&
                     (order.status === "INVOICED" || order.status === "READY_TO_SHIP") &&
                     !isPickup &&
                     order.shippingProvider === "MELHOR_ENVIO" &&
-                    !fulfillment?.labelUrl && (
+                    !carrierLabelPosted(fulfillment) && (
                       <button
                         type="button"
                         disabled={busy}
                         onClick={async () => {
-                          if (!window.confirm("Este pedido foi entregue ao cliente por outro meio, sem etiqueta do Melhor Envio? O BBOS registrará a entrega e não comprará etiqueta. O frete previsto continua em Contas a pagar para você baixar.")) return;
-                          await operationalAction("deliver", { method: "MANUAL_DELIVERY" });
+                          const hasLabel = Boolean(fulfillment?.labelUrl || fulfillment?.trackingCode);
+                          if (!window.confirm(hasLabel
+                            ? "Este pedido foi entregue ao cliente em mãos ou por outro meio, sem postar a etiqueta? O BBOS registrará a entrega e marcará a etiqueta como não usada. Depois, cancele a etiqueta no Melhor Envio para receber o crédito de volta."
+                            : "Este pedido foi entregue ao cliente por outro meio, sem etiqueta do Melhor Envio? O BBOS registrará a entrega e não comprará etiqueta. O frete previsto continua em Contas a pagar para você baixar.")) return;
+                          const result = await operationalAction("deliver", { method: "MANUAL_DELIVERY" });
+                          if (result?.carrierLabelUnused) window.alert("Entrega registrada. Agora cancele a etiqueta não usada no Melhor Envio (Minhas etiquetas → Cancelar) para receber o crédito de volta.");
                         }}
                         className="rounded-xl border border-stone-300 bg-white px-4 py-2.5 text-[11px] font-bold text-stone-800 disabled:opacity-50"
                       >
