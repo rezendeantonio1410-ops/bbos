@@ -19,8 +19,8 @@ export const SAP = {
   gray: "#89919a",
 };
 /** Cores de série validadas para daltonismo (SAP qualitativa); linhas fora do catálogo ficam cinza. */
-const SERIES = ["#5899DA", "#E8743B", "#19A979", "#525DF4"];
-const LINE_ORDER = ["Clássicos", "Caramelo", "Frutado", "Reserva"];
+const SERIES = ["#5899DA", "#E8743B", "#19A979", "#525DF4", "#BF399E"];
+const LINE_ORDER = ["Clássicos", "Caramelo", "Frutado", "Reserva", "Reserva Geisha"];
 /** A cor segue a linha de café (nunca a posição), igual em todas as páginas. */
 export const lineColor = (name: string | undefined) => SERIES[LINE_ORDER.indexOf(name ?? "")] ?? "#a9b4be";
 
