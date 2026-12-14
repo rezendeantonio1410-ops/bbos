@@ -6,7 +6,7 @@
 
 export const EXPORT_CURRENCIES = ["USD", "EUR", "GBP", "JPY", "BRL"] as const;
 export const EXPORT_BUYER_STATUS = ["PROSPECT", "ACTIVE", "INACTIVE"] as const;
-export const INCOTERMS = ["EXW", "FCA", "FOB", "CFR", "CIF", "CPT", "CIP", "DAP", "DDP"] as const;
+export const INCOTERMS = ["EXW", "FCA", "FAS", "FOB", "CFR", "CIF", "CPT", "CIP", "DAP", "DPU", "DDP"] as const;
 export const CARRIERS = ["DHL", "FEDEX", "UPS", "CORREIOS", "TNT", "OTHER"] as const;
 export const SAMPLE_STATUS = ["PREPARED", "SENT", "IN_TRANSIT", "CUSTOMS", "DELIVERED", "EVALUATED", "LOST", "RETURNED"] as const;
 export const SAMPLE_RESULTS = ["APPROVED", "REJECTED", "NEEDS_ANOTHER"] as const;

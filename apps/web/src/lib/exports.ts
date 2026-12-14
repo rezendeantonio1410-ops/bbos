@@ -51,7 +51,52 @@ export const PRICE_UNIT_LABEL: Record<string, string> = {
   TOTAL: "valor total",
 };
 
-export const INCOTERMS = ["EXW", "FCA", "FOB", "CFR", "CIF", "CPT", "CIP", "DAP", "DDP"];
+export const INCOTERMS = ["EXW", "FCA", "FAS", "FOB", "CFR", "CIF", "CPT", "CIP", "DAP", "DPU", "DDP"];
+/** FAS, FOB, CFR e CIF valem só para navio (Incoterms 2020). */
+export const SEA_ONLY_INCOTERMS = new Set(["FAS", "FOB", "CFR", "CIF"]);
+
+export type FreightTerms = {
+  incoterm: string;
+  namedPlace: string;
+  mode: "AIR" | "SEA" | "ROAD";
+  arrangedBy: "SELLER" | "BUYER";
+  paidBy: "SELLER" | "BUYER";
+  insurance: boolean;
+  currency: string;
+  freightAmount?: string;
+  insuranceAmount?: string;
+};
+
+const MODE_EN = { AIR: "air freight", SEA: "ocean freight", ROAD: "road freight" } as const;
+
+/** Cláusula padrão de frete e seguro (em inglês, como vai no contrato). */
+export function freightClause(t: FreightTerms) {
+  const carriage = MODE_EN[t.mode];
+  const amount = (value?: string) => (value && value.trim() ? ` estimated at ${t.currency} ${value.trim()}` : "");
+  const lines = [`Price and delivery: ${t.incoterm} ${t.namedPlace}, Incoterms® 2020.`];
+  if (t.arrangedBy === "SELLER") {
+    lines.push(
+      `The Seller shall contract the ${carriage}${t.insurance ? " and cargo insurance" : ""} to ${t.namedPlace}.`,
+    );
+  } else {
+    lines.push(`The Buyer shall contract the ${carriage} and nominate the carrier to the Seller.`);
+  }
+  if (t.paidBy === "BUYER") {
+    lines.push(
+      t.arrangedBy === "SELLER"
+        ? `Freight${amount(t.freightAmount)}${t.insurance ? ` and insurance${amount(t.insuranceAmount)}` : ""} are borne by the Buyer and shown as separate line items in the commercial invoice, included in the total amount payable.`
+        : "Freight and insurance costs are borne by the Buyer and paid directly to the carrier.",
+    );
+  } else {
+    lines.push(`Freight${t.insurance ? " and insurance" : ""} costs are borne by the Seller and included in the unit price.`);
+  }
+  lines.push(
+    /^(EXW|FCA|FAS|FOB|CPT|CIP|CFR|CIF)$/.test(t.incoterm)
+      ? "Risk passes to the Buyer upon handover to the first carrier in Brazil."
+      : `Risk passes to the Buyer upon delivery at ${t.namedPlace}.`,
+  );
+  return lines.join(" ");
+}
 export const CURRENCIES = ["USD", "EUR", "GBP", "JPY", "BRL"];
 
 /** Most frequent destinations first; any ISO code can be typed. */
