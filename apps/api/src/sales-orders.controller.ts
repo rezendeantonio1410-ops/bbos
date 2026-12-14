@@ -1613,12 +1613,10 @@ export class SalesOrdersController {
           actor.companyId,
           orderType === "SAMPLE" ? "SAMPLE" : "COMMERCIAL",
         );
-      } catch (cause) {
-        throw new BadRequestException(
-          cause instanceof Error
-            ? cause.message
-            : "A rota fiscal de exportação não está configurada.",
-        );
+      } catch {
+        // A venda é registrada mesmo sem a rota fiscal pronta. A nota fiscal
+        // continua bloqueada no envio ao Bling até a contabilidade validar a rota.
+        exportRoute = undefined;
       }
       exchangeRateToBrl = Number(
         resolvedCurrency === "BRL" ? 1 : body.exchangeRateToBrl,
