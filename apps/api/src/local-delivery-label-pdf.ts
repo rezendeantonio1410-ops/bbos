@@ -103,23 +103,38 @@ function circle(cx: number, cy: number, r: number) {
   return `${cx + r} ${cy} m ${cx + r} ${cy + k} ${cx + k} ${cy + r} ${cx} ${cy + r} c ${cx - k} ${cy + r} ${cx - r} ${cy + k} ${cx - r} ${cy} c ${cx - r} ${cy - k} ${cx - k} ${cy - r} ${cx} ${cy - r} c ${cx + k} ${cy - r} ${cx + r} ${cy - k} ${cx + r} ${cy} c h`;
 }
 
-/** Moto em traço fino (só contorno), com o baú da Bispo e um café fumegando; base das rodas em `y`. */
+/**
+ * Ilustração em traço fino: entregador numa scooter de linhas curvas, cachecol ao vento
+ * e o baú da Bispo com um café fumegando. Desenhada em coordenadas locais (0–110 × 0–60)
+ * e posicionada com `cm`; `y` é a linha de referência do topo da etiqueta.
+ */
 function scooter(page: string[], y: number) {
   const ink = hex(INK), accent = hex(ACCENT), soft = hex("#B9AEA3");
-  page.push("q 1 J 1 j");
-  // Linhas de velocidade, finas e discretas.
-  page.push(`${soft} RG 0.8 w 156 ${y + 16} m 184 ${y + 16} l S 166 ${y + 9} m 188 ${y + 9} l S 160 ${y + 2} m 180 ${y + 2} l S`);
-  // Rodas.
-  page.push(`${ink} RG 1.3 w ${circle(205, y, 7)} S ${circle(249, y, 7)} S`);
-  page.push(`${ink} rg ${circle(205, y, 1.3)} f ${circle(249, y, 1.3)} f`);
-  // Corpo em contorno.
-  page.push(`${ink} RG 1.3 w 198 ${y + 5} m 237 ${y + 5} l 246 ${y + 22} l S 233 ${y + 12} m 207 ${y + 12} l 198 ${y + 8} l h S 237 ${y + 5} m 233 ${y + 12} l S`);
-  // Garfo e guidão.
-  page.push(`${ink} RG 1.3 w 249 ${y} m 244 ${y + 30} l S 239 ${y + 31} m 249 ${y + 33} l S`);
-  // Baú com a xícara.
-  page.push(`${ink} RG 1.1 w 195 ${y + 12} 21 17 re S`);
-  page.push(`${accent} RG 1 w 200.5 ${y + 16} m 209.5 ${y + 16} l 208.5 ${y + 23} l 201.5 ${y + 23} l h S 209.2 ${y + 21} m 212.5 ${y + 21} 212.5 ${y + 17.5} 209 ${y + 17.5} c S`);
-  // Vapor do café.
-  page.push(`${accent} RG 0.9 w 203 ${y + 31} m 200.5 ${y + 34.5} 205.5 ${y + 36.5} 203 ${y + 40} c S 208 ${y + 31} m 205.5 ${y + 34.5} 210.5 ${y + 36.5} 208 ${y + 40} c S`);
+  const s = 0.8;
+  page.push(`q 1 J 1 j ${s} 0 0 ${s} ${269 - 101 * s} ${y - 8} cm`);
+  // Rastro de velocidade: fios curvos que saem de trás da scooter.
+  page.push(`${soft} RG 1 w -38 22 m -24 22 -16 25 -4 25 c S -30 14 m -18 14 -10 16 2 16 c S -34 31 m -24 31 -18 33 -10 33 c S`);
+  // Rodas com cubo.
+  page.push(`${ink} RG 1.6 w ${circle(28, 9, 8.5)} S ${circle(92, 9, 8.5)} S`);
+  page.push(`${ink} RG 0.9 w ${circle(28, 9, 3)} S ${circle(92, 9, 3)} S`);
+  // Carenagem traseira arredondada, assoalho e escudo frontal.
+  page.push(`${ink} RG 1.6 w 13 12 m 13 22 21 29 36 29 c 46 29 52 23 54 16 c 73 16 l 80 16 85 25 85 40 c S`);
+  page.push(`${ink} RG 1.6 w 13 12 m 17 12 l S`);
+  // Para-lama dianteiro e coluna de direção.
+  page.push(`${ink} RG 1.6 w 81 13 m 83 20 101 21 103 13 c S 86 38 m 91 19 l S`);
+  // Guidão e farol.
+  page.push(`${ink} RG 1.6 w 80 43 m 84 44 88 44 90 42 c S`);
+  page.push(`${ink} RG 1.2 w ${circle(92.5, 40.5, 2.4)} S`);
+  // Banco.
+  page.push(`${ink} rg 34 29 m 36 33 50 33 52 29 c h f`);
+  // Entregador: cabeça, tronco inclinado, braço ao guidão e perna ao assoalho.
+  page.push(`${ink} RG 1.6 w ${circle(61, 54, 4.6)} S`);
+  page.push(`${ink} RG 1.6 w 44 32 m 49 40 52 44 57 47 c S 57 47 m 63 45 l 68 42 l 80 43 l S 44 32 m 58 31 l 64 17 l 69 17 l S`);
+  // Cachecol ao vento, na cor da marca.
+  page.push(`${accent} RG 1.3 w 58 49 m 52 51 48 47 42 49 c 38 50.5 36 48 33 49 c S`);
+  // Baú da Bispo com café.
+  page.push(`${ink} RG 1.4 w 10 31 m 30 31 l 30 46 l 30 47.5 29 48.5 27.5 48.5 c 12.5 48.5 l 11 48.5 10 47.5 10 46 c h S 14 31 m 14 29 l S 26 31 m 26 29 l S`);
+  page.push(`${accent} RG 1.2 w 15.5 35 m 15.5 42 l 23.5 42 l 23.5 35 l 23.5 33.8 22.5 33 21.3 33 c 17.7 33 l 16.5 33 15.5 33.8 15.5 35 c h S 23.5 40.5 m 27 40.5 27 36 23.5 36 c S`);
+  page.push(`${accent} RG 1 w 17.5 51 m 15.5 54 19.5 56 17.5 59 c S 21.5 51 m 19.5 54 23.5 56 21.5 59 c S`);
   page.push("Q");
 }
