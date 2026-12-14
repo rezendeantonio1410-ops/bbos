@@ -32,6 +32,7 @@ import { LineProductPicker } from "@/components/line-product-picker";
 import { OrderBillingPdfButton } from "@/components/order-billing-pdf-button";
 import { OrderDeliveryDateChange } from "@/components/order-delivery-date-change";
 import { seaTermNotePt } from "@/lib/exports";
+import { placeName } from "@/lib/export-contract-document";
 import { OrderExportTracking } from "@/components/order-export-tracking";
 import { OrderExportNotices } from "@/components/order-export-notices";
 import { OrderDueDateChange } from "@/components/order-due-date-change";
@@ -5561,7 +5562,7 @@ function OrderDrawer({
                   <SapField label="Data" value={deliveryLabel} />
                   {order.carrierName && <SapField label="Transportadora" value={order.carrierName} />}
                   {order.customerReference && <SapField label="Referência" value={order.customerReference} />}
-                  {order.incoterm && <SapField label="Incoterm" value={`${order.incoterm}${order.incotermLocation ? ` · ${order.incotermLocation}` : ""}`} />}
+                  {order.incoterm && <SapField label="Incoterm" value={`${order.incoterm}${order.incotermLocation ? ` · ${placeName(order.incotermLocation)}` : ""}`} />}
                   {seaTermNotePt(order.channelPayload?.exportShipment?.mode, order.incoterm) && (
                     <p className="mt-1 pl-[104px] text-[11px] leading-4 text-amber-800">
                       Nota explicativa: {seaTermNotePt(order.channelPayload?.exportShipment?.mode, order.incoterm)}
@@ -5570,8 +5571,8 @@ function OrderDrawer({
                   {order.channelPayload?.exportShipment && (
                     <>
                       <SapField label="Transporte" value={order.channelPayload.exportShipment.modeLabel ?? "—"} />
-                      <SapField label="Origem" value={order.channelPayload.exportShipment.origin ?? "—"} />
-                      <SapField label="Destino" value={order.channelPayload.exportShipment.destination ?? "—"} />
+                      <SapField label="Origem" value={placeName(order.channelPayload.exportShipment.origin) || "—"} />
+                      <SapField label="Destino" value={placeName(order.channelPayload.exportShipment.destination) || "—"} />
                       <SapField label="Rastreio" value={order.channelPayload.exportShipment.trackingCode || "ainda não informado"} />
                       {canOperate && order.status !== "CANCELLED" && (
                         <div className="mt-1 pl-[104px]">

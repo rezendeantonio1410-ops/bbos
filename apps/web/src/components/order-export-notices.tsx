@@ -91,27 +91,27 @@ export function OrderExportNotices({ orderId, confirmed }: { orderId: string; co
           </button>
         )}
       </div>
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+      <div className="grid grid-cols-2 gap-2">
         {data.stages.map((stage) => (
           <button
             key={stage.stage}
             type="button"
             disabled={!confirmed || Boolean(busy)}
             onClick={() => void notify(stage)}
-            className={`flex min-h-12 flex-col items-start justify-center rounded-xl border px-3 py-2 text-left text-xs font-bold disabled:opacity-50 ${stage.sentAt ? "border-emerald-200 bg-emerald-50 text-emerald-900" : "border-stone-200 text-stone-800 hover:bg-stone-50"}`}
+            className={`flex min-h-12 min-w-0 flex-col items-start justify-center rounded-xl border px-3 py-2 text-left text-xs font-bold disabled:opacity-50 ${stage.sentAt ? "border-emerald-200 bg-emerald-50 text-emerald-900" : "border-stone-200 text-stone-800 hover:bg-stone-50"}`}
           >
-            <span className="inline-flex items-center gap-1.5">
-              {busy === stage.stage ? <RefreshCw size={13} className="animate-spin" /> : stage.sentAt ? <Check size={13} /> : <MessageCircle size={13} />}
+            <span className="flex min-w-0 items-center gap-1.5 leading-tight">
+              {busy === stage.stage ? <RefreshCw size={13} className="shrink-0 animate-spin" /> : stage.sentAt ? <Check size={13} className="shrink-0" /> : <MessageCircle size={13} className="shrink-0" />}
               {stage.label}
             </span>
             <span className="mt-0.5 text-[10px] font-medium text-stone-500">{stage.sentAt ? `avisado ${when(stage.sentAt)}` : "avisar agora"}</span>
           </button>
         ))}
       </div>
-      <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-stone-500">
-        <span className="inline-flex items-center gap-1"><Mail size={12} /> {data.email ? `E-mail automático para ${data.email}` : "Sem e-mail no cadastro: o aviso por e-mail não sai."}</span>
-        <span className="inline-flex items-center gap-1"><MessageCircle size={12} /> {hasWhats ? "WhatsApp abre com a mensagem pronta." : "Sem celular válido no cadastro (de fora do Brasil, use + e o código do país)."}</span>
-      </p>
+      <div className="space-y-1 text-[11px] leading-snug text-stone-500">
+        <p className="flex gap-1.5"><Mail size={12} className="mt-0.5 shrink-0" /> <span>{data.email ? `E-mail automático para ${data.email}` : "Sem e-mail no cadastro: o aviso por e-mail não sai."}</span></p>
+        <p className="flex gap-1.5"><MessageCircle size={12} className="mt-0.5 shrink-0" /> <span>{hasWhats ? "WhatsApp abre com a mensagem pronta." : "Sem celular válido no cadastro (de fora do Brasil, use + e o código do país)."}</span></p>
+      </div>
       {!confirmed && <p className="text-[11px] text-amber-700">Confirme o pedido para liberar os avisos.</p>}
       {error && <p role="alert" className="text-xs text-red-700">{error}</p>}
     </div>
