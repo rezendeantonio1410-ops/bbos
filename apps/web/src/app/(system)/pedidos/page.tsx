@@ -31,6 +31,7 @@ import { getApiBaseUrl } from "@/lib/api-url";
 import { LineProductPicker } from "@/components/line-product-picker";
 import { OrderBillingPdfButton } from "@/components/order-billing-pdf-button";
 import { OrderDeliveryDateChange } from "@/components/order-delivery-date-change";
+import { seaTermNotePt } from "@/lib/exports";
 import { OrderExportTracking } from "@/components/order-export-tracking";
 import { OrderDueDateChange } from "@/components/order-due-date-change";
 import { OrderPdfLink } from "@/components/order-pdf-link";
@@ -5560,6 +5561,11 @@ function OrderDrawer({
                   {order.carrierName && <SapField label="Transportadora" value={order.carrierName} />}
                   {order.customerReference && <SapField label="Referência" value={order.customerReference} />}
                   {order.incoterm && <SapField label="Incoterm" value={`${order.incoterm}${order.incotermLocation ? ` · ${order.incotermLocation}` : ""}`} />}
+                  {seaTermNotePt(order.channelPayload?.exportShipment?.mode, order.incoterm) && (
+                    <p className="mt-1 pl-[104px] text-[11px] leading-4 text-amber-800">
+                      Nota explicativa: {seaTermNotePt(order.channelPayload?.exportShipment?.mode, order.incoterm)}
+                    </p>
+                  )}
                   {order.channelPayload?.exportShipment && (
                     <>
                       <SapField label="Transporte" value={order.channelPayload.exportShipment.modeLabel ?? "—"} />
