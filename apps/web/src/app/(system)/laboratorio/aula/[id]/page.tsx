@@ -5,7 +5,11 @@ import { createPortal } from "react-dom";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { ChevronLeft, ChevronRight, Eye, EyeOff, Maximize2, X } from "lucide-react";
-import { CodeBadge, NotesResult, SlideView, type NotesAgg } from "@/components/cupping-class-notes";
+import { NotesResult, SlideView, type NotesAgg } from "@/components/cupping-class-notes";
+import { ClickableSlide } from "@/components/cupping-class-slide";
+import { GuidedRound } from "@/components/cupping-class-round";
+import { CameraBubble } from "@/components/cupping-class-camera";
+import { SLIDE_SPOTS } from "@/lib/cupping-class-slide-spots";
 import { CityBoard, CoffeeDot } from "@/components/cupping-class-ui";
 import { CUPS, MIX_EXPERIMENTS, STAGES, TASTE_LABEL, coffeeLabel, roundCodes } from "@/lib/cupping-class";
 import { MixesResult, ModulationCards, TastesResult, UmamiCard, type MixesAgg, type TastesAgg } from "@/components/cupping-class-appreciation";
@@ -78,14 +82,14 @@ export default function ConduzirAulaPage() {
       {stage < 0 && <LobbyScreen data={data} big={big} onStart={open ? () => void setState({ stage: 0 }) : undefined} />}
       {content && (
         <div>
-          {!(big && content.slide) && (
+          {!(big && (content.slide || (content.kind === "notes" && !data.live.reveal))) && (
             <>
               <p className={`font-bold uppercase tracking-[.12em] text-[#e76500] ${big ? "text-lg" : "text-[12px]"}`}>{content.subtitle}</p>
               <h2 className={`font-bold ${big ? "text-5xl" : "text-2xl"}`}>{content.title}</h2>
               <p className={`mt-2 rounded-xl bg-[#fff4e5] text-[#5c3300] ${big ? "p-4 text-2xl" : "p-3 text-sm"}`}><b>Em palavras simples:</b> {content.simple}</p>
             </>
           )}
-          {content.slide && <div className={big ? "mx-auto max-w-[calc((100vh-140px)*16/9)]" : "mt-3"}><SlideView src={content.slide} alt={content.title} /></div>}
+          {content.slide && <div className={big ? "mx-auto max-w-[calc((100vh-140px)*16/9)]" : "mt-3"}>{SLIDE_SPOTS[content.key] ? <ClickableSlide src={content.slide} alt={content.title} spots={SLIDE_SPOTS[content.key]!} /> : <SlideView src={content.slide} alt={content.title} />}</div>}
           {content.kind === "tastes" && (
             <div className={`mt-3 grid items-start gap-3 ${big ? "grid-cols-[3fr_2fr]" : "lg:grid-cols-[2fr_1fr]"}`}>
               <div className="grid grid-cols-4 items-start gap-2">{CUPS.map((cup) => <div key={cup.n} className={`rounded-2xl border-2 text-center ${big ? "p-4" : "p-2"}`} style={{ borderColor: `${cup.color}66` }}><span className={`mx-auto grid place-items-center rounded-full font-extrabold text-white ${big ? "h-16 w-16 text-3xl" : "h-9 w-9"}`} style={{ background: cup.color }}>{cup.n}</span><b className={`mt-1 block ${big ? "text-2xl" : "text-sm"}`}>{TASTE_LABEL[cup.taste]} {cup.emoji}</b><span className={`block text-stone-500 ${big ? "text-lg" : "text-[11px]"}`}>{cup.label}</span></div>)}</div>
@@ -99,13 +103,12 @@ export default function ConduzirAulaPage() {
             <div className="mt-2"><ModulationCards big={big} revealAll={data.live.reveal} /></div>
             </>
           )}
-          {content.kind === "notes" && !(big && data.live.reveal) && (
-            <div className={`mt-4 flex flex-wrap items-center gap-4 ${big ? "text-3xl" : "text-base"}`}>
-              {roundCodes(content.key, data.coffees.map((c) => c.code)).map((code) => <span key={code} className="flex items-center gap-2 font-bold"><CodeBadge code={code} size={big ? 72 : 40} />{coffeeLabel(data.coffees, code)}</span>)}
-              <span className="text-stone-500">No celular: <b>sabor</b>, <b>acidez</b> e <b>final</b> de cada café.</span>
+          {content.kind === "notes" && !data.live.reveal && (
+            <div className={big ? "mx-auto max-w-[calc((100vh-140px)*16/9)]" : "mt-3 overflow-hidden rounded-2xl border border-stone-200"}>
+              <GuidedRound round={content.key === "notes2" ? 2 : 1} coffees={data.coffees.filter((c) => roundCodes(content.key, data.coffees.map((x) => x.code)).includes(c.code))} answered={answered} participants={data.participants} />
             </div>
           )}
-          {!content.slide && !(big && data.live.reveal) && <div className={`mt-3 grid gap-2 ${big ? "grid-cols-3 text-2xl" : "grid-cols-3 text-sm"}`}>{content.steps.map((s, i) => <div key={s} className="rounded-xl bg-stone-50 p-3"><b className="block">{i + 1}</b>{s}</div>)}</div>}
+          {!content.slide && content.kind !== "notes" && !(big && data.live.reveal) && <div className={`mt-3 grid gap-2 ${big ? "grid-cols-3 text-2xl" : "grid-cols-3 text-sm"}`}>{content.steps.map((s, i) => <div key={s} className="rounded-xl bg-stone-50 p-3"><b className="block">{i + 1}</b>{s}</div>)}</div>}
           {!big && <p className="mt-3 rounded-xl bg-[#fff4e5] p-3 text-sm text-[#8a4b00]">{content.host && <b>Conduz: {content.host}. </b>}<b>Sua dica:</b> {content.hostTip}</p>}
           {(!big || data.live.reveal) && data.result && <Results data={data} big={big} />}
         </div>
@@ -116,23 +119,27 @@ export default function ConduzirAulaPage() {
 
   if (screen) {
     // Portal no <body>: o telão cobre todo o sistema, sem nada aparecendo por trás.
-    if (stage < 0) return createPortal(
-      <div className="fixed inset-0 z-[1000] grid place-items-center" style={{ background: "#faf7f2" }}>
-        <LobbyScreen data={data} big onStart={open ? () => void setState({ stage: 0 }) : undefined} />
-        <button onClick={() => setScreen(false)} className="fixed right-3 top-3 rounded-xl bg-white/80 p-2 opacity-30 hover:opacity-100" aria-label="Sair do telão"><X /></button>
-      </div>,
-      document.body,
-    );
+    // A câmera fica fora das duas telas para não desligar ao começar a aula.
     return createPortal(
-      <div className="fixed inset-0 z-[1000] overflow-auto p-8 text-[#1d2d3e]" style={{ background: "#ffffff" }}>
-        <div className="mb-6 flex items-center justify-between">
-          <img src="/brand/logo/bispo-logo-official-transparent.png" alt="Bispo Coffees" className="w-48" />
-          <div className="flex items-center gap-4 text-xl"><span className="font-bold text-[#bb0000]">● AO VIVO</span><span>{data.participants} na sala</span>{stage >= 0 && stage < FINAL && <span>{answered} responderam</span>}
-            <button onClick={() => setScreen(false)} className="rounded-xl border border-stone-200 p-2" aria-label="Sair do telão"><X /></button></div>
-        </div>
-        {body(true)}
-        <div className="fixed bottom-4 right-4 rounded-2xl bg-white/90 p-2 opacity-40 shadow transition hover:opacity-100">{controls}</div>
-      </div>,
+      <>
+        {stage < 0 ? (
+          <div className="fixed inset-0 z-[1000] grid place-items-center" style={{ background: "#faf7f2" }}>
+            <LobbyScreen data={data} big onStart={open ? () => void setState({ stage: 0 }) : undefined} />
+            <button onClick={() => setScreen(false)} className="fixed right-3 top-3 rounded-xl bg-white/80 p-2 opacity-30 hover:opacity-100" aria-label="Sair do telão"><X /></button>
+          </div>
+        ) : (
+          <div className="fixed inset-0 z-[1000] overflow-auto p-8 text-[#1d2d3e]" style={{ background: "#ffffff" }}>
+            <div className="mb-6 flex items-center justify-between">
+              <img src="/brand/logo/bispo-logo-official-transparent.png" alt="Bispo Coffees" className="w-48" />
+              <div className="flex items-center gap-4 text-xl"><span className="font-bold text-[#bb0000]">● AO VIVO</span><span>{data.participants} na sala</span>{stage >= 0 && stage < FINAL && <span>{answered} responderam</span>}
+                <button onClick={() => setScreen(false)} className="rounded-xl border border-stone-200 p-2" aria-label="Sair do telão"><X /></button></div>
+            </div>
+            {body(true)}
+            <div className="fixed bottom-4 right-4 rounded-2xl bg-white/90 p-2 opacity-40 shadow transition hover:opacity-100">{controls}</div>
+          </div>
+        )}
+        <CameraBubble host={content?.host} />
+      </>,
       document.body,
     );
   }

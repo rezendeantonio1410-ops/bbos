@@ -6,6 +6,7 @@ import { getApiBaseUrl } from "@/lib/api-url";
 import { FAMILY_LABEL, NOTE_ACIDS, STAGES, coffeeLabel, roundCodes, type StageContent } from "@/lib/cupping-class";
 import { FlavorWheel, NotesInput, NotesResult, SlideView, type NotesAgg, type NotesAnswers } from "@/components/cupping-class-notes";
 import { CoffeeDot } from "@/components/cupping-class-ui";
+import { TasteLab } from "@/components/cupping-class-lab";
 import { KitChecklist, Welcome, MixesInput, MixesResult, TastesInput, TastesResult, type MixesAgg, type MixesAnswer, type TastesAgg, type TastesAnswer } from "@/components/cupping-class-appreciation";
 
 type CoffeeAnswer = { intensity?: number; descriptors?: string[]; text?: string };
@@ -131,6 +132,7 @@ export default function AulaPage() {
           <StageHeader content={content} />
           {stageResult(result, "tastes") && <ResultBox answered={stageResult(result, "tastes")!.result.answered}><TastesResult agg={stageResult(result, "tastes")!.result as unknown as TastesAgg} mine={answers.tastes} /></ResultBox>}
           <TastesInput value={answers.tastes ?? {}} onChange={(tastes) => update((a) => ({ ...a, tastes }))} />
+          <TasteLab storeKey={storeKey} />
         </>
       )}
       {content?.kind === "mixes" && (

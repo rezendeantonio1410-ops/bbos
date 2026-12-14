@@ -84,7 +84,7 @@ export const STAGES: StageContent[] = [
     steps: ["Língua: 5 gostos", "Nariz: milhares de cheiros", "Cérebro: junta e dá nome"],
     fact: "Boa parte do que chamamos de sabor, na verdade, é cheiro. Por isso, gripado, tudo fica sem graça.",
     practice: "Tape o nariz e coma uma bala de fruta: quase não tem sabor. Solte o nariz: o sabor aparece.",
-    hostTip: "Faça a turma tapar o nariz com um gole de água com açúcar e depois soltar.",
+    hostTip: "Faça a turma tapar o nariz com um gole de água com açúcar e depois soltar. No telão, clique em cada quadro ou nome do cérebro para abrir os detalhes.",
   },
   {
     key: "tastes", kind: "tastes", short: "Os 5 gostos", title: "Prove os copinhos", subtitle: "Parte 2 · os 5 gostos",
@@ -108,15 +108,15 @@ export const STAGES: StageContent[] = [
     steps: ["Cítrica: laranja", "Málica: maçã verde", "Tartárica, lática e fosfórica"],
     fact: "Acidez boa é brilho, não azedo. Cafés de torra mais clara guardam mais dessa acidez de fruta.",
     practice: "Prove, um depois do outro, suco de laranja, maçã verde, uva e iogurte. Cada um tem um tipo de acidez.",
-    hostTip: "Compare com o copinho 2: o café tem um ácido bem mais suave e frutado.",
+    hostTip: "Compare com o copinho 2: o café tem um ácido bem mais suave e frutado. Clique em cada ácido no telão para descrever a sensação.",
   },
   {
     key: "history", kind: "slide", short: "A história do café", title: "A história do café", subtitle: "Parte 5 · história", slide: "/aula/historia.jpg", host: "José",
-    simple: "Da Etiópia ao Brasil: como o café viajou o mundo até chegar à sua xícara.",
-    steps: ["Origem na Etiópia", "Viagem pelo mundo", "Brasil, maior produtor"],
+    simple: "Da Etiópia ao Norte do Paraná: como o café viajou o mundo até chegar à sua xícara.",
+    steps: ["Origem na Etiópia", "Viagem pelo mundo", "Norte do Paraná, a nossa casa"],
     fact: "O Brasil produz cerca de um terço de todo o café do mundo.",
     practice: "Leia o pacote do seu café: de que região ele vem? Procure no mapa.",
-    hostTip: "Conte em 3 minutos; a turma já está com os cafés na mesa.",
+    hostTip: "Conte em 3 minutos; a turma já está com os cafés na mesa. Clique num período ou num ponto do mapa para abrir os detalhes; o Norte do Paraná merece uma pausa.",
   },
   {
     key: "extraction", kind: "slide", short: "Passar café é extrair", title: "Passar café é extrair", subtitle: "Parte 6 · extração · com Maikon", slide: "/aula/extracao.jpg", host: "Maikon",
@@ -124,7 +124,7 @@ export const STAGES: StageContent[] = [
     steps: ["Moagem certa", "10 g de pó para 150 ml", "Água de 90 a 96 °C, cerca de 3 min"],
     fact: "Primeiro saem os ácidos, depois os doces e por último os amargos. Por isso o ponto certo é o equilíbrio.",
     practice: "Passe o mesmo café com a água fervendo e com a água 30 segundos depois de ferver. Compare.",
-    hostTip: "Maikon conduz. Mostre a escala da extração e apresente os métodos: V60, Chemex, prensa francesa e espresso.",
+    hostTip: "Maikon conduz. Mostre a escala da extração e apresente os métodos: V60, Chemex, prensa francesa e espresso. Clique em cada método para abrir vantagens e o passo a passo.",
   },
   {
     key: "drip", kind: "slide", short: "Preparando os drips", title: "Vamos passar os cafés", subtitle: "Parte 7 · preparo · com Maikon", slide: "/aula/drip.jpg", host: "Maikon",
