@@ -46,22 +46,24 @@ export function buildLocalDeliveryLabelPdf(label: LocalDeliveryLabel) {
   page.push(`0.85 0.87 0.86 RG 1 w ${M / 2} ${M / 2} ${W - M} ${H - M} re S`);
   const logoW = 112;
   page.push(`q ${logoW} 0 0 ${((logoW * 240) / 860).toFixed(2)} ${M + 2} ${H - M - 36} cm /Logo Do Q`);
-  seal(page, W - M - 26, H - 39, 24);
 
-  // Título elegante: letras espaçadas entre filetes finos.
-  line(page, M, H - 66, W - M, H - 66, "#C9B8A6", 0.5);
-  page.push(`q BT /F2 9 Tf 2.4 Tc ${hex(INK)} rg 1 0 0 1 ${M} ${H - 79} Tm (ENTREGA BISPO) Tj ET Q`);
-  page.push(`BT /F3 9 Tf ${hex(MUTED)} rg 1 0 0 1 ${W - M - 118} ${H - 78.5} Tm (Torrado e entregue em Londrina) Tj ET`);
-  line(page, M, H - 85, W - M, H - 85, "#C9B8A6", 0.5);
+  // Título à direita do logo: letras espaçadas e a frase em serifa itálica.
+  page.push(`q BT /F2 8.5 Tf 2.2 Tc ${hex(INK)} rg 1 0 0 1 ${W - M - 101} ${H - 31} Tm (ENTREGA BISPO) Tj ET Q`);
+  page.push(`BT /F3 9 Tf ${hex(MUTED)} rg 1 0 0 1 ${W - M - 78} ${H - 44} Tm (do grão à sua porta) Tj ET`);
+
+  // O caminho do café, numa linha só, com as legendas das pontas.
+  journey(page, H - 88);
+  page.push(`BT /F3 6.5 Tf ${hex(MUTED)} rg 1 0 0 1 ${M} ${H - 95} Tm (torrado na Bispo) Tj ET`);
+  page.push(`BT /F3 6.5 Tf ${hex(MUTED)} rg 1 0 0 1 ${W - M - 34} ${H - 95} Tm (na sua porta) Tj ET`);
 
   // Pedido em destaque.
-  rect(page, M, H - 126, W - 2 * M, 32, INK);
-  text(page, "PEDIDO", M + 8, H - 105, 7, { bold: true, color: "#FFD27A" });
-  text(page, label.orderCode, M + 8, H - 119, 13, { bold: true, color: "#FFFFFF" });
-  if (label.orderDate) text(page, date(label.orderDate), W - M - 58, H - 113, 9, { color: "#FFFFFF" });
+  rect(page, M, H - 132, W - 2 * M, 30, INK);
+  text(page, "PEDIDO", M + 8, H - 112, 7, { bold: true, color: "#FFD27A" });
+  text(page, label.orderCode, M + 8, H - 125, 13, { bold: true, color: "#FFFFFF" });
+  if (label.orderDate) text(page, date(label.orderDate), W - M - 58, H - 120, 9, { color: "#FFFFFF" });
 
   // Destinatário.
-  let y = H - 144;
+  let y = H - 148;
   text(page, "DESTINATÁRIO", M, y, 7, { bold: true, color: ACCENT });
   y -= 17;
   for (const part of wrap(label.name, 26).slice(0, 2)) { text(page, part, M, y, 14, { bold: true, color: INK }); y -= 16; }
@@ -104,41 +106,11 @@ function circle(cx: number, cy: number, r: number) {
   return `${cx + r} ${cy} m ${cx + r} ${cy + k} ${cx + k} ${cy + r} ${cx} ${cy + r} c ${cx - k} ${cy + r} ${cx - r} ${cy + k} ${cx - r} ${cy} c ${cx - r} ${cy - k} ${cx - k} ${cy - r} ${cx} ${cy - r} c ${cx + k} ${cy - r} ${cx + r} ${cy - k} ${cx + r} ${cy} c h`;
 }
 
-/** Larguras aproximadas da Helvetica-Bold (em milésimos do corpo) para o texto do selo. */
-const boldWidth = (ch: string) => (ch === " " ? 278 : ch === "I" ? 278 : "MW".includes(ch) ? 833 : "·".includes(ch) ? 278 : 722);
-
-/** Escreve um texto em arco, centrado no ângulo `center` (graus); `top` lê por cima, senão por baixo. */
-function arcText(page: string[], value: string, cx: number, cy: number, radius: number, center: number, size: number, tracking: number, top: boolean) {
-  const widths = [...value].map((ch) => (boldWidth(ch) / 1000) * size + tracking);
-  const total = widths.reduce((sum, w) => sum + w, 0) - tracking;
-  let offset = -total / 2;
-  for (const [index, ch] of [...value].entries()) {
-    const mid = offset + (widths[index]! - tracking) / 2;
-    const angle = (center * Math.PI) / 180 + (top ? -mid : mid) / radius;
-    const rotation = top ? angle - Math.PI / 2 : angle + Math.PI / 2;
-    const cos = Math.cos(rotation), sin = Math.sin(rotation);
-    const half = (widths[index]! - tracking) / 2;
-    const x = cx + radius * Math.cos(angle) - half * cos;
-    const y = cy + radius * Math.sin(angle) - half * sin;
-    if (ch !== " ") page.push(`BT /F2 ${size} Tf ${cos.toFixed(4)} ${sin.toFixed(4)} ${(-sin).toFixed(4)} ${cos.toFixed(4)} ${x.toFixed(2)} ${y.toFixed(2)} Tm (${ch === "·" ? "\\267" : ch}) Tj ET`);
-    offset += widths[index]!;
-  }
-}
-
-/** Selo redondo: aros finos, texto em volta e o grão alado no centro. */
-function seal(page: string[], cx: number, cy: number, radius: number) {
-  const ink = hex(INK), copper = hex(ACCENT);
-  page.push(`q ${ink} RG 0.7 w ${circle(cx, cy, radius)} S 0.35 w ${circle(cx, cy, radius - 1.8)} S ${circle(cx, cy, radius - 10)} S Q`);
-  page.push(`q ${ink} rg`);
-  arcText(page, "BISPO COFFEES", cx, cy, radius - 7.6, 90, 4.6, 0.5, true);
-  arcText(page, "LONDRINA", cx, cy, radius - 4.1, 270, 4.6, 0.8, false);
-  page.push("Q");
-  // Pontos de separação nas laterais.
-  page.push(`q ${copper} rg ${circle(cx - radius + 5.9, cy, 0.6)} f ${circle(cx + radius - 5.9, cy, 0.6)} f Q`);
-  // Grão alado no miolo.
-  const inner = (radius - 10) * 2 * 1.08;
-  const scale = inner / ART_VIEWBOX.width;
-  page.push(`q 1 J 1 j ${scale} 0 0 ${-scale} ${cx - inner / 2} ${cy + inner / 2} cm`);
+/** Desenha a arte da jornada (ver `local-delivery-art.ts`) de margem a margem, com a base em `y`. */
+function journey(page: string[], y: number) {
+  const scale = (W - 2 * M) / ART_VIEWBOX.width;
+  // Espelha o eixo y: a arte vem em coordenadas de SVG (y para baixo).
+  page.push(`q 1 J 1 j ${scale} 0 0 ${-scale} ${M} ${y + ART_VIEWBOX.height * scale} cm`);
   for (const shape of DELIVERY_ART) {
     const geometry = shape.circle ? circle(...shape.circle) : svgPathToPdf(shape.d ?? "");
     const paint = [shape.fill ? `${hex(shape.fill)} rg` : "", shape.stroke ? `${hex(shape.stroke)} RG ${shape.width ?? 1} w` : ""].join(" ");
