@@ -33,6 +33,7 @@ import { OrderBillingPdfButton } from "@/components/order-billing-pdf-button";
 import { OrderDeliveryDateChange } from "@/components/order-delivery-date-change";
 import { seaTermNotePt } from "@/lib/exports";
 import { OrderExportTracking } from "@/components/order-export-tracking";
+import { OrderExportNotices } from "@/components/order-export-notices";
 import { OrderDueDateChange } from "@/components/order-due-date-change";
 import { OrderPdfLink } from "@/components/order-pdf-link";
 import { OrderInvoiceEmail } from "@/components/order-invoice-email";
@@ -5575,6 +5576,11 @@ function OrderDrawer({
                       {canOperate && order.status !== "CANCELLED" && (
                         <div className="mt-1 pl-[104px]">
                           <OrderExportTracking orderId={order.id} current={order.channelPayload.exportShipment.trackingCode ?? null} onDone={onChanged} />
+                        </div>
+                      )}
+                      {canOperate && order.status !== "CANCELLED" && (
+                        <div className="mt-2">
+                          <OrderExportNotices orderId={order.id} confirmed={order.status !== "DRAFT"} />
                         </div>
                       )}
                     </>

@@ -29,3 +29,9 @@ test("número e link do WhatsApp", () => {
   assert.equal(whatsUrl("43999990001", ""), "https://wa.me/5543999990001");
   assert.equal(whatsUrl("", "x"), "");
 });
+
+test("international numbers typed with + keep their own country code", () => {
+  assert.equal(whatsNumber("+1 (407) 555-0100"), "14075550100");
+  assert.equal(whatsNumber("+55 43 99999-0001"), "5543999990001");
+  assert.equal(whatsNumber("+12"), "");
+});

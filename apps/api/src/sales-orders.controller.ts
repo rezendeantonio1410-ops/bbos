@@ -53,6 +53,9 @@ import { parseDueDateChange, RESCHEDULABLE_RECEIVABLE } from "./receivable-due-d
 import { parseDeliveryDateChange, RESCHEDULABLE_DELIVERY } from "./delivery-date-change";
 import { SalesOrderTermApprovalService } from "./sales-order-term-approval.service";
 import { MobileNotificationService } from "./mobile-notification.service";
+import { SalesOrderCustomerLifecycleService } from "./sales-order-customer-lifecycle.service";
+import { publicAppUrl } from "./public-app-url";
+import { EXPORT_STAGES, exportStageEvent, exportWhatsText, parseExportStage, type ExportStage } from "./export-notices";
 import { isDesignatedTermCreditApprover } from "./sales-order-term-approval-policy";
 import {
   assertCustomerInSalesPortfolio,
@@ -112,6 +115,7 @@ export class SalesOrdersController {
     private readonly blingCatalogSync: BlingCatalogSyncService,
     private readonly termApprovals: SalesOrderTermApprovalService,
     private readonly mobileNotifications: MobileNotificationService,
+    private readonly customerLifecycle: SalesOrderCustomerLifecycleService,
   ) {}
 
   /** Aviso rápido no celular da Suzi e do José: desconto acima de 8% esperando. */
@@ -1257,6 +1261,88 @@ export class SalesOrdersController {
       );
       return { ok: true, orderId: id, trackingCode };
     });
+  }
+
+  /** Dados do envio internacional para avisar o cliente (link, contatos, etapas já avisadas). */
+  private async exportNoticeContext(companyId: string, id: string) {
+    const rows = await this.salesOrders.database.$queryRawUnsafe<any[]>(
+      `SELECT so.id,COALESCE(so."orderNumber",so.code) AS code,so.status::text AS status,
+              so."channelPayload"->'exportShipment' AS shipment,
+              c.name AS "customerName",c.phone,c.email
+         FROM "SalesOrder" so JOIN "Customer" c ON c.id=so."customerId"
+        WHERE so.id=$1 AND so."companyId"=$2`,
+      id, companyId,
+    );
+    const order = rows[0];
+    if (!order) throw new BadRequestException("Pedido não encontrado.");
+    if (!order.shipment) throw new BadRequestException("Este pedido não tem transporte internacional cadastrado.");
+    const token = this.customerLifecycle.trackingToken(order.id);
+    const trackingUrl = token ? `${publicAppUrl()}/pedido/acompanhar/${order.id}?token=${encodeURIComponent(token)}` : null;
+    const shipment = order.shipment as Record<string, string | null>;
+    return {
+      order,
+      ctx: {
+        customerName: String(order.customerName ?? ""),
+        orderCode: String(order.code),
+        modeLabel: shipment.modeLabel ?? null,
+        origin: shipment.origin ?? null,
+        destination: shipment.destination ?? null,
+        trackingCode: shipment.trackingCode ?? null,
+        trackingUrl,
+      },
+    };
+  }
+
+  private async exportNoticeView(companyId: string, id: string) {
+    const { order, ctx } = await this.exportNoticeContext(companyId, id);
+    const sent = await this.salesOrders.database.$queryRawUnsafe<Array<{ eventType: string; occurredAt: Date }>>(
+      `SELECT "eventType","occurredAt" FROM "SalesOrderCustomerEvent"
+        WHERE "salesOrderId"=$1 AND "eventType" = ANY($2::text[]) ORDER BY "occurredAt" ASC`,
+      id, Object.keys(EXPORT_STAGES),
+    );
+    return {
+      trackingUrl: ctx.trackingUrl,
+      phone: order.phone ?? null,
+      email: order.email ?? null,
+      stages: (Object.keys(EXPORT_STAGES) as ExportStage[]).map((stage) => ({
+        stage,
+        label: EXPORT_STAGES[stage],
+        sentAt: sent.find((row) => row.eventType === stage)?.occurredAt ?? null,
+        whatsText: exportWhatsText(stage, ctx),
+      })),
+    };
+  }
+
+  /** Etapas do envio internacional e as mensagens prontas para o cliente. */
+  @Get(":id/export-notices")
+  async exportNotices(@Param("id") id: string, @Req() request: any) {
+    const actor = await this.actorForOrder(request, id);
+    return this.exportNoticeView(actor.companyId, id);
+  }
+
+  /**
+   * Marca uma etapa do envio internacional (embarcado, em trânsito, alfândega,
+   * entregue): entra na página de acompanhamento e o e-mail sai sozinho quando
+   * o cliente tem e-mail. A mensagem de WhatsApp volta pronta para 1 toque.
+   */
+  @Post(":id/export-notices")
+  async recordExportNotice(@Param("id") id: string, @Req() request: any, @Body() body: { stage?: unknown }) {
+    const actor = await this.actorForOrder(request, id);
+    let stage: ExportStage;
+    try {
+      stage = parseExportStage(body?.stage);
+    } catch (error) {
+      throw new BadRequestException(error instanceof Error ? error.message : "Etapa inválida.");
+    }
+    const { order, ctx } = await this.exportNoticeContext(actor.companyId, id);
+    if (["DRAFT", "CANCELLED"].includes(order.status))
+      throw new BadRequestException("Confirme o pedido antes de avisar o cliente sobre o envio.");
+    const event = exportStageEvent(stage, ctx);
+    await this.customerLifecycle.record(
+      id, stage, event.title, event.detail, "ADMIN", `export-notice:${id}:${stage}`,
+      { trackingCode: ctx.trackingCode, actorId: actor.id },
+    );
+    return this.exportNoticeView(actor.companyId, id);
   }
 
   @Patch(":id/delivery-date")

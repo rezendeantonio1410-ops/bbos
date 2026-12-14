@@ -837,7 +837,8 @@ export class SalesOrderApprovalsController {
     }
     const orders = await this.salesOrders.database.$queryRawUnsafe<any[]>(
       `SELECT so.id,COALESCE(so."orderNumber",so.code) AS "orderNumber",so.status,
-              so."totalAmount",so."updatedAt",c.name AS "customerName"
+              so."totalAmount",so."updatedAt",so.currency,
+              so."channelPayload"->'exportShipment' AS "exportShipment",c.name AS "customerName"
          FROM "SalesOrder" so JOIN "Customer" c ON c.id=so."customerId"
         WHERE so.id=$1 LIMIT 1`,
       orderId,
