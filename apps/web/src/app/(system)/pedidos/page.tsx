@@ -5187,6 +5187,17 @@ function OrderDrawer({
                         {busy ? "Processando…" : order.shippingProvider === "MELHOR_ENVIO" ? "Confirmar entrega à transportadora" : "Confirmar expedição"}
                       </button>
                     )}
+                  {/* Entrega própria da Bispo em Londrina: etiqueta 10 × 15 cm com logo e endereço. */}
+                  {order.shippingServiceId === "BISPO_LONDRINA" && (
+                    <a
+                      href={`/api/sales-orders/${encodeURIComponent(order.id)}/local-label/pdf`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="rounded-xl border border-stone-300 bg-white px-4 py-2.5 text-[11px] font-bold text-stone-800"
+                    >
+                      Etiqueta Bispo (Londrina)
+                    </a>
+                  )}
                   {/* Melhor Envio sem postagem: pedido entregue por outro meio (ex.: em mãos),
                       com ou sem etiqueta comprada. Depois de postado, só o rastreio conclui. */}
                   {fulfillment?.fiscalStatus === "AUTHORIZED" &&

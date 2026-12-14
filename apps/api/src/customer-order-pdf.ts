@@ -438,7 +438,7 @@ function continuationPage(
   return page;
 }
 
-function assemblePdf(pages: PdfPage[]) {
+function assemblePdf(pages: PdfPage[], size: { width: number; height: number } = { width: pageWidth, height: pageHeight }) {
   const pageObjectStart = 3;
   const contentObjectStart = pageObjectStart + pages.length;
   const fontRegularObject = contentObjectStart + pages.length;
@@ -459,7 +459,7 @@ function assemblePdf(pages: PdfPage[]) {
   for (let index = 0; index < pages.length; index += 1) {
     objects.push(
       Buffer.from(
-        `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pageWidth} ${pageHeight}] /Resources << /Font << /F1 ${fontRegularObject} 0 R /F2 ${fontBoldObject} 0 R >> /XObject << /Logo ${logoObject} 0 R >> >> /Contents ${contentObjectStart + index} 0 R >>`,
+        `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${size.width} ${size.height}] /Resources << /Font << /F1 ${fontRegularObject} 0 R /F2 ${fontBoldObject} 0 R >> /XObject << /Logo ${logoObject} 0 R >> >> /Contents ${contentObjectStart + index} 0 R >>`,
         "latin1",
       ),
     );
