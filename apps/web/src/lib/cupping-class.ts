@@ -124,7 +124,7 @@ export const STAGES: StageContent[] = [
     steps: ["Moagem certa", "10 g de pó para 150 ml", "Água de 90 a 96 °C, cerca de 3 min"],
     fact: "Primeiro saem os ácidos, depois os doces e por último os amargos. Por isso o ponto certo é o equilíbrio.",
     practice: "Passe o mesmo café com a água fervendo e com a água 30 segundos depois de ferver. Compare.",
-    hostTip: "Maikon conduz. Mostre a escala da extração e as correções.",
+    hostTip: "Maikon conduz. Mostre a escala da extração e apresente os métodos: V60, Chemex, prensa francesa e espresso.",
   },
   {
     key: "drip", kind: "slide", short: "Preparando os drips", title: "Vamos passar os cafés", subtitle: "Parte 7 · preparo · com Maikon", slide: "/aula/drip.jpg", host: "Maikon",
@@ -135,20 +135,20 @@ export const STAGES: StageContent[] = [
     hostTip: "Maikon conduz. Prepare A e B junto com a turma; C e D vêm depois da 1ª rodada.",
   },
   {
-    key: "notes1", kind: "notes", short: "Rodada 1: cafés A e B", title: "Prove e anote: cafés A e B", subtitle: "Parte 8 · rodada 1",
+    key: "notes1", kind: "notes", short: "Rodada 1: cafés A e B", title: "Prove e anote: cafés A e B", subtitle: "Parte 8 · rodada 1", host: "José",
     simple: "Agora é com você: prove e marque o sabor, a acidez e o que fica no final de cada café.",
     steps: NOTES_STEPS,
     fact: "Ninguém nasce provador: o cérebro aprende a dar nome aos sabores com repetição.",
     practice: "Prove dois cafés lado a lado em casa e anote uma diferença entre eles.",
-    hostTip: "Deixe a turma anotar em silêncio. Depois revele o que a turma sentiu.",
+    hostTip: "José retoma. Deixe a turma anotar em silêncio. Depois revele o que a turma sentiu.",
   },
   {
-    key: "notes2", kind: "notes", short: "Rodada 2: cafés C e D", title: "Prove e anote: cafés C e D", subtitle: "Parte 9 · rodada 2",
+    key: "notes2", kind: "notes", short: "Rodada 2: cafés C e D", title: "Prove e anote: cafés C e D", subtitle: "Parte 9 · rodada 2", host: "José",
     simple: "Mesma coisa com os outros dois cafés. Compare com o que você sentiu na rodada 1.",
     steps: NOTES_STEPS,
     fact: "Comparar é o melhor jeito de aprender: um café ajuda a entender o outro.",
     practice: "Sirva dois cafés para alguém de casa e pergunte qual parece mais doce.",
-    hostTip: "Antes de encerrar, pergunte: qual café surpreendeu?",
+    hostTip: "José conduz. Antes de encerrar, pergunte: qual café surpreendeu?",
   },
 ];
 
