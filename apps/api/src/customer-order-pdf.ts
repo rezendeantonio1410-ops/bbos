@@ -444,6 +444,7 @@ function assemblePdf(pages: PdfPage[], size: { width: number; height: number } =
   const fontRegularObject = contentObjectStart + pages.length;
   const fontBoldObject = fontRegularObject + 1;
   const logoObject = fontBoldObject + 1;
+  const fontSerifItalicObject = logoObject + 1;
   const objects: Buffer[] = [];
   const pageReferences = pages
     .map((_, index) => `${pageObjectStart + index} 0 R`)
@@ -459,7 +460,7 @@ function assemblePdf(pages: PdfPage[], size: { width: number; height: number } =
   for (let index = 0; index < pages.length; index += 1) {
     objects.push(
       Buffer.from(
-        `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${size.width} ${size.height}] /Resources << /Font << /F1 ${fontRegularObject} 0 R /F2 ${fontBoldObject} 0 R >> /XObject << /Logo ${logoObject} 0 R >> >> /Contents ${contentObjectStart + index} 0 R >>`,
+        `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${size.width} ${size.height}] /Resources << /Font << /F1 ${fontRegularObject} 0 R /F2 ${fontBoldObject} 0 R /F3 ${fontSerifItalicObject} 0 R >> /XObject << /Logo ${logoObject} 0 R >> >> /Contents ${contentObjectStart + index} 0 R >>`,
         "latin1",
       ),
     );
@@ -495,6 +496,12 @@ function assemblePdf(pages: PdfPage[], size: { width: number; height: number } =
       logoJpeg,
       Buffer.from("\nendstream", "latin1"),
     ]),
+  );
+  objects.push(
+    Buffer.from(
+      "<< /Type /Font /Subtype /Type1 /BaseFont /Times-Italic /Encoding /WinAnsiEncoding >>",
+      "latin1",
+    ),
   );
 
   const chunks: Buffer[] = [Buffer.from("%PDF-1.4\n%âãÏÓ\n", "latin1")];

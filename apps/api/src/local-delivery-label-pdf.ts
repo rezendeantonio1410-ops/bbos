@@ -1,4 +1,5 @@
 import { billingPdfDrawing as draw } from "./customer-order-pdf";
+import { ART_VIEWBOX, DELIVERY_ART } from "./local-delivery-art";
 
 /**
  * Etiqueta da entrega própria da Bispo (Londrina), 10 × 15 cm, para a
@@ -45,22 +46,24 @@ export function buildLocalDeliveryLabelPdf(label: LocalDeliveryLabel) {
   page.push(`0.85 0.87 0.86 RG 1 w ${M / 2} ${M / 2} ${W - M} ${H - M} re S`);
   const logoW = 112;
   page.push(`q ${logoW} 0 0 ${((logoW * 240) / 860).toFixed(2)} ${M + 2} ${H - M - 36} cm /Logo Do Q`);
-  scooter(page, H - 52);
 
-  // Título elegante: letras espaçadas entre filetes finos.
-  line(page, M, H - 66, W - M, H - 66, "#C9B8A6", 0.5);
-  page.push(`q BT /F2 9 Tf 2.4 Tc ${hex(INK)} rg 1 0 0 1 ${M} ${H - 79} Tm (ENTREGA BISPO) Tj ET Q`);
-  text(page, "Torrado e entregue em Londrina", M + 136, H - 78.5, 7, { color: MUTED });
-  line(page, M, H - 85, W - M, H - 85, "#C9B8A6", 0.5);
+  // Título à direita do logo: letras espaçadas e a frase em serifa itálica.
+  page.push(`q BT /F2 8.5 Tf 2.2 Tc ${hex(INK)} rg 1 0 0 1 ${W - M - 101} ${H - 31} Tm (ENTREGA BISPO) Tj ET Q`);
+  page.push(`BT /F3 9 Tf ${hex(MUTED)} rg 1 0 0 1 ${W - M - 78} ${H - 44} Tm (do grão à sua porta) Tj ET`);
+
+  // O caminho do café, numa linha só, com as legendas das pontas.
+  journey(page, H - 88);
+  page.push(`BT /F3 6.5 Tf ${hex(MUTED)} rg 1 0 0 1 ${M} ${H - 95} Tm (torrado na Bispo) Tj ET`);
+  page.push(`BT /F3 6.5 Tf ${hex(MUTED)} rg 1 0 0 1 ${W - M - 34} ${H - 95} Tm (na sua porta) Tj ET`);
 
   // Pedido em destaque.
-  rect(page, M, H - 126, W - 2 * M, 32, INK);
-  text(page, "PEDIDO", M + 8, H - 105, 7, { bold: true, color: "#FFD27A" });
-  text(page, label.orderCode, M + 8, H - 119, 13, { bold: true, color: "#FFFFFF" });
-  if (label.orderDate) text(page, date(label.orderDate), W - M - 58, H - 113, 9, { color: "#FFFFFF" });
+  rect(page, M, H - 132, W - 2 * M, 30, INK);
+  text(page, "PEDIDO", M + 8, H - 112, 7, { bold: true, color: "#FFD27A" });
+  text(page, label.orderCode, M + 8, H - 125, 13, { bold: true, color: "#FFFFFF" });
+  if (label.orderDate) text(page, date(label.orderDate), W - M - 58, H - 120, 9, { color: "#FFFFFF" });
 
   // Destinatário.
-  let y = H - 144;
+  let y = H - 148;
   text(page, "DESTINATÁRIO", M, y, 7, { bold: true, color: ACCENT });
   y -= 17;
   for (const part of wrap(label.name, 26).slice(0, 2)) { text(page, part, M, y, 14, { bold: true, color: INK }); y -= 16; }
@@ -103,23 +106,40 @@ function circle(cx: number, cy: number, r: number) {
   return `${cx + r} ${cy} m ${cx + r} ${cy + k} ${cx + k} ${cy + r} ${cx} ${cy + r} c ${cx - k} ${cy + r} ${cx - r} ${cy + k} ${cx - r} ${cy} c ${cx - r} ${cy - k} ${cx - k} ${cy - r} ${cx} ${cy - r} c ${cx + k} ${cy - r} ${cx + r} ${cy - k} ${cx + r} ${cy} c h`;
 }
 
-/** Moto em traço fino (só contorno), com o baú da Bispo e um café fumegando; base das rodas em `y`. */
-function scooter(page: string[], y: number) {
-  const ink = hex(INK), accent = hex(ACCENT), soft = hex("#B9AEA3");
-  page.push("q 1 J 1 j");
-  // Linhas de velocidade, finas e discretas.
-  page.push(`${soft} RG 0.8 w 156 ${y + 16} m 184 ${y + 16} l S 166 ${y + 9} m 188 ${y + 9} l S 160 ${y + 2} m 180 ${y + 2} l S`);
-  // Rodas.
-  page.push(`${ink} RG 1.3 w ${circle(205, y, 7)} S ${circle(249, y, 7)} S`);
-  page.push(`${ink} rg ${circle(205, y, 1.3)} f ${circle(249, y, 1.3)} f`);
-  // Corpo em contorno.
-  page.push(`${ink} RG 1.3 w 198 ${y + 5} m 237 ${y + 5} l 246 ${y + 22} l S 233 ${y + 12} m 207 ${y + 12} l 198 ${y + 8} l h S 237 ${y + 5} m 233 ${y + 12} l S`);
-  // Garfo e guidão.
-  page.push(`${ink} RG 1.3 w 249 ${y} m 244 ${y + 30} l S 239 ${y + 31} m 249 ${y + 33} l S`);
-  // Baú com a xícara.
-  page.push(`${ink} RG 1.1 w 195 ${y + 12} 21 17 re S`);
-  page.push(`${accent} RG 1 w 200.5 ${y + 16} m 209.5 ${y + 16} l 208.5 ${y + 23} l 201.5 ${y + 23} l h S 209.2 ${y + 21} m 212.5 ${y + 21} 212.5 ${y + 17.5} 209 ${y + 17.5} c S`);
-  // Vapor do café.
-  page.push(`${accent} RG 0.9 w 203 ${y + 31} m 200.5 ${y + 34.5} 205.5 ${y + 36.5} 203 ${y + 40} c S 208 ${y + 31} m 205.5 ${y + 34.5} 210.5 ${y + 36.5} 208 ${y + 40} c S`);
+/** Desenha a arte da jornada (ver `local-delivery-art.ts`) de margem a margem, com a base em `y`. */
+function journey(page: string[], y: number) {
+  const scale = (W - 2 * M) / ART_VIEWBOX.width;
+  // Espelha o eixo y: a arte vem em coordenadas de SVG (y para baixo).
+  page.push(`q 1 J 1 j ${scale} 0 0 ${-scale} ${M} ${y + ART_VIEWBOX.height * scale} cm`);
+  for (const shape of DELIVERY_ART) {
+    const geometry = shape.circle ? circle(...shape.circle) : svgPathToPdf(shape.d ?? "");
+    const paint = [shape.fill ? `${hex(shape.fill)} rg` : "", shape.stroke ? `${hex(shape.stroke)} RG ${shape.width ?? 1} w` : ""].join(" ");
+    const op = shape.fill && shape.stroke ? "B" : shape.fill ? "f" : "S";
+    page.push(`${paint} ${geometry} ${op}`);
+  }
   page.push("Q");
+}
+
+/** Converte um caminho SVG com M, L, C e Z absolutos em operadores de PDF. */
+export function svgPathToPdf(d: string) {
+  const ops: Record<string, string> = { M: "m", L: "l", C: "c", Z: "h" };
+  const arity: Record<string, number> = { M: 2, L: 2, C: 6, Z: 0 };
+  const out: string[] = [];
+  let command = "";
+  let args: string[] = [];
+  for (const token of d.match(/[MLCZ]|-?\d*\.?\d+/g) ?? []) {
+    if (token in ops) {
+      command = token;
+      args = [];
+      if (token === "Z") out.push("h");
+      continue;
+    }
+    args.push(token);
+    if (command && args.length === arity[command]) {
+      out.push(`${args.join(" ")} ${ops[command]}`);
+      args = [];
+      if (command === "M") command = "L";
+    }
+  }
+  return out.join(" ");
 }
