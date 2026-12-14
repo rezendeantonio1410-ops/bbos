@@ -77,6 +77,31 @@ export const sameName = (a: string, b: string) => {
   return [...tokens(b)].some((t) => ta.has(t));
 };
 const cents = (value: number) => Math.round(value * 100);
+/** Palavras comuns em nomes de empresa que não identificam ninguém sozinhas. */
+const GENERIC = new Set(["COFFEE", "COFFEES", "CAFE", "CAFES", "CAFETERIA", "COMERCIO", "SERVICOS", "SERVICO", "BRASIL", "EMPRESA", "ALIMENTOS", "DISTRIBUIDORA", "DISTRIBUIDOR", "IMPORTACAO", "EXPORTACAO", "INDUSTRIA", "LOJA", "MAQUINAS", "EQUIPAMENTOS", "ASSISTENCIA", "TECNICA", "MANUTENCAO", "PADARIA", "RESTAURANTE", "MERCADO", "SUPERMERCADO", "BAR", "GRUPO", "HOLDING", "PARTICIPACOES", "NEGOCIOS", "SOLUCOES", "ESPECIAIS", "GOURMET", "PIX", "QRCODE", "CODE"]);
+/** Mesmo cliente pelo nome: 2 palavras em comum, ou 1 palavra que não seja genérica. */
+export const strongName = (a: string, b: string) => {
+  const ta = tokens(a);
+  const shared = [...tokens(b)].filter((t) => ta.has(t));
+  return shared.length >= 2 || shared.some((t) => !GENERIC.has(t));
+};
+/** Títulos (já em ordem) cuja soma dá o valor exato; prefere os mais antigos. Até 14 títulos. */
+function exactSubset<T extends { left: number }>(items: T[], total: number): T[] | null {
+  const list = items.slice(0, 14);
+  const target = cents(total);
+  let best: T[] | null = null;
+  const walk = (i: number, sum: number, picked: T[]) => {
+    if (best) return;
+    if (sum === target && picked.length) { best = [...picked]; return; }
+    if (i >= list.length || sum > target) return;
+    picked.push(list[i]!);
+    walk(i + 1, sum + cents(list[i]!.left), picked);
+    picked.pop();
+    walk(i + 1, sum, picked);
+  };
+  walk(0, 0, []);
+  return best;
+}
 /** Mesmo CPF, ou mesma empresa (raiz do CNPJ: matriz e filiais). */
 export const sameTaxId = (a: string, b: string) => Boolean(a && b) && (a === b || (a.length === 14 && b.length === 14 && a.slice(0, 8) === b.slice(0, 8)));
 const days = (a: string, b: string) => Math.abs((Date.parse(a) - Date.parse(b)) / 86_400_000);
@@ -145,9 +170,29 @@ export function planStatement(
     }
   }
 
-  // 2a. Entradas que pagam contas a receber em aberto: mesmo cliente (CNPJ/CPF
-  // ou nome) e mesmo valor, somando os Pix do mesmo dia.
+  // 2a. Entradas que pagam contas a receber em aberto. O CNPJ/CPF manda: com
+  // documento no extrato, só títulos do mesmo documento. O nome só vale para
+  // título de cliente sem documento cadastrado, e nunca por palavra genérica.
   const receivables = (ctx.receivables ?? []).map((r) => ({ ...r, left: r.amount }));
+  const customerOf = (line: StatementLine) => (r: OpenReceivable) =>
+    line.taxId && r.taxId ? sameTaxId(r.taxId, line.taxId) : strongName(r.name, line.counterparty);
+  const byDue = <T extends { dueDate: string }>(list: T[]) => [...list].sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+  const settle = (group: StatementLine[], allocations: Allocation[]) => {
+    const settlement: Settlement = { lines: group.map((l) => l.externalId), allocations, extra: 0, extraCategory: "" };
+    for (const line of group) plans.set(line.externalId, { line, group: "SETTLE", settlement });
+  };
+  const take = (chosen: typeof receivables) => {
+    const allocations = chosen.map((r) => ({ kind: "RECEIVABLE" as const, id: r.id, label: r.label, amount: r.left, open: r.left }));
+    for (const r of chosen) r.left = 0;
+    return allocations;
+  };
+  // Primeiro cada Pix sozinho: valor exato de um título do mesmo cliente.
+  for (const line of lines) {
+    if (line.amount <= 0 || plans.has(line.externalId)) continue;
+    const exact = byDue(receivables.filter((r) => r.left > 0 && customerOf(line)(r) && cents(r.left) === cents(line.amount)))[0];
+    if (exact) settle([line], take([exact]));
+  }
+  // Depois os Pix do mesmo dia e pagador somados.
   const inGroups = new Map<string, StatementLine[]>();
   for (const line of lines) {
     if (line.amount <= 0 || plans.has(line.externalId)) continue;
@@ -157,49 +202,28 @@ export function planStatement(
   for (const group of inGroups.values()) {
     const total = Math.round(group.reduce((sum, l) => sum + l.amount, 0) * 100) / 100;
     const head = group[0]!;
-    const sameCustomer = (r: { taxId: string; name: string }) => sameTaxId(r.taxId, head.taxId) || sameName(r.name, head.counterparty);
-    const candidates = receivables.filter((r) => r.left > 0 && sameCustomer(r));
-    // Valor exato de um título; senão, títulos do cliente que somados dão o valor (mais antigos primeiro).
-    let chosen = candidates.filter((r) => cents(r.left) === cents(total)).sort((a, b) => a.dueDate.localeCompare(b.dueDate)).slice(0, 1);
-    if (!chosen.length) {
-      const ordered = [...candidates].sort((a, b) => a.dueDate.localeCompare(b.dueDate));
-      let sum = 0;
-      const picked = [];
-      for (const r of ordered) {
-        if (cents(sum + r.left) > cents(total)) break;
-        picked.push(r);
-        sum += r.left;
-        if (cents(sum) === cents(total)) break;
-      }
-      if (picked.length && cents(sum) === cents(total)) chosen = picked;
+    const candidates = byDue(receivables.filter((r) => r.left > 0 && customerOf(head)(r)));
+    // Títulos do cliente que somados dão o valor exato (mais antigos primeiro).
+    const chosen = exactSubset(candidates, total);
+    if (chosen) {
+      settle(group, take(chosen));
+      continue;
     }
-    let allocations: Allocation[];
-    if (chosen.length) {
-      allocations = chosen.map((r) => ({ kind: "RECEIVABLE" as const, id: r.id, label: r.label, amount: r.left, open: r.left }));
-      for (const r of chosen) r.left = 0;
-    } else {
-      // Pagamento parcial: o cliente pagou menos que o aberto. Baixa os títulos
-      // mais antigos primeiro; o último fica parcial e o resto continua em aberto.
-      const ordered = [...candidates].sort((a, b) => a.dueDate.localeCompare(b.dueDate));
-      const open = ordered.reduce((sum, r) => sum + r.left, 0);
-      if (!ordered.length || cents(total) > cents(open)) continue;
-      allocations = [];
-      let rest = total;
-      for (const r of ordered) {
-        if (cents(rest) <= 0) break;
-        const amount = Math.round(Math.min(r.left, rest) * 100) / 100;
-        allocations.push({ kind: "RECEIVABLE", id: r.id, label: r.label, amount, open: r.left });
-        r.left = Math.round((r.left - amount) * 100) / 100;
-        rest = Math.round((rest - amount) * 100) / 100;
-      }
+    // Pagamento parcial: só com o mesmo CNPJ/CPF (nunca por nome). Baixa os
+    // títulos mais antigos primeiro; o último fica parcial e o resto em aberto.
+    const sure = head.taxId ? candidates.filter((r) => sameTaxId(r.taxId, head.taxId)) : [];
+    const open = sure.reduce((sum, r) => sum + r.left, 0);
+    if (!sure.length || cents(total) > cents(open)) continue;
+    const allocations: Allocation[] = [];
+    let rest = total;
+    for (const r of sure) {
+      if (cents(rest) <= 0) break;
+      const amount = Math.round(Math.min(r.left, rest) * 100) / 100;
+      allocations.push({ kind: "RECEIVABLE", id: r.id, label: r.label, amount, open: r.left });
+      r.left = Math.round((r.left - amount) * 100) / 100;
+      rest = Math.round((rest - amount) * 100) / 100;
     }
-    const settlement: Settlement = {
-      lines: group.map((l) => l.externalId),
-      allocations,
-      extra: 0,
-      extraCategory: "",
-    };
-    for (const line of group) plans.set(line.externalId, { line, group: "SETTLE", settlement });
+    settle(group, allocations);
   }
 
   // 2b. Saídas que pagam contas abertas, somando os Pix do mesmo dia e favorecido.
