@@ -1359,7 +1359,14 @@ export class SalesOrdersController {
     ) {
       throw new BadRequestException("Responsabilidade do frete inválida.");
     }
-    if (isSample) body.freight = 0;
+    if (isSample || freightResponsibility === "PICKUP") body.freight = 0;
+    if (body.freight != null) {
+      const freight = Number(body.freight);
+      if (!Number.isFinite(freight) || freight < 0) {
+        throw new BadRequestException("Valor do frete inválido.");
+      }
+      body.freight = Math.round(freight * 100) / 100;
+    }
 
     const pricedItems = [] as CreateSalesOrderInput["items"];
     const negotiatedDiscounts: Array<{

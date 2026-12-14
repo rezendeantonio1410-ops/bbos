@@ -1761,6 +1761,7 @@ function NewOrder({
     "" | "BISPO" | "CUSTOMER" | "CUSTOMER_CARRIER" | "PICKUP"
   >("");
   const [carrierName, setCarrierName] = useState("");
+  const [manualFreight, setManualFreight] = useState("");
   const [expectedDeliveryDate, setExpectedDeliveryDate] = useState("");
   const [customerReference, setCustomerReference] = useState(initialCustomerReference ?? "");
   const [notes, setNotes] = useState("");
@@ -1801,6 +1802,7 @@ function NewOrder({
     ) ||
     freightResponsibility ||
     carrierName.trim() ||
+    manualFreight ||
     expectedDeliveryDate ||
     customerReference.trim() ||
     notes.trim() ||
@@ -1957,10 +1959,23 @@ function NewOrder({
       ),
     [shippingQuotes, shippingSort],
   );
+  // Frete com valor já combinado fora da plataforma (ex.: exportação CIF).
+  const allowsManualFreight =
+    !isSample &&
+    !isDistributor &&
+    !usesPlatformShipping &&
+    (freightResponsibility === "BISPO" || freightResponsibility === "CUSTOMER");
+  const manualFreightValue = Number(manualFreight.replace(",", "."));
+  const manualFreightInvalid =
+    allowsManualFreight &&
+    manualFreight.trim() !== "" &&
+    (!Number.isFinite(manualFreightValue) || manualFreightValue < 0);
   const freightAmount =
     usesPlatformShipping && !isSample
       ? Number(selectedShippingQuote?.priceCents ?? 0) / 100
-      : 0;
+      : allowsManualFreight && !manualFreightInvalid && manualFreight.trim()
+        ? Math.round(manualFreightValue * 100) / 100
+        : 0;
   const productsTotal = completeLines.reduce((sum, line) => {
     const pricing = pricedLines.find(
       (item) => item.line.id === line.id,
@@ -2017,6 +2032,8 @@ function NewOrder({
                   ? isSample
                     ? "Pesquise e selecione o envio da amostra."
                     : "Calcule e selecione uma opção de frete."
+                  : manualFreightInvalid
+                    ? "Revise o valor do frete."
                   : isDistributor &&
                       freightResponsibility === "CUSTOMER_CARRIER" &&
                       !carrierName.trim()
@@ -2088,6 +2105,7 @@ function NewOrder({
         !carrierName.trim()
       )
         return setError("Informe a transportadora do distribuidor.");
+      if (manualFreightInvalid) return setError("Revise o valor do frete.");
       if (isExport && (!incoterm.trim() || !incotermLocation.trim()))
         return setError("Informe o Incoterm e o local da exportação.");
       return goToMobileStep(4);
@@ -2282,6 +2300,7 @@ function NewOrder({
   useEffect(() => {
     setFreightResponsibility(isSample ? "BISPO" : "");
     setCarrierName("");
+    setManualFreight("");
     setShippingQuotes([]);
     setShippingQuoteId("");
     setShippingPostalCode("");
@@ -2398,6 +2417,7 @@ function NewOrder({
       return setError("Informe a condição da venda a prazo.");
     if (!freightResponsibility)
       return setError("Selecione quem será responsável pelo frete.");
+    if (manualFreightInvalid) return setError("Revise o valor do frete.");
     if (usesPlatformShipping && !selectedShippingQuote) {
       return setError(
         isSample
@@ -3257,6 +3277,20 @@ function NewOrder({
                     }
                   />
                 </Field>
+                {allowsManualFreight && (
+                  <Field label="Valor do frete · opcional">
+                    <input
+                      type="number"
+                      inputMode="decimal"
+                      min="0"
+                      step="0.01"
+                      value={manualFreight}
+                      onChange={(event) => setManualFreight(event.target.value)}
+                      placeholder="Ex.: 850,00 · mesma moeda dos produtos, entra no total"
+                      aria-invalid={manualFreightInvalid}
+                    />
+                  </Field>
+                )}
                 {freightResponsibility === "CUSTOMER_CARRIER" && (
                   <Field label="Transportadora indicada pelo distribuidor">
                     <input
