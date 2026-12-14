@@ -3,6 +3,7 @@ import { prisma } from "@bbos/database";
 import { createHash, randomUUID } from "node:crypto";
 import { MelhorEnvioAuthService } from "./melhor-envio-auth.service";
 import { selectCustomerShippingOptions } from "./storefront-shipping-selection";
+import { isLondrinaPostalCode, withLocalDelivery } from "./storefront-local-delivery";
 
 export type ShippingQuoteRequest = {
   postalCode: string;
@@ -13,6 +14,19 @@ export type ShippingQuoteRequest = {
   packageLengthCm?: number;
   packageCount?: number;
   packages?: Array<{ widthCm: number; heightCm: number; lengthCm: number; weightGrams?: number }>;
+};
+
+type QuoteOption = {
+  provider: "FIXED" | "MELHOR_ENVIO";
+  serviceId: string;
+  serviceName: string;
+  carrierName: string;
+  providerPriceCents: number;
+  deliveryDays: number;
+  rawResponse: unknown;
+  carrierLogoUrl?: string | null;
+  postingType?: string;
+  customerLabel?: string;
 };
 
 const digits = (value: unknown) => String(value ?? "").replace(/\D/g, "");
@@ -236,13 +250,16 @@ export class StorefrontShippingService {
         : false)
     ) throw new BadRequestException("Dados de entrega, dimensões, pesos ou quantidade de caixas inválidos.");
 
-    const providerOptions = this.provider() === "MELHOR_ENVIO"
-      ? await this.melhorEnvio(companyId, input, policy)
+    const local = isLondrinaPostalCode(input.postalCode);
+    // Em Londrina a entrega Bispo segue disponível mesmo se o Melhor Envio falhar.
+    const melhorEnvio = this.provider() === "MELHOR_ENVIO" ? this.melhorEnvio(companyId, input, policy) : null;
+    const providerOptions: QuoteOption[] = melhorEnvio
+      ? await melhorEnvio.catch((error): QuoteOption[] => { if (local) return []; throw error; })
       : this.fixed(input);
     const free = policy.allowFreeShipping !== false && this.isFreeShipping(input.postalCode, input.subtotalCents);
     const options = policy.includeAllServices
-      ? providerOptions
-      : selectCustomerShippingOptions(providerOptions, free);
+      ? withLocalDelivery(input.postalCode, providerOptions, false)
+      : withLocalDelivery(input.postalCode, selectCustomerShippingOptions(providerOptions, free), free);
     if (!options.length) throw new ServiceUnavailableException("Nenhuma modalidade de entrega está disponível para este CEP.");
     const expiresAt = new Date(Date.now() + 30 * 60 * 1000);
     const packageCount = input.packages?.length || Math.max(1, input.packageCount ?? 1);
@@ -276,7 +293,7 @@ export class StorefrontShippingService {
       );
       result.push({
         id,
-        name: free ? `${option.serviceName} · frete grátis Bispo` : option.serviceName,
+        name: free && customerPriceCents === 0 ? `${option.serviceName} · frete grátis Bispo` : option.serviceName,
         serviceName: option.serviceName,
         carrierName: option.carrierName,
         priceCents: customerPriceCents,

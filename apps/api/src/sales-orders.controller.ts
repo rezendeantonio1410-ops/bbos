@@ -44,6 +44,8 @@ import {
 
 import { loadSalesOrderBillingData } from "./sales-order-billing-data";
 import { buildSalesOrderBillingPdf } from "./sales-order-billing-pdf";
+import { buildLocalDeliveryLabelPdf } from "./local-delivery-label-pdf";
+import { LOCAL_DELIVERY_SERVICE_ID } from "./storefront-local-delivery";
 import { fourteenDayDueDate, parseTermCorrection } from "./sales-order-term-correction";
 import { QUANTITY_CORRECTABLE_STATUSES, parseQuantityCorrection, planQuantityCorrection } from "./sales-order-quantity-correction";
 import { parseDueDateChange, RESCHEDULABLE_RECEIVABLE } from "./receivable-due-date-change";
@@ -823,6 +825,55 @@ export class SalesOrdersController {
     response.set({
       "Content-Type": "application/pdf",
       "Content-Disposition": pdfContentDisposition(fileName),
+      "Content-Length": pdf.length,
+      "Cache-Control": "private, no-store",
+    });
+    response.send(pdf);
+  }
+
+  /** Etiqueta 10 × 15 cm da entrega própria da Bispo em Londrina. */
+  @Get(":id/local-label/pdf")
+  async localLabelPdf(
+    @Param("id") id: string,
+    @Req() request: any,
+    @Res() response: any,
+  ) {
+    const actor = await this.actorForOrder(request, id);
+    const order: any = await this.salesOrders.get(actor.companyId, id);
+    if (order.shippingServiceId !== LOCAL_DELIVERY_SERVICE_ID)
+      throw new BadRequestException("Este pedido não é de entrega Bispo em Londrina.");
+    const rows = await this.salesOrders.database.$queryRawUnsafe<any[]>(
+      `SELECT sfo.delivery AS "storefrontDelivery",c.name,c.phone,c.address,c."addressNumber",
+              c."addressComplement",c.district,c.city,c.state,c."postalCode"
+         FROM "SalesOrder" so
+         JOIN "Customer" c ON c.id=so."customerId"
+         LEFT JOIN "StorefrontOrder" sfo
+           ON sfo."companyId"=so."companyId" AND sfo.code=COALESCE(so."orderNumber",so.code)
+        WHERE so.id=$1 AND so."companyId"=$2 LIMIT 1`,
+      order.id,
+      actor.companyId,
+    );
+    const row = rows[0] ?? {};
+    const d = row.storefrontDelivery || {};
+    const orderCode = String(order.orderNumber ?? order.code);
+    const pdf = buildLocalDeliveryLabelPdf({
+      orderCode,
+      orderDate: order.orderDate ?? order.createdAt,
+      name: d.name || row.name || "Cliente",
+      phone: d.phone || row.phone,
+      street: d.street || row.address,
+      number: d.number || row.addressNumber,
+      complement: d.complement || row.addressComplement,
+      district: d.district || row.district,
+      city: d.city || row.city,
+      state: d.state || row.state,
+      postalCode: d.postalCode || row.postalCode,
+      notes: d.reference || d.notes || null,
+      items: (order.items ?? []).map((item: any) => ({ quantity: Number(item.quantity ?? 0), name: String(item.productName ?? "") })),
+    });
+    response.set({
+      "Content-Type": "application/pdf",
+      "Content-Disposition": pdfContentDisposition(`Etiqueta-Bispo-${orderCode.replace(/[^A-Za-z0-9_-]/g, "-")}.pdf`),
       "Content-Length": pdf.length,
       "Cache-Control": "private, no-store",
     });
