@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { CLASS_STAGES, FINAL, aggregateAny, aggregateHowto, aggregateLiking, aggregateMixes, aggregateRanking, aggregateStage, aggregateTastes, cityCounts, cleanAnswers, cleanCoffees, personalSummary, type ClassAnswers } from "./cupping-class";
+import { CLASS_STAGES, FINAL, aggregateAny, aggregateHowto, aggregateLiking, aggregateMixes, aggregateRanking, aggregateStage, aggregateTastes, cityCounts, cleanAnswers, cleanCoffees, clampLive, flavorWheel, personalSummary, recommendCoffees, roundCodes, type ClassAnswers } from "./cupping-class";
 
 test("cafés da aula recebem códigos A, B, C... sem referência do instrutor", () => {
   const coffees = cleanCoffees([{ name: "Café 1", reference: { acidity: { intensity: 4 } } }, { name: "Café 2" }]);
@@ -9,9 +9,54 @@ test("cafés da aula recebem códigos A, B, C... sem referência do instrutor", 
   assert.throws(() => cleanCoffees([{ name: "só um" }]));
 });
 
-test("roteiro da apreciação: 12 etapas, dos copinhos ao preferido", () => {
-  assert.deepEqual(CLASS_STAGES.map((s) => s.key), ["tastes", "mixes", "fragrance", "aroma", "flavor", "acidity", "sweetness", "body", "aftertaste", "liking", "howto", "favorite"]);
-  assert.equal(FINAL, 12);
+test("roteiro da aula guiada: cérebro, gostos, extração e anotações em duas rodadas", () => {
+  assert.deepEqual(CLASS_STAGES.map((s) => s.key), ["brain", "tastes", "mixes", "acids", "history", "extraction", "drip", "notes1", "notes2"]);
+  assert.equal(FINAL, 9);
+  assert.deepEqual(clampLive({ stage: 12, reveal: false }), { stage: 9, reveal: false });
+  assert.deepEqual(clampLive({ stage: 3, reveal: true }), { stage: 3, reveal: true });
+  assert.deepEqual(roundCodes("notes1", ["A", "B", "C", "D"]), ["A", "B"]);
+  assert.deepEqual(roundCodes("notes2", ["A", "B", "C", "D"]), ["C", "D"]);
+  assert.deepEqual(roundCodes("notes2", ["A", "B", "C"]), ["C"]);
+});
+
+test("anotações da rodada: sabor, acidez e final mais marcados pela turma", () => {
+  const all: ClassAnswers[] = [
+    { flavor: { A: { descriptors: ["chocolate", "caramelo"] } }, acidity: { A: { descriptors: ["citrica"] } }, aftertaste: { B: { descriptors: ["doce"] } } },
+    { flavor: { A: { descriptors: ["chocolate"] } } },
+    { flavor: { C: { descriptors: ["floral"] } } },
+  ];
+  const r = aggregateAny(all, "notes1", ["A", "B", "C", "D"]) as { answered: number; coffees: Array<{ code: string; n: number; flavor: unknown[]; aftertaste: unknown[] }> };
+  assert.equal(r.answered, 2);
+  assert.deepEqual(r.coffees.map((c) => c.code), ["A", "B"]);
+  assert.equal(r.coffees[0]!.n, 2);
+  assert.deepEqual(r.coffees[0]!.flavor[0], { key: "chocolate", count: 2, pct: 100 });
+  assert.deepEqual(r.coffees[1]!.aftertaste, [{ key: "doce", count: 1, pct: 100 }]);
+  assert.equal(aggregateAny(all, "history", ["A"]).answered, 0);
+});
+
+test("roda dos sabores e cafés indicados no relatório", () => {
+  const coffees = cleanCoffees([
+    { name: "Café Fictício 1", notes: "Chocolate ao leite e caramelo" },
+    { name: "Café Fictício 2", notes: "Frutas vermelhas e floral" },
+    { name: "Café Fictício 3", notes: "Cereal" },
+  ]);
+  const mine: ClassAnswers = {
+    flavor: { A: { descriptors: ["chocolate", "caramelo"] }, B: { descriptors: ["frutas-vermelhas", "chocolate"] } },
+    acidity: { B: { descriptors: ["malica"] } },
+    aftertaste: { A: { descriptors: ["doce", "longo"] } },
+  };
+  const wheel = flavorWheel(mine, ["A", "B", "C"]);
+  assert.deepEqual(wheel.flavor.chocolate, ["A", "B"]);
+  assert.deepEqual(wheel.acidity, { malica: ["B"] });
+  assert.deepEqual(wheel.families[0], { family: "chocolate", count: 2 });
+  assert.equal(wheel.total, 3);
+  const rec = recommendCoffees(mine, coffees);
+  assert.deepEqual(rec.map((r) => r.code), ["A", "C"]);
+  assert.deepEqual(rec[0]!.matched, ["chocolate", "doces"]);
+  assert.deepEqual(recommendCoffees({}, coffees), []);
+  const s = personalSummary(mine, [mine], coffees);
+  assert.equal(s.wheel.total, 3);
+  assert.equal(s.recommendations.length, 2);
 });
 
 test("respostas: ignora café fora da aula, valida escala e ranking", () => {

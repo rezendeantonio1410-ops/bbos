@@ -6,7 +6,7 @@ import * as QRCode from "qrcode";
 import { AuthService } from "./auth.service";
 import { Public } from "./auth.guard";
 import { requireSession } from "./auth-context";
-import { CLASS_FORMAT, CLASS_STAGES, FINAL, LOBBY, aggregateAny, cityCounts, cleanAnswers, cleanCoffees, isClassProfile, personalSummary, stageKeyOf, type ClassAnswers, type ClassProfile } from "./cupping-class";
+import { CLASS_FORMAT, CLASS_STAGES, FINAL, LOBBY, NOTE_KEYS, aggregateAny, clampLive, cityCounts, cleanAnswers, cleanCoffees, isClassProfile, personalSummary, stageKeyOf, type ClassAnswers, type ClassProfile } from "./cupping-class";
 
 const hashToken = (token: string) => createHash("sha256").update(token).digest("hex");
 const fail = (error: unknown): never => {
@@ -37,7 +37,8 @@ export class CuppingClassController {
     const actor = await requireSession(request, this.auth);
     const session = await this.db.cuppingPublicSession.findFirst({ where: { id, companyId: actor.companyId } });
     if (!session || !isClassProfile(session.referenceProfile)) throw new BadRequestException("Aula não encontrada.");
-    return { session, profile: session.referenceProfile as ClassProfile };
+    const stored = session.referenceProfile as ClassProfile;
+    return { session, profile: { ...stored, live: clampLive(stored.live) } };
   }
 
   private links(request: Request, token: string) {
@@ -128,7 +129,8 @@ export class CuppingClassController {
   private async publicSession(token: string) {
     const session = await this.db.cuppingPublicSession.findUnique({ where: { tokenHash: hashToken(token) }, select: { id: true, status: true, referenceProfile: true } });
     if (!session || !isClassProfile(session.referenceProfile) || session.status === CuppingPublicStatus.CANCELLED) throw new BadRequestException("Esta aula não está disponível.");
-    return { session, profile: session.referenceProfile as ClassProfile };
+    const stored = session.referenceProfile as ClassProfile;
+    return { session, profile: { ...stored, live: clampLive(stored.live) } };
   }
 
   /**
@@ -187,7 +189,9 @@ export class CuppingClassController {
     const participant = await this.participantOf(session.id, body.participantId ?? "");
     let answers;
     try { answers = cleanAnswers(body.answers, profile.coffees.map((c) => c.code)); } catch (error) { return fail(error); }
-    const done = Boolean(answers.favorite?.length);
+    // Concluiu: anotou algo (sabor, acidez ou final) em todos os cafés.
+    const codes = profile.coffees.map((c) => c.code);
+    const done = codes.every((code) => NOTE_KEYS.some((key) => answers[key]?.[code]?.descriptors?.length));
     await this.db.cuppingParticipantEvaluation.upsert({
       where: { participantId: participant.id },
       create: { participantId: participant.id, attributes: answers as Prisma.InputJsonValue, completedAt: done ? new Date() : undefined },
@@ -232,11 +236,11 @@ export class CuppingClassController {
     const mine = (participant.evaluation?.attributes ?? {}) as ClassAnswers;
     const { answers } = await this.answersOf(session.id);
     const codes = profile.coffees.map((c) => c.code);
-    if (profile.live.stage === FINAL) {
+    if (profile.live.stage >= FINAL) {
       return { kind: "final", summary: personalSummary(mine, answers, profile.coffees), coffees: profile.live.revealCoffees ? profile.coffees.map((c) => ({ code: c.code, name: c.name, origin: c.origin, process: c.process, notes: c.notes })) : profile.coffees.map((c) => ({ code: c.code, name: c.name })), revealed: profile.live.revealCoffees };
     }
     const key = stageKeyOf(profile.live.stage);
     if (!key || !profile.live.reveal) return { kind: "hidden" };
-    return { kind: "stage", stage: key, result: aggregateAny(answers, key, codes), mine: mine[key] ?? null };
+    return { kind: "stage", stage: key, result: aggregateAny(answers, key, codes), mine: key === "tastes" || key === "mixes" ? mine[key] ?? null : null };
   }
 }
