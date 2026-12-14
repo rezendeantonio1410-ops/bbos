@@ -349,7 +349,9 @@ export class ExportsController {
     if (!validContractShareToken(id, String(token ?? ""))) throw new UnauthorizedException("Link do contrato inválido.");
     const rows = await this.db.$queryRawUnsafe(`SELECT "companyId",status FROM "ExportContract" WHERE id=$1`, id);
     if (!rows[0] || rows[0].status === "CANCELLED") throw new NotFoundException("Contrato não encontrado.");
-    const { buyerPhone: _phone, buyerEmail: _email, ...document } = await this.loadContractDocument(id, rows[0].companyId);
+    const document = await this.loadContractDocument(id, rows[0].companyId);
+    delete document.buyerPhone;
+    delete document.buyerEmail;
     return document;
   }
 
