@@ -105,12 +105,12 @@ export class BiReadingController {
     const [orders, kgRows, ml] = await Promise.all([
       db.$queryRawUnsafe<Array<{ month: string; revenue: number; orders: number }>>(
         `SELECT ${month('o."orderedAt"')} AS month,SUM(o."totalAmount")::float AS revenue,COUNT(*)::int AS orders
-           FROM "SalesOrder" o WHERE o."companyId"=$1 AND o."orderType"='COMMERCIAL' AND o.status::text<>'CANCELLED'
+           FROM "SalesOrder" o WHERE o."companyId"=$1 AND o."orderType"='COMMERCIAL' AND o.status::text NOT IN ('CANCELLED','DRAFT')
             AND o."orderedAt">=$2 AND o."orderedAt"<$3 AND ${NOT_INTERNAL} GROUP BY 1`, companyId, from, until),
       db.$queryRawUnsafe<Array<{ month: string; kg: number }>>(
         `SELECT ${month('o."orderedAt"')} AS month,SUM(i.quantity*COALESCE(v."netWeightGrams",0)/1000.0)::float AS kg
            FROM "SalesOrderItem" i JOIN "SalesOrder" o ON o.id=i."salesOrderId" LEFT JOIN "ProductVariant" v ON v.id=i."productVariantId"
-          WHERE o."companyId"=$1 AND o."orderType"='COMMERCIAL' AND o.status::text<>'CANCELLED'
+          WHERE o."companyId"=$1 AND o."orderType"='COMMERCIAL' AND o.status::text NOT IN ('CANCELLED','DRAFT')
             AND o."orderedAt">=$2 AND o."orderedAt"<$3 AND ${NOT_INTERNAL} GROUP BY 1`, companyId, from, until),
       db.$queryRawUnsafe<Array<{ month: string; title: string | null; quantity: number; gross: number; first: boolean }>>(
         `SELECT ${month('COALESCE(moi."orderedAt",moi."firstSeenAt")')} AS month,oi->'item'->>'title' AS title,
@@ -273,7 +273,7 @@ export class BiReadingController {
            FROM "SalesOrderItem" i JOIN "SalesOrder" o ON o.id=i."salesOrderId" JOIN "Customer" c ON c.id=o."customerId"
            LEFT JOIN "ProductVariant" v ON v.id=i."productVariantId" LEFT JOIN "Product" p ON p.id=v."productId"
            LEFT JOIN "Product" bp ON bp.id=COALESCE(p."baseCoffeeProductId",p.id) LEFT JOIN "ProductLine" bl ON bl.id=bp."productLineId"
-          WHERE o."companyId"=$1 AND o."orderType"='COMMERCIAL' AND o.status::text<>'CANCELLED'
+          WHERE o."companyId"=$1 AND o."orderType"='COMMERCIAL' AND o.status::text NOT IN ('CANCELLED','DRAFT')
             AND o."orderedAt">=$2 AND o."orderedAt"<$3 AND ${NOT_INTERNAL}`, companyId, from, until),
       db.$queryRawUnsafe<Array<{ id: string; at: Date; title: string | null; quantity: number; gross: number; first: boolean; city: string | null }>>(
         `SELECT moi.id,COALESCE(moi."orderedAt",moi."firstSeenAt") AS at,oi->'item'->>'title' AS title,COALESCE((oi->>'quantity')::numeric,1)::float AS quantity,
@@ -417,7 +417,7 @@ export class BiReadingController {
                  OR EXISTS (SELECT 1 FROM "User" pu WHERE pu."storefrontPartnerId"=o."createdByStorefrontPartnerId" AND pu.role::text='PARTNER')) AS partner,
                 (COALESCE(o."orderNumber",'') LIKE 'WEB-%') AS web
            FROM "SalesOrder" o JOIN "Customer" c ON c.id=o."customerId"
-          WHERE o."companyId"=$1 AND o."orderType"='COMMERCIAL' AND o.status::text<>'CANCELLED'
+          WHERE o."companyId"=$1 AND o."orderType"='COMMERCIAL' AND o.status::text NOT IN ('CANCELLED','DRAFT')
             AND o."orderedAt">=$2 AND o."orderedAt"<$3 AND ${NOT_INTERNAL}`, companyId, from, until),
       this.database.$queryRawUnsafe<Array<{ at: Date; gross: number }>>(
         `SELECT COALESCE(moi."orderedAt",moi."firstSeenAt") AS at,COALESCE(moi."grossAmount",0)::float AS gross
@@ -429,7 +429,7 @@ export class BiReadingController {
           WHERE "companyId"=$1 AND year=$2 ORDER BY CASE kind WHEN 'BASE' THEN 0 WHEN 'OPTIMISTIC' THEN 1 WHEN 'PESSIMISTIC' THEN 2 ELSE 3 END,name`,
         companyId, base.year).catch(() => []),
       this.database.$queryRawUnsafe<Array<{ first: Date | null }>>(
-        `SELECT MIN(o."orderedAt") AS first FROM "SalesOrder" o WHERE o."companyId"=$1 AND o."orderType"='COMMERCIAL' AND o.status::text<>'CANCELLED'`, companyId).catch(() => []),
+        `SELECT MIN(o."orderedAt") AS first FROM "SalesOrder" o WHERE o."companyId"=$1 AND o."orderType"='COMMERCIAL' AND o.status::text NOT IN ('CANCELLED','DRAFT')`, companyId).catch(() => []),
       // Despesas lançadas no ano (mesmos filtros das despesas fixas), por mês.
       this.database.$queryRawUnsafe<Array<{ month: number; category: string; total: number }>>(
         `SELECT EXTRACT(MONTH FROM ("dueDate" - interval '3 hours'))::int AS month,category,SUM(amount)::float AS total FROM "AccountsPayable"
@@ -573,7 +573,7 @@ export class BiReadingController {
       loadCostContext(db, companyId, yearAgo),
       db.$queryRawUnsafe<Array<{ customerId: string; firstAt: Date }>>(
         `SELECT o."customerId",MIN(o."orderedAt") AS "firstAt" FROM "SalesOrder" o
-          WHERE o."companyId"=$1 AND o."orderType"='COMMERCIAL' AND o.status::text<>'CANCELLED' GROUP BY o."customerId"`,
+          WHERE o."companyId"=$1 AND o."orderType"='COMMERCIAL' AND o.status::text NOT IN ('CANCELLED','DRAFT') GROUP BY o."customerId"`,
         companyId,
       ),
       db.$queryRawUnsafe<Array<{ cur: number; prev: number; curN: number; prevN: number }>>(
@@ -623,13 +623,13 @@ export class BiReadingController {
       db.$queryRawUnsafe<Array<{ city: string | null; state: string | null; customerId: string; amount: number }>>(
         `SELECT c.city,c.state,o."customerId",SUM(o."totalAmount")::float AS amount
            FROM "SalesOrder" o JOIN "Customer" c ON c.id=o."customerId"
-          WHERE o."companyId"=$1 AND o."orderType"='COMMERCIAL' AND o.status::text<>'CANCELLED' AND o."orderedAt">=$2 AND ${NOT_INTERNAL}
+          WHERE o."companyId"=$1 AND o."orderType"='COMMERCIAL' AND o.status::text NOT IN ('CANCELLED','DRAFT') AND o."orderedAt">=$2 AND ${NOT_INTERNAL}
           GROUP BY c.city,c.state,o."customerId"`,
         companyId, yearAgo,
       ),
       db.$queryRawUnsafe<Array<{ dow: number; amount: number }>>(
         `SELECT EXTRACT(DOW FROM (o."orderedAt" AT TIME ZONE 'UTC') AT TIME ZONE 'America/Sao_Paulo')::int AS dow,SUM(o."totalAmount")::float AS amount
-           FROM "SalesOrder" o WHERE o."companyId"=$1 AND o."orderType"='COMMERCIAL' AND o.status::text<>'CANCELLED' AND o."orderedAt">=$2 AND ${NOT_INTERNAL}
+           FROM "SalesOrder" o WHERE o."companyId"=$1 AND o."orderType"='COMMERCIAL' AND o.status::text NOT IN ('CANCELLED','DRAFT') AND o."orderedAt">=$2 AND ${NOT_INTERNAL}
           GROUP BY 1`,
         companyId, d90,
       ),
@@ -782,7 +782,7 @@ export class BiReadingController {
            LEFT JOIN "ProductVariant" v ON v.id=i."productVariantId"
            LEFT JOIN "Product" p ON p.id=v."productId"
            LEFT JOIN "Product" bp ON bp.id=COALESCE(p."baseCoffeeProductId",p.id)
-          WHERE o."companyId"=$1 AND o."orderType"='COMMERCIAL' AND o.status::text<>'CANCELLED'
+          WHERE o."companyId"=$1 AND o."orderType"='COMMERCIAL' AND o.status::text NOT IN ('CANCELLED','DRAFT')
             AND o."orderedAt">=$2 AND ${NOT_INTERNAL}`,
         companyId, new Date(Math.min(d60.getTime(), monthStart.getTime())),
       ),
@@ -871,7 +871,7 @@ export class BiReadingController {
       db.$queryRawUnsafe<Array<{ month: string; revenue: number; orders: number; clients: number }>>(
         `SELECT to_char((o."orderedAt" AT TIME ZONE 'UTC') AT TIME ZONE 'America/Sao_Paulo','YYYY-MM') AS month,SUM(o."totalAmount")::float AS revenue,
                 COUNT(*)::int AS orders,COUNT(DISTINCT o."customerId")::int AS clients
-           FROM "SalesOrder" o WHERE o."companyId"=$1 AND o."orderType"='COMMERCIAL' AND o.status::text<>'CANCELLED' AND o."orderedAt">=$2 AND ${NOT_INTERNAL}
+           FROM "SalesOrder" o WHERE o."companyId"=$1 AND o."orderType"='COMMERCIAL' AND o.status::text NOT IN ('CANCELLED','DRAFT') AND o."orderedAt">=$2 AND ${NOT_INTERNAL}
           GROUP BY 1 ORDER BY 1`,
         companyId, sixMonths,
       ),
@@ -891,7 +891,7 @@ export class BiReadingController {
                 (COALESCE(o."orderNumber",'') LIKE 'WEB-%') AS "webStore", false AS marketplace,
                 SUM(o."totalAmount")::float AS revenue,COUNT(*)::int AS orders
            FROM "SalesOrder" o JOIN "Customer" c ON c.id=o."customerId"
-          WHERE o."companyId"=$1 AND o."orderType"='COMMERCIAL' AND o.status::text<>'CANCELLED' AND o."orderedAt">=$2 AND ${NOT_INTERNAL}
+          WHERE o."companyId"=$1 AND o."orderType"='COMMERCIAL' AND o.status::text NOT IN ('CANCELLED','DRAFT') AND o."orderedAt">=$2 AND ${NOT_INTERNAL}
           GROUP BY 1,2,3
          UNION ALL
          SELECT NULL,false,false,true,SUM(COALESCE(moi."grossAmount",0))::float,COUNT(*)::int
@@ -904,20 +904,20 @@ export class BiReadingController {
       db.$queryRawUnsafe<Array<{ city: string | null; state: string | null; customerId: string; amount: number }>>(
         `SELECT c.city,c.state,o."customerId",SUM(o."totalAmount")::float AS amount
            FROM "SalesOrder" o JOIN "Customer" c ON c.id=o."customerId"
-          WHERE o."companyId"=$1 AND o."orderType"='COMMERCIAL' AND o.status::text<>'CANCELLED' AND o."orderedAt">=$2 AND ${NOT_INTERNAL}
+          WHERE o."companyId"=$1 AND o."orderType"='COMMERCIAL' AND o.status::text NOT IN ('CANCELLED','DRAFT') AND o."orderedAt">=$2 AND ${NOT_INTERNAL}
           GROUP BY c.city,c.state,o."customerId"`,
         companyId, since,
       ),
       db.$queryRawUnsafe<Array<{ dow: number; amount: number; orders: number }>>(
         `SELECT EXTRACT(DOW FROM (o."orderedAt" AT TIME ZONE 'UTC') AT TIME ZONE 'America/Sao_Paulo')::int AS dow,SUM(o."totalAmount")::float AS amount,COUNT(*)::int AS orders
-           FROM "SalesOrder" o WHERE o."companyId"=$1 AND o."orderType"='COMMERCIAL' AND o.status::text<>'CANCELLED' AND o."orderedAt">=$2 AND ${NOT_INTERNAL}
+           FROM "SalesOrder" o WHERE o."companyId"=$1 AND o."orderType"='COMMERCIAL' AND o.status::text NOT IN ('CANCELLED','DRAFT') AND o."orderedAt">=$2 AND ${NOT_INTERNAL}
           GROUP BY 1`,
         companyId, since,
       ),
       db.$queryRawUnsafe<Array<{ name: string; revenue: number; orders: number }>>(
         `SELECT COALESCE(sp.name,'Equipe Bispo') AS name,SUM(o."totalAmount")::float AS revenue,COUNT(*)::int AS orders
            FROM "SalesOrder" o LEFT JOIN "StorefrontPartner" sp ON sp.id=o."createdByStorefrontPartnerId"
-          WHERE o."companyId"=$1 AND o."orderType"='COMMERCIAL' AND o.status::text<>'CANCELLED' AND o."orderedAt">=$2 AND ${NOT_INTERNAL}
+          WHERE o."companyId"=$1 AND o."orderType"='COMMERCIAL' AND o.status::text NOT IN ('CANCELLED','DRAFT') AND o."orderedAt">=$2 AND ${NOT_INTERNAL}
           GROUP BY 1 ORDER BY 2 DESC`,
         companyId, since,
       ),

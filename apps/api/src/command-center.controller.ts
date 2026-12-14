@@ -108,21 +108,21 @@ export class CommandCenterController {
       db.$queryRawUnsafe<any[]>(
         `SELECT COALESCE(ch.name,'Sem canal') AS name,SUM(o."totalAmount")::float AS revenue,COUNT(*)::int AS orders
            FROM "SalesOrder" o LEFT JOIN "SalesChannel" ch ON ch.id=o."salesChannelId"
-          WHERE o."companyId"=$1 AND o."orderType"='COMMERCIAL' AND o.status::text<>'CANCELLED' AND o."orderedAt">=$2
+          WHERE o."companyId"=$1 AND o."orderType"='COMMERCIAL' AND o.status::text NOT IN ('CANCELLED','DRAFT') AND o."orderedAt">=$2
           GROUP BY 1 ORDER BY 2 DESC`,
         companyId, month.start,
       ),
       db.$queryRawUnsafe<any[]>(
         `SELECT c.name,SUM(o."totalAmount")::float AS revenue
            FROM "SalesOrder" o JOIN "Customer" c ON c.id=o."customerId"
-          WHERE o."companyId"=$1 AND o."orderType"='COMMERCIAL' AND o.status::text<>'CANCELLED' AND o."orderedAt">=$2
+          WHERE o."companyId"=$1 AND o."orderType"='COMMERCIAL' AND o.status::text NOT IN ('CANCELLED','DRAFT') AND o."orderedAt">=$2
           GROUP BY c.id,c.name ORDER BY 2 DESC LIMIT 1`,
         companyId, month.start,
       ),
       db.$queryRawUnsafe<any[]>(
         `SELECT o."customerId",c.name,array_agg(o."orderedAt" ORDER BY o."orderedAt") AS dates
            FROM "SalesOrder" o JOIN "Customer" c ON c.id=o."customerId"
-          WHERE o."companyId"=$1 AND o."orderType"='COMMERCIAL' AND o.status::text<>'CANCELLED' AND o."orderedAt">=$2
+          WHERE o."companyId"=$1 AND o."orderType"='COMMERCIAL' AND o.status::text NOT IN ('CANCELLED','DRAFT') AND o."orderedAt">=$2
           GROUP BY o."customerId",c.name HAVING COUNT(*)>=3`,
         companyId, yearAgo,
       ),
@@ -310,7 +310,7 @@ export class CommandCenterController {
               (COALESCE(o."orderNumber",'') LIKE 'WEB-%') AS "webStore", false AS marketplace,
               SUM(o."totalAmount")::float AS revenue,COUNT(*)::int AS orders
          FROM "SalesOrder" o JOIN "Customer" c ON c.id=o."customerId"
-        WHERE o."companyId"=$1 AND o."orderType"='COMMERCIAL' AND o.status::text<>'CANCELLED' AND o."orderedAt">=$2 AND ${NOT_INTERNAL}
+        WHERE o."companyId"=$1 AND o."orderType"='COMMERCIAL' AND o.status::text NOT IN ('CANCELLED','DRAFT') AND o."orderedAt">=$2 AND ${NOT_INTERNAL}
         GROUP BY 1,2,3,4
        UNION ALL
        SELECT ${day('COALESCE(moi."orderedAt",moi."firstSeenAt")')},NULL,false,false,true,SUM(COALESCE(moi."grossAmount",0))::float,COUNT(*)::int
@@ -335,7 +335,7 @@ export class CommandCenterController {
                 COUNT(*) FILTER (WHERE COALESCE(v."netWeightGrams",0)=0)::int AS unknown
            FROM "SalesOrderItem" i JOIN "SalesOrder" o ON o.id=i."salesOrderId" JOIN "Customer" c ON c.id=o."customerId"
            LEFT JOIN "ProductVariant" v ON v.id=i."productVariantId"
-          WHERE o."companyId"=$1 AND o."orderType"='COMMERCIAL' AND o.status::text<>'CANCELLED' AND o."orderedAt">=$2 AND ${NOT_INTERNAL}
+          WHERE o."companyId"=$1 AND o."orderType"='COMMERCIAL' AND o.status::text NOT IN ('CANCELLED','DRAFT') AND o."orderedAt">=$2 AND ${NOT_INTERNAL}
           GROUP BY 1`,
         actor.companyId, yearStart,
       ).catch(() => []),
@@ -415,7 +415,7 @@ export class CommandCenterController {
                 bool_or(COALESCE(o."orderNumber",'') LIKE 'WEB-%') AS "webStore",
                 COUNT(*)::int AS orders,SUM(o."totalAmount")::float AS revenue
            FROM "SalesOrder" o JOIN "Customer" c ON c.id=o."customerId"
-          WHERE o."companyId"=$1 AND o."orderType"='COMMERCIAL' AND o.status::text<>'CANCELLED' AND o."orderedAt">=$2 AND ${NOT_INTERNAL}
+          WHERE o."companyId"=$1 AND o."orderType"='COMMERCIAL' AND o.status::text NOT IN ('CANCELLED','DRAFT') AND o."orderedAt">=$2 AND ${NOT_INTERNAL}
           GROUP BY c.id,c.name,c.segment ORDER BY revenue DESC LIMIT 30`,
         actor.companyId, monthStart,
       ),
@@ -656,7 +656,7 @@ export class CommandCenterController {
                 (SELECT su.name FROM "StorefrontPartnerCustomer" sl JOIN "User" su ON su."storefrontPartnerId"=sl."partnerId"
                   WHERE sl."customerId"=o."customerId" AND su.role::text='SALES' ORDER BY su.name LIMIT 1) AS seller
            FROM "SalesOrder" o JOIN "Customer" c ON c.id=o."customerId" LEFT JOIN "SalesChannel" ch ON ch.id=o."salesChannelId"
-          WHERE o."companyId"=$1 AND o."orderType"='COMMERCIAL' AND o.status::text<>'CANCELLED' AND o."orderedAt">=$2 AND ${NOT_INTERNAL}`, c, panelFrom).catch(() => []),
+          WHERE o."companyId"=$1 AND o."orderType"='COMMERCIAL' AND o.status::text NOT IN ('CANCELLED','DRAFT') AND o."orderedAt">=$2 AND ${NOT_INTERNAL}`, c, panelFrom).catch(() => []),
       this.database.$queryRawUnsafe<Array<{ day: string; amount: number; provider: string }>>(
         `SELECT ${day('COALESCE(moi."orderedAt",moi."firstSeenAt")')} AS day,COALESCE(moi."grossAmount",0)::float AS amount,moi.provider::text AS provider
            FROM "MarketplaceOrderInbox" moi

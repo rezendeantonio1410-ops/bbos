@@ -43,7 +43,7 @@ export function loadSaleItems(db: Db, companyId: string, since: Date, until: Dat
            LEFT JOIN "Product" p ON p.id=v."productId"
            LEFT JOIN "Product" bp ON bp.id=COALESCE(p."baseCoffeeProductId",p.id)
            LEFT JOIN "ProductLine" line ON line.id=bp."productLineId"
-          WHERE o."companyId"=$1 AND o."orderType"='COMMERCIAL' AND o.status::text<>'CANCELLED'
+          WHERE o."companyId"=$1 AND o."orderType"='COMMERCIAL' AND o.status::text NOT IN ('CANCELLED','DRAFT')
             AND o."orderedAt">=$2 AND o."orderedAt"<$3 AND ${NOT_INTERNAL}`,
     companyId, since, until,
   );
@@ -54,7 +54,7 @@ export function loadCustomerOrders(db: Db, companyId: string, since: Date) {
   return db.$queryRawUnsafe<CustomerOrderRow[]>(
         `SELECT o."customerId",c.name,c.phone,o."orderedAt",o."totalAmount"::float AS amount
            FROM "SalesOrder" o JOIN "Customer" c ON c.id=o."customerId"
-          WHERE o."companyId"=$1 AND o."orderType"='COMMERCIAL' AND o.status::text<>'CANCELLED'
+          WHERE o."companyId"=$1 AND o."orderType"='COMMERCIAL' AND o.status::text NOT IN ('CANCELLED','DRAFT')
             AND o."orderedAt">=$2 AND ${NOT_INTERNAL}`,
     companyId, since,
   );
