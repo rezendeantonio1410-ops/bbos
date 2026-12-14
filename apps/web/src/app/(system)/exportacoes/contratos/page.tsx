@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { useSearchParams } from "next/navigation";
-import { Pencil, Plus } from "lucide-react";
+import { FileText, Pencil, Plus } from "lucide-react";
 import { CONTRACT_STATUS_LABEL, CURRENCIES, INCOTERMS, PRICE_UNIT_LABEL, SEA_ONLY_INCOTERMS, exportsApi, flag, freightClause, type FreightTerms } from "@/lib/exports";
 import { ErrorNote, Field, Sheet, buttonClass, cardClass, inputClass, primaryClass } from "@/components/exports-ui";
 
@@ -112,6 +112,11 @@ function ContractsInner() {
               )}
             </div>
             <div className="flex items-center gap-2">
+            {c.status !== "CANCELLED" && (
+              <a href={`/exportacoes/contratos/${encodeURIComponent(c.id)}/documento`} aria-label={`Contrato ${c.code} para enviar`} title="Contrato para imprimir ou enviar" className={buttonClass}>
+                <FileText size={14} /> Contrato
+              </a>
+            )}
             {c.status !== "CANCELLED" && (
               <button type="button" aria-label={`Editar contrato ${c.code}`} title="Editar contrato" className={buttonClass} onClick={() => setCreating({
                 id: c.id, buyerId: c.buyerId, product: c.product, quantityKg: String(c.quantityKg),

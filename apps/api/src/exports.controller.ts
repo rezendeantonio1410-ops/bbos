@@ -10,9 +10,12 @@ import {
   Patch,
   Put,
   Post,
+  Query,
   Req,
   UnauthorizedException,
 } from "@nestjs/common";
+import { contractShareToken, validContractShareToken } from "./contract-share-token";
+import { publicAppUrl } from "./public-app-url";
 import { prisma } from "@bbos/database";
 import { AuthService } from "./auth.service";
 import { SampleTrackingService } from "./sample-tracking.service";
@@ -326,6 +329,48 @@ export class ExportsController {
     const rows = await this.db.$queryRawUnsafe(
       `SELECT ${CONTRACT_COLUMNS} FROM "ExportContract" c JOIN "ExportBuyer" b ON b.id=c."buyerId" ${CONTRACT_ORDER_JOIN} WHERE c.id=$1`, id);
     return rows[0];
+  }
+
+  /** Tudo que o documento do contrato (para enviar ao cliente) precisa, com o link para o cliente. */
+  @Get("contracts/:id/document")
+  async contractDocument(@Param("id") id: string, @Req() request: any) {
+    const actor = await this.actor(request);
+    const document = await this.loadContractDocument(id, actor.companyId);
+    const token = contractShareToken(id);
+    return {
+      ...document,
+      shareUrl: token ? `${publicAppUrl()}/contrato/${id}?token=${encodeURIComponent(token)}` : null,
+    };
+  }
+
+  /** O cliente abre o contrato pelo link (WhatsApp ou e-mail), sem login. */
+  @Get("public/contracts/:id")
+  async publicContractDocument(@Param("id") id: string, @Query("token") token: string) {
+    if (!validContractShareToken(id, String(token ?? ""))) throw new UnauthorizedException("Link do contrato inválido.");
+    const rows = await this.db.$queryRawUnsafe(`SELECT "companyId",status FROM "ExportContract" WHERE id=$1`, id);
+    if (!rows[0] || rows[0].status === "CANCELLED") throw new NotFoundException("Contrato não encontrado.");
+    const document = await this.loadContractDocument(id, rows[0].companyId);
+    delete document.buyerPhone;
+    delete document.buyerEmail;
+    return document;
+  }
+
+  private async loadContractDocument(id: string, companyId: string) {
+    const rows = await this.db.$queryRawUnsafe(
+      `SELECT ${CONTRACT_COLUMNS},b.address AS "buyerAddress",b.city AS "buyerCity",b."taxId" AS "buyerTaxId",
+              b."contactName" AS "buyerContact",b."legalRepresentative" AS "buyerRepresentative",
+              b.phone AS "buyerPhone",b.email AS "buyerEmail",
+              co.name AS "sellerName",co."taxId" AS "sellerTaxId",
+              o.freight::float AS "orderFreight",o.currency AS "orderCurrency",o."paymentTermsSnapshot" AS "paymentTerms",
+              o."freightResponsibility" AS "freightResponsibility",o.incoterm AS "orderIncoterm",
+              o."incotermLocation" AS "incotermLocation",o."channelPayload"->'exportShipment' AS "exportShipment"
+         FROM "ExportContract" c JOIN "ExportBuyer" b ON b.id=c."buyerId" ${CONTRACT_ORDER_JOIN}
+         JOIN "Company" co ON co.id=c."companyId"
+         LEFT JOIN "SalesOrder" o ON o.id=so.id
+        WHERE c.id=$1 AND c."companyId"=$2`,
+      id, companyId);
+    if (!rows[0]) throw new NotFoundException("Contrato não encontrado.");
+    return rows[0] as Record<string, unknown>;
   }
 
   /** Editar o contrato (café, quantidade, preço, Incoterm, embarque e observações). */
