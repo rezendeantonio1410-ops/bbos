@@ -53,7 +53,7 @@ export default function ExportContractDocumentPage() {
         </Link>
         {data && (
           <div className="flex flex-wrap gap-2">
-            <button type="button" onClick={() => window.print()} className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-stone-300 bg-white px-4 text-sm font-bold text-stone-800 hover:bg-stone-50">
+            <button type="button" onClick={() => (data.shareUrl ? window.open(`${data.shareUrl}&print=1`, "_blank") : window.print())} className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-stone-300 bg-white px-4 text-sm font-bold text-stone-800 hover:bg-stone-50">
               <Printer size={15} /> Imprimir ou salvar PDF
             </button>
             <button type="button" disabled={!data.shareUrl} onClick={() => void copy()} className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-stone-300 bg-white px-4 text-sm font-bold text-stone-800 hover:bg-stone-50 disabled:opacity-50">

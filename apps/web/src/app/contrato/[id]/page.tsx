@@ -22,12 +22,13 @@ export default function SharedContractPage() {
         const payload = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(payload.message || "Contract not available · Contrato indisponível.");
         setData(payload);
+        if (new URLSearchParams(window.location.search).get("print") === "1") setTimeout(() => window.print(), 400);
       })
       .catch((reason) => setError(reason instanceof Error ? reason.message : "Contract not available · Contrato indisponível."));
   }, [id]);
 
   return (
-    <main className="min-h-screen bg-[#F5F3EE] px-0 py-6 sm:px-4 sm:py-10">
+    <main className="min-h-screen bg-[#F5F3EE] px-0 py-6 sm:px-4 sm:py-10 print:min-h-0 print:bg-white print:p-0">
       {data && (
         <div className="mx-auto mb-4 flex max-w-[794px] justify-end px-4 sm:px-0 print:hidden">
           <button type="button" onClick={() => window.print()} className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-stone-900 px-4 text-sm font-bold text-white">
@@ -37,7 +38,7 @@ export default function SharedContractPage() {
       )}
       {error && <p role="alert" className="mx-auto max-w-md rounded-2xl bg-white p-6 text-center text-sm text-red-700">{error}</p>}
       {!data && !error && <p className="text-center text-sm text-stone-500">Loading · Carregando…</p>}
-      {data && <div className="mx-auto max-w-[794px] shadow-sm"><ExportContractDocument data={data} /></div>}
+      {data && <div className="mx-auto max-w-[794px] shadow-sm print:max-w-none print:shadow-none"><ExportContractDocument data={data} /></div>}
     </main>
   );
 }
