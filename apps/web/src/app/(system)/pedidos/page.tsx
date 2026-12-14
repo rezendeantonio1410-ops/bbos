@@ -31,6 +31,7 @@ import { getApiBaseUrl } from "@/lib/api-url";
 import { LineProductPicker } from "@/components/line-product-picker";
 import { OrderBillingPdfButton } from "@/components/order-billing-pdf-button";
 import { OrderDeliveryDateChange } from "@/components/order-delivery-date-change";
+import { OrderExportTracking } from "@/components/order-export-tracking";
 import { OrderDueDateChange } from "@/components/order-due-date-change";
 import { OrderPdfLink } from "@/components/order-pdf-link";
 import { OrderInvoiceEmail } from "@/components/order-invoice-email";
@@ -282,6 +283,15 @@ type Order = {
   customerReference?: string | null;
   incoterm?: string | null;
   incotermLocation?: string | null;
+  channelPayload?: {
+    exportShipment?: {
+      mode?: string;
+      modeLabel?: string;
+      origin?: string;
+      destination?: string;
+      trackingCode?: string | null;
+    };
+  } | null;
   currency?: string | null;
   customsDeclaredValue?: string | number | null;
   notes?: string | null;
@@ -1797,6 +1807,7 @@ function NewOrder({
   const [exportMode, setExportMode] = useState<ExportMode | "">("");
   const [exportOrigin, setExportOrigin] = useState("");
   const [exportDestination, setExportDestination] = useState("");
+  const [exportTrackingCode, setExportTrackingCode] = useState("");
   const incotermLocation = incoterm
     ? (incotermNamesOrigin(incoterm) ? exportOrigin : exportDestination).trim()
     : "";
@@ -2562,9 +2573,9 @@ function NewOrder({
         incoterm: isExport ? incoterm : undefined,
         incotermLocation: isExport ? incotermLocation : undefined,
         exportMode: isExport ? exportMode : undefined,
-        exportRoute: isExport
-          ? `${exportModeLabel} · ${exportOrigin.trim()} → ${exportDestination.trim()}`
-          : undefined,
+        exportOrigin: isExport ? exportOrigin.trim() : undefined,
+        exportDestination: isExport ? exportDestination.trim() : undefined,
+        exportTrackingCode: isExport ? exportTrackingCode.trim() || undefined : undefined,
         currency: isExport ? orderCurrency : undefined,
         exchangeRateToBrl:
           isExport && orderCurrency !== "BRL"
@@ -3864,6 +3875,14 @@ function NewOrder({
                         value={exportDestination}
                         onChange={(event) => setExportDestination(event.target.value)}
                         placeholder={EXPORT_MODES.find((mode) => mode.value === exportMode)?.destination ?? "Escolha o transporte"}
+                      />
+                    </Field>
+                    <Field label="Código de rastreio · opcional">
+                      <input
+                        value={exportTrackingCode}
+                        maxLength={60}
+                        onChange={(event) => setExportTrackingCode(event.target.value)}
+                        placeholder="AWB ou código da transportadora · pode informar depois"
                       />
                     </Field>
                     <Field label="Incoterm">
@@ -5538,6 +5557,19 @@ function OrderDrawer({
                   {order.carrierName && <SapField label="Transportadora" value={order.carrierName} />}
                   {order.customerReference && <SapField label="Referência" value={order.customerReference} />}
                   {order.incoterm && <SapField label="Incoterm" value={`${order.incoterm}${order.incotermLocation ? ` · ${order.incotermLocation}` : ""}`} />}
+                  {order.channelPayload?.exportShipment && (
+                    <>
+                      <SapField label="Transporte" value={order.channelPayload.exportShipment.modeLabel ?? "—"} />
+                      <SapField label="Origem" value={order.channelPayload.exportShipment.origin ?? "—"} />
+                      <SapField label="Destino" value={order.channelPayload.exportShipment.destination ?? "—"} />
+                      <SapField label="Rastreio" value={order.channelPayload.exportShipment.trackingCode || "ainda não informado"} />
+                      {canOperate && order.status !== "CANCELLED" && (
+                        <div className="mt-1 pl-[104px]">
+                          <OrderExportTracking orderId={order.id} current={order.channelPayload.exportShipment.trackingCode ?? null} onDone={onChanged} />
+                        </div>
+                      )}
+                    </>
+                  )}
                   {order.broker && (
                     <SapField
                       label="Corretor"
