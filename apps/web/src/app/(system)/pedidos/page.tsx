@@ -116,8 +116,11 @@ const INCOTERM_HINT: Record<string, string> = {
 };
 /** E e F: o local nomeado é a origem. C e D: é o destino. */
 const incotermNamesOrigin = (term: string) => /^(EXW|FCA|FAS|FOB)$/.test(term);
-const incotermsForMode = (mode: ExportMode | "") =>
-  mode === "SEA" ? [...ANY_MODE_INCOTERMS.slice(0, 2), ...SEA_ONLY_INCOTERMS, ...ANY_MODE_INCOTERMS.slice(2)] : ANY_MODE_INCOTERMS;
+// Todos os termos ficam disponíveis (o contrato pode exigir CIF no aéreo);
+// FAS/FOB/CFR/CIF fora do marítimo só geram aviso.
+const incotermsForMode = (_mode: ExportMode | "") =>
+  [...ANY_MODE_INCOTERMS.slice(0, 2), ...SEA_ONLY_INCOTERMS, ...ANY_MODE_INCOTERMS.slice(2)];
+const SEA_EQUIVALENT: Record<string, string> = { FAS: "FCA", FOB: "FCA", CFR: "CPT", CIF: "CIP" };
 
 const freightLabels: Record<string, string> = {
   BISPO: "Frete negociado pela Bispo",
@@ -3854,7 +3857,6 @@ function NewOrder({
                             aria-pressed={exportMode === mode.value}
                             onClick={() => {
                               setExportMode(mode.value);
-                              if (incoterm && !incotermsForMode(mode.value).includes(incoterm)) setIncoterm("");
                             }}
                             className={`rounded-xl border px-3 py-2.5 text-xs font-bold transition ${exportMode === mode.value ? "border-emerald-800 bg-emerald-50 text-stone-900 ring-1 ring-emerald-800" : "border-stone-200 bg-white text-stone-700 hover:border-stone-400"}`}
                           >
@@ -3896,16 +3898,17 @@ function NewOrder({
                           <option key={term} value={term}>{term}</option>
                         ))}
                       </select>
-                      {incoterm ? (
+                      {incoterm && (
                         <small className="mt-1 block text-[9px] font-normal leading-4 text-stone-500">
                           {INCOTERM_HINT[incoterm]}
                           {incotermLocation ? ` Fica: ${incoterm} ${incotermLocation}.` : ""}
                         </small>
-                      ) : exportMode && exportMode !== "SEA" ? (
-                        <small className="mt-1 block text-[9px] font-normal leading-4 text-stone-500">
-                          FOB e CIF valem só para navio. No {exportModeLabel.toLowerCase()}, use FCA no lugar de FOB e CIP no lugar de CIF.
+                      )}
+                      {incoterm && exportMode && exportMode !== "SEA" && SEA_EQUIVALENT[incoterm] && (
+                        <small className="mt-1 block text-[9px] font-semibold leading-4 text-amber-700">
+                          {incoterm} é termo marítimo nas Incoterms 2020; no {exportModeLabel.toLowerCase()} o equivalente é {SEA_EQUIVALENT[incoterm]}. Pode usar {incoterm} se o contrato pede.
                         </small>
-                      ) : null}
+                      )}
                     </Field>
                     <Field label="Moeda da tabela">
                       <input value={orderCurrency} readOnly />

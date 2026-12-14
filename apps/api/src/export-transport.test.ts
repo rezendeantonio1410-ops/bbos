@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { parseTrackingCode, resolveExportShipment } from "./export-transport";
+import { incotermModeWarning, parseTrackingCode, resolveExportShipment } from "./export-transport";
 
 test("air shipment keeps origin, destination and tracking separate", () => {
   assert.deepEqual(
@@ -9,10 +9,13 @@ test("air shipment keeps origin, destination and tracking separate", () => {
   );
 });
 
-test("air shipment rejects sea-only terms and suggests the right one", () => {
+test("air shipment accepts CIF when the contract requires it, with a warning", () => {
   const base = { origin: "A", destination: "B" };
-  assert.throws(() => resolveExportShipment({ ...base, mode: "AIR", incoterm: "CIF" }), /use CIP/);
-  assert.throws(() => resolveExportShipment({ ...base, mode: "ROAD", incoterm: "FOB" }), /use FCA/);
+  assert.equal(resolveExportShipment({ ...base, mode: "AIR", incoterm: "CIF" })?.mode, "AIR");
+  assert.match(incotermModeWarning("AIR", "CIF") ?? "", /equivalente é CIP/);
+  assert.match(incotermModeWarning("ROAD", "FOB") ?? "", /equivalente é FCA/);
+  assert.equal(incotermModeWarning("SEA", "CIF"), null);
+  assert.equal(incotermModeWarning("AIR", "CIP"), null);
 });
 
 test("sea shipment accepts CIF and FOB", () => {
