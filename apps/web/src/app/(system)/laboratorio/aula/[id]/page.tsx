@@ -5,20 +5,18 @@ import { createPortal } from "react-dom";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { ChevronLeft, ChevronRight, Eye, EyeOff, Maximize2, X } from "lucide-react";
-import { StageIllustration } from "@/components/cupping-class-illustrations";
-import { CityBoard, CoffeeDot, MiniHistogram, NoteImage, coffeeColor } from "@/components/cupping-class-ui";
-import { CUPS, MIX_EXPERIMENTS, STAGES, TASTE_LABEL, coffeeLabel, noteOf } from "@/lib/cupping-class";
-import { HowtoResult, KitChecklist, LikingResult, Welcome, MixesResult, ModulationCards, TastesResult, UmamiCard, type HowtoAgg, type LikingAgg, type MixesAgg, type TastesAgg } from "@/components/cupping-class-appreciation";
+import { CodeBadge, NotesResult, SlideView, type NotesAgg } from "@/components/cupping-class-notes";
+import { CityBoard, CoffeeDot } from "@/components/cupping-class-ui";
+import { CUPS, MIX_EXPERIMENTS, STAGES, TASTE_LABEL, coffeeLabel, roundCodes } from "@/lib/cupping-class";
+import { MixesResult, ModulationCards, TastesResult, UmamiCard, type MixesAgg, type TastesAgg } from "@/components/cupping-class-appreciation";
 
 type Coffee = { code: string; name?: string; origin?: string; process?: string; notes?: string };
-type StageRes = { code: string; n: number; mean: number | null; histogram: number[]; divided: boolean; descriptors: Array<{ key: string; count: number; pct: number }> };
-type RankRes = { code: string; firsts: number; firstPct: number; meanRank: number | null };
 type Live = {
   id: string; code: string; status: string; title: string; coffees: Coffee[];
   live: { stage: number; reveal: boolean; revealCoffees: boolean; stageStartedAt?: string };
   publicUrl: string; qrCodeDataUrl: string | null; participants: number; answeredByStage: number[];
   cities: Array<{ label: string; count: number }>;
-  result: { stage: string; answered: number; coffees?: Array<StageRes | RankRes> } | null;
+  result: { stage: string; answered: number } | null;
 };
 
 const FINAL = STAGES.length;
@@ -77,26 +75,17 @@ export default function ConduzirAulaPage() {
 
   const body = (big: boolean) => (
     <>
-      {stage < 0 && <div className="mb-6"><Welcome big={big} /></div>}
-      {stage < 0 && (
-        <div className={`grid items-center gap-6 ${big ? "md:grid-cols-[420px_1fr]" : "md:grid-cols-[260px_1fr]"}`}>
-          {data.qrCodeDataUrl && <img src={data.qrCodeDataUrl} alt="QR da aula" className="w-full rounded-2xl border border-stone-200 bg-white p-2" />}
-          <div>
-            <p className={`font-bold ${big ? "text-5xl" : "text-2xl"}`}>Aponte a câmera para entrar</p>
-            <p className={`mt-2 break-all text-[#0a6ed1] ${big ? "text-2xl" : "text-sm"}`}>{data.publicUrl}</p>
-            <p className={`mt-4 ${big ? "text-3xl" : "text-lg"}`}><b>{data.participants}</b> {data.participants === 1 ? "pessoa na sala" : "pessoas na sala"}</p>
-            {!big && <button onClick={() => void navigator.clipboard?.writeText(data.publicUrl)} className="mt-3 rounded-xl border border-stone-200 px-3 py-2 text-sm font-bold">Copiar link para o chat</button>}
-            <CityBoard cities={data.cities} big={big} />
-          </div>
-          <div className="md:col-span-2"><KitChecklist coffees={data.coffees} big={big} /></div>
-        </div>
-      )}
+      {stage < 0 && <LobbyScreen data={data} big={big} onStart={open ? () => void setState({ stage: 0 }) : undefined} />}
       {content && (
         <div>
-          <p className={`font-bold uppercase tracking-[.12em] text-[#e76500] ${big ? "text-lg" : "text-[12px]"}`}>{content.subtitle}</p>
-          <h2 className={`font-bold ${big ? "text-5xl" : "text-2xl"}`}>{content.title}</h2>
-          <p className={`mt-2 rounded-xl bg-[#fff4e5] text-[#5c3300] ${big ? "p-4 text-2xl" : "p-3 text-sm"}`}><b>Em palavras simples:</b> {content.simple}</p>
-          {content.image ? <div className={`mt-3 rounded-2xl bg-cover bg-center ${big ? "h-64" : "h-36"}`} style={{ backgroundImage: `url(${content.image})` }} /> : <div className={`${big ? "max-w-3xl" : "max-w-xl"} [&>*]:mt-3`}><StageIllustration stage={content.key} /></div>}
+          {!(big && content.slide) && (
+            <>
+              <p className={`font-bold uppercase tracking-[.12em] text-[#e76500] ${big ? "text-lg" : "text-[12px]"}`}>{content.subtitle}</p>
+              <h2 className={`font-bold ${big ? "text-5xl" : "text-2xl"}`}>{content.title}</h2>
+              <p className={`mt-2 rounded-xl bg-[#fff4e5] text-[#5c3300] ${big ? "p-4 text-2xl" : "p-3 text-sm"}`}><b>Em palavras simples:</b> {content.simple}</p>
+            </>
+          )}
+          {content.slide && <div className={big ? "mx-auto max-w-[calc((100vh-140px)*16/9)]" : "mt-3"}><SlideView src={content.slide} alt={content.title} /></div>}
           {content.kind === "tastes" && (
             <div className={`mt-3 grid items-start gap-3 ${big ? "grid-cols-[3fr_2fr]" : "lg:grid-cols-[2fr_1fr]"}`}>
               <div className="grid grid-cols-4 items-start gap-2">{CUPS.map((cup) => <div key={cup.n} className={`rounded-2xl border-2 text-center ${big ? "p-4" : "p-2"}`} style={{ borderColor: `${cup.color}66` }}><span className={`mx-auto grid place-items-center rounded-full font-extrabold text-white ${big ? "h-16 w-16 text-3xl" : "h-9 w-9"}`} style={{ background: cup.color }}>{cup.n}</span><b className={`mt-1 block ${big ? "text-2xl" : "text-sm"}`}>{TASTE_LABEL[cup.taste]} {cup.emoji}</b><span className={`block text-stone-500 ${big ? "text-lg" : "text-[11px]"}`}>{cup.label}</span></div>)}</div>
@@ -110,20 +99,30 @@ export default function ConduzirAulaPage() {
             <div className="mt-2"><ModulationCards big={big} revealAll={data.live.reveal} /></div>
             </>
           )}
-          {!(big && data.live.reveal) && <div className={`mt-3 grid gap-2 ${big ? "grid-cols-3 text-2xl" : "grid-cols-3 text-sm"}`}>{content.steps.map((s, i) => <div key={s} className="rounded-xl bg-stone-50 p-3"><b className="block">{i + 1}</b>{s}</div>)}</div>}
-          {!big && <p className="mt-3 rounded-xl bg-[#fff4e5] p-3 text-sm text-[#8a4b00]"><b>Sua dica:</b> {content.hostTip}</p>}
-          {content.key === "acidity" && (data.live.reveal || big) && (
-            <div className={`mt-3 grid gap-2 ${big ? "grid-cols-3" : "grid-cols-2 lg:grid-cols-3"}`}>{content.notes.map((n) => <div key={n.key} className="flex items-center gap-2 rounded-xl border border-stone-200 p-2"><NoteImage note={n} size={big ? 56 : 34} /><p className={big ? "text-lg" : "text-[12.5px]"}><b>{n.label}.</b> {n.hint}</p></div>)}</div>
+          {content.kind === "notes" && !(big && data.live.reveal) && (
+            <div className={`mt-4 flex flex-wrap items-center gap-4 ${big ? "text-3xl" : "text-base"}`}>
+              {roundCodes(content.key, data.coffees.map((c) => c.code)).map((code) => <span key={code} className="flex items-center gap-2 font-bold"><CodeBadge code={code} size={big ? 72 : 40} />{coffeeLabel(data.coffees, code)}</span>)}
+              <span className="text-stone-500">No celular: <b>sabor</b>, <b>acidez</b> e <b>final</b> de cada café.</span>
+            </div>
           )}
+          {!content.slide && !(big && data.live.reveal) && <div className={`mt-3 grid gap-2 ${big ? "grid-cols-3 text-2xl" : "grid-cols-3 text-sm"}`}>{content.steps.map((s, i) => <div key={s} className="rounded-xl bg-stone-50 p-3"><b className="block">{i + 1}</b>{s}</div>)}</div>}
+          {!big && <p className="mt-3 rounded-xl bg-[#fff4e5] p-3 text-sm text-[#8a4b00]">{content.host && <b>Conduz: {content.host}. </b>}<b>Sua dica:</b> {content.hostTip}</p>}
           {(!big || data.live.reveal) && data.result && <Results data={data} big={big} />}
         </div>
       )}
-      {stage >= FINAL && <p className={big ? "text-4xl font-bold" : "text-lg"}>A turma está vendo o perfil e pode abrir o <b>relatório da aula</b>. {data.answeredByStage[FINAL - 1] ?? 0} de {data.participants} montaram o ranking.</p>}
+      {stage >= FINAL && <p className={big ? "text-4xl font-bold" : "text-lg"}>A turma está vendo a <b>roda dos sabores</b> e pode abrir o <b>relatório da aula</b>. {data.answeredByStage[FINAL - 1] ?? 0} de {data.participants} anotaram a rodada 2.</p>}
     </>
   );
 
   if (screen) {
     // Portal no <body>: o telão cobre todo o sistema, sem nada aparecendo por trás.
+    if (stage < 0) return createPortal(
+      <div className="fixed inset-0 z-[1000] grid place-items-center" style={{ background: "#faf7f2" }}>
+        <LobbyScreen data={data} big onStart={open ? () => void setState({ stage: 0 }) : undefined} />
+        <button onClick={() => setScreen(false)} className="fixed right-3 top-3 rounded-xl bg-white/80 p-2 opacity-30 hover:opacity-100" aria-label="Sair do telão"><X /></button>
+      </div>,
+      document.body,
+    );
     return createPortal(
       <div className="fixed inset-0 z-[1000] overflow-auto p-8 text-[#1d2d3e]" style={{ background: "#ffffff" }}>
         <div className="mb-6 flex items-center justify-between">
@@ -183,32 +182,47 @@ function Kpi({ value, label }: { value: string | number; label: string }) {
 
 function Results({ data, big }: { data: Live; big: boolean }) {
   const r = data.result!;
-  const content = STAGES[data.live.stage]!;
   const label = (code: string) => coffeeLabel(data.coffees, code);
   const box = (node: React.ReactNode) => <div className={big ? "mt-6" : "mt-4 rounded-2xl border-2 border-[#e76500] p-3"}>{node}</div>;
   if (r.stage === "tastes") return box(<TastesResult agg={r as unknown as TastesAgg} big={big} />);
   if (r.stage === "mixes") return box(<MixesResult agg={r as unknown as MixesAgg} big={big} />);
-  if (r.stage === "liking") return box(<LikingResult agg={r as unknown as LikingAgg} label={label} big={big} />);
-  if (r.stage === "howto") return box(<HowtoResult agg={r as unknown as HowtoAgg} label={label} big={big} />);
-  if (r.stage === "favorite") {
-    const rows = ((r.coffees ?? []) as RankRes[]).slice().sort((a, b) => b.firsts - a.firsts);
-    return (
-      <div className="mt-4 space-y-2">{rows.map((c) => <div key={c.code} className={`flex items-center gap-3 ${big ? "text-2xl" : "text-sm"}`}><CoffeeDot code={c.code} size={big ? 44 : 26} /><span className={big ? "w-48 truncate" : "w-28 truncate"}>{coffeeLabel(data.coffees, c.code)}</span><span className="h-4 flex-1 rounded bg-stone-100"><span className="block h-4 rounded" style={{ width: `${c.firstPct}%`, background: coffeeColor(c.code) }} /></span><b className="w-16 text-right">{c.firstPct}%</b><span className="w-32 text-stone-500">posição média {c.meanRank ?? "—"}</span></div>)}</div>
-    );
-  }
+  if (r.stage === "notes1" || r.stage === "notes2") return box(<><p className={`mb-3 font-bold ${big ? "text-4xl" : "text-sm"}`}>O que a turma sentiu · {r.answered} anotaram</p><NotesResult agg={r as unknown as NotesAgg} label={label} big={big} /></>);
+  return null;
+}
+
+/** Sala de espera: 3 telas aprovadas que se revezam, com QR, link e contagem ao vivo por cima. */
+const LOBBY_SLIDES = [
+  { src: "/aula/lobby-quem-somos.jpg", alt: "Quem somos: José e Suzi" },
+  { src: "/aula/lobby-jose.jpg", alt: "José Rezende, o instrutor" },
+  { src: "/aula/lobby-mesa.jpg", alt: "Prepare sua mesa" },
+];
+
+function LobbyScreen({ data, big, onStart }: { data: Live; big: boolean; onStart?: () => void }) {
+  const [i, setI] = useState(0);
+  useEffect(() => { const t = setInterval(() => setI((v) => (v + 1) % LOBBY_SLIDES.length), 12000); return () => clearInterval(t); }, []);
+  const slide = LOBBY_SLIDES[i]!;
+  // A faixa de baixo ocupa 96 de 1080 px do slide; a barra ao vivo é desenhada por cima dela.
   return (
-    <div className={`mt-4 grid gap-3 ${data.coffees.length > 4 ? "md:grid-cols-3" : "md:grid-cols-4"} sm:grid-cols-2`}>
-      {((r.coffees ?? []) as StageRes[]).map((c) => {
-        return (
-          <div key={c.code} className="rounded-xl border border-stone-200 p-3">
-            <div className={`flex items-center gap-2 font-bold ${big ? "text-2xl" : ""}`}><CoffeeDot code={c.code} size={big ? 36 : 24} />{coffeeLabel(data.coffees, c.code)}</div>
-            <p className={`mt-1 text-stone-500 ${big ? "text-lg" : "text-xs"}`}>média {c.mean ?? "—"} · {c.n} respostas</p>
-            <div className="mt-2"><MiniHistogram histogram={c.histogram} color={coffeeColor(c.code)} labels={content.scale} /></div>
-            <div className="mt-2 space-y-1">{c.descriptors.slice(0, big ? 3 : 4).map((d) => <div key={d.key} className={`flex items-center gap-2 ${big ? "text-lg" : "text-[12.5px]"}`}><NoteImage note={noteOf(d.key)} size={big ? 30 : 20} /><span className="flex-1 truncate">{noteOf(d.key).label}</span><b>{d.pct}%</b></div>)}</div>
-            {c.divided && <p className={`mt-2 text-[#e76500] ${big ? "text-lg" : "text-xs"}`}>⚠ turma dividida: bom momento para explicar</p>}
+    <div className={big ? "mx-auto w-full max-w-[calc(100vh*16/9)]" : ""}>
+      <div className={`relative overflow-hidden ${big ? "" : "rounded-2xl border border-stone-200"}`} style={{ containerType: "inline-size" }}>
+        <img src={slide.src} alt={slide.alt} className="block aspect-video w-full object-cover" />
+        <div className="absolute inset-x-0 bottom-0 flex items-center" style={{ background: "#ffffff", height: "5cqw", gap: "1.15cqw", padding: "0 2.1cqw", borderTop: "1px solid #eee" }}>
+          {data.qrCodeDataUrl && <img src={data.qrCodeDataUrl} alt="QR da aula" style={{ width: "3.75cqw", height: "3.75cqw" }} />}
+          <div className="min-w-0 flex-1 leading-tight" style={{ fontSize: "1.15cqw" }}>
+            <p>Aponte a câmera ou entre em <b className="text-[#0a6ed1]">{data.publicUrl.replace(/^https?:\/\//, "")}</b></p>
+            <p className="text-stone-500" style={{ fontSize: "0.95cqw" }}>Confira seu kit: {data.coffees.length} cafés moídos, filtros drip, copinhos e sachês</p>
           </div>
-        );
-      })}
+          <div className="flex" style={{ gap: "0.5cqw" }}>{LOBBY_SLIDES.map((s, j) => <button key={s.src} type="button" onClick={() => setI(j)} aria-label={`Tela ${j + 1}`} className="rounded-full" style={{ width: "0.7cqw", height: "0.7cqw", background: j === i ? "#1d2d3e" : "#d6d0c6" }} />)}</div>
+          <span className="whitespace-nowrap font-bold text-[#bb0000]" style={{ fontSize: "1.15cqw" }}>● AO VIVO · {data.participants} na sala</span>
+          {onStart && <button type="button" onClick={onStart} className="whitespace-nowrap rounded-xl font-bold text-white" style={{ background: "#0b3d2e", fontSize: "1.15cqw", padding: "0.6cqw 1.4cqw" }}>Começar a aula ›</button>}
+        </div>
+      </div>
+      {!big && (
+        <div className="mt-3 flex flex-wrap items-start gap-4">
+          <button onClick={() => void navigator.clipboard?.writeText(data.publicUrl)} className="rounded-xl border border-stone-200 px-3 py-2 text-sm font-bold">Copiar link para o chat</button>
+          <div className="min-w-[240px] flex-1"><CityBoard cities={data.cities} /></div>
+        </div>
+      )}
     </div>
   );
 }

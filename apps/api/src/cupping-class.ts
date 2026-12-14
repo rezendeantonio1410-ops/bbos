@@ -8,28 +8,46 @@
 
 export const CLASS_FORMAT = "GUIDED_V1";
 
+/**
+ * Roteiro da aula (dez/2026): teoria e demonstrações no telão (slides, sem
+ * resposta), prática dos sabores básicos e, no fim, a prova dos cafés passados
+ * no drip, 2 de cada vez, com anotações livres de sabor, acidez e final.
+ * Sem notas e sem formato de cupping.
+ */
 export const CLASS_STAGES = [
+  { key: "brain", kind: "slide" },
   { key: "tastes", kind: "tastes" },
   { key: "mixes", kind: "mixes" },
-  { key: "fragrance", kind: "aroma" },
-  { key: "aroma", kind: "aroma" },
-  { key: "flavor", kind: "aroma" },
-  { key: "acidity", kind: "acidity" },
-  { key: "sweetness", kind: "sweetness" },
-  { key: "body", kind: "body" },
-  { key: "aftertaste", kind: "aroma" },
-  { key: "liking", kind: "liking" },
-  { key: "howto", kind: "howto" },
-  { key: "favorite", kind: "ranking" },
+  { key: "acids", kind: "slide" },
+  { key: "history", kind: "slide" },
+  { key: "extraction", kind: "slide" },
+  { key: "drip", kind: "slide" },
+  { key: "notes1", kind: "notes" },
+  { key: "notes2", kind: "notes" },
 ] as const;
 export type StageKey = (typeof CLASS_STAGES)[number]["key"];
 export const STAGE_KEYS = CLASS_STAGES.map((stage) => stage.key) as StageKey[];
 /** Etapas de prova sensorial (força 1-5 + notas + anotação). */
 export const SENSORY_KEYS = ["fragrance", "aroma", "flavor", "acidity", "sweetness", "body", "aftertaste"] as const;
 export type TasteStage = (typeof SENSORY_KEYS)[number];
-/** -1 = sala de espera; 0..11 = etapas; 12 = encerramento com o resumo pessoal. */
+/** -1 = sala de espera; 0..FINAL-1 = etapas; FINAL = encerramento com o resumo pessoal. */
 export const LOBBY = -1;
 export const FINAL = CLASS_STAGES.length;
+
+/** Aulas criadas com o roteiro antigo (mais etapas) não passam do encerramento. */
+export function clampLive<T extends { stage: number }>(live: T): T {
+  return live.stage > FINAL ? { ...live, stage: FINAL } : live;
+}
+
+/** Anotações: sabor, acidez e o que fica no final. */
+export const NOTE_KEYS = ["flavor", "acidity", "aftertaste"] as const;
+/** Cafés de cada rodada de anotação: a 1ª metade (A e B), depois a 2ª (C e D). */
+export function roundCodes(stage: StageKey, codes: string[]): string[] {
+  const half = Math.ceil(codes.length / 2);
+  if (stage === "notes1") return codes.slice(0, half);
+  if (stage === "notes2") return codes.slice(half);
+  return codes;
+}
 
 /** Gostos provados nos copinhos (o umami é só explicado, com exemplos). */
 export const CUP_TASTES = ["doce", "acido", "salgado", "amargo"] as const;
@@ -190,15 +208,39 @@ export function aggregateRanking(all: ClassAnswers[], codes: string[]) {
 }
 
 /** Qualquer etapa: sensorial (histograma + notas) ou o ranking final. */
-export function aggregateAny(all: ClassAnswers[], stage: StageKey, codes: string[]) {
+export function aggregateAny(all: ClassAnswers[], stage: StageKey | "favorite" | "liking" | "howto" | TasteStage, codes: string[]) {
   switch (stage) {
     case "favorite": return aggregateRanking(all, codes);
     case "tastes": return aggregateTastes(all);
     case "mixes": return aggregateMixes(all);
     case "liking": return aggregateLiking(all, codes);
     case "howto": return aggregateHowto(all, codes);
+    case "notes1":
+    case "notes2": return aggregateNotes(all, stage, roundCodes(stage, codes));
+    case "brain": case "acids": case "history": case "extraction": case "drip":
+      return { stage, answered: 0 };
     default: return aggregateStage(all, stage, codes);
   }
+}
+
+/** Rodada de anotações: por café, o que a turma mais marcou em sabor, acidez e final. */
+export function aggregateNotes(all: ClassAnswers[], stage: "notes1" | "notes2", codes: string[]) {
+  const touched = (a: ClassAnswers) => codes.some((code) => NOTE_KEYS.some((k) => a[k]?.[code]?.descriptors?.length));
+  const top = (key: (typeof NOTE_KEYS)[number], code: string) => {
+    const answers = all.map((a) => a[key]?.[code]).filter((x): x is CoffeeAnswer => Boolean(x?.descriptors?.length));
+    const counts = new Map<string, number>();
+    for (const a of answers) for (const d of a.descriptors ?? []) counts.set(d, (counts.get(d) ?? 0) + 1);
+    return [...counts].map(([k, count]) => ({ key: k, count, pct: pct(count, answers.length) })).sort((a, b) => b.count - a.count || a.key.localeCompare(b.key)).slice(0, 5);
+  };
+  return {
+    stage,
+    answered: all.filter(touched).length,
+    coffees: codes.map((code) => ({
+      code,
+      n: all.filter((a) => NOTE_KEYS.some((k) => a[k]?.[code]?.descriptors?.length)).length,
+      flavor: top("flavor", code), acidity: top("acidity", code), aftertaste: top("aftertaste", code),
+    })),
+  };
 }
 
 /** Copinhos: quantos provaram cada gosto e qual gosto a turma mais curte. */
@@ -346,7 +388,58 @@ export function personalSummary(mine: ClassAnswers, all: ClassAnswers[], coffees
     howto: mine.howto ?? {},
     moment,
     badges: badgesOf(mine, { myFavorite, classFavorite: classFav }),
+    wheel: flavorWheel(mine, codes),
+    recommendations: recommendCoffees(mine, coffees),
   };
+}
+
+/** Roda dos sabores: em quais cafés a pessoa achou cada sabor, acidez e final. */
+export function flavorWheel(mine: ClassAnswers, codes: string[]) {
+  const collect = (key: (typeof NOTE_KEYS)[number]) => {
+    const out: Record<string, string[]> = {};
+    for (const code of codes) for (const d of mine[key]?.[code]?.descriptors ?? []) (out[d] ??= []).push(code);
+    return out;
+  };
+  const flavor = collect("flavor");
+  const families = new Map<string, number>();
+  for (const [d, found] of Object.entries(flavor)) {
+    const family = DESCRIPTOR_FAMILY[d];
+    if (family) families.set(family, (families.get(family) ?? 0) + found.length);
+  }
+  return {
+    flavor,
+    acidity: collect("acidity"),
+    aftertaste: collect("aftertaste"),
+    families: [...families].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([family, count]) => ({ family, count })),
+    total: Object.keys(flavor).length,
+  };
+}
+
+/** Palavras que, nas notas do café cadastradas pelo instrutor, indicam cada família.
+ *  Valem como começo de palavra ("frutad" pega "frutado"); com "=" no fim, só a palavra inteira. */
+const FAMILY_WORDS: Record<string, string[]> = {
+  frutas: ["fruta", "frutad", "citric", "cítric", "laranja", "limão", "limao", "maçã=", "maca=", "uva", "morango", "manga", "amarel", "vermelh", "tropical", "pêssego", "pessego"],
+  flores: ["floral", "flor=", "flores", "jasmim", "chá=", "cha="],
+  chocolate: ["chocolate", "cacau", "nozes", "castanha", "avelã", "avela", "amêndoa", "amendoa", "torrad", "cereal"],
+  doces: ["caramel", "mel=", "melad", "rapadura", "mascavo", "baunilha", "doce", "açúcar", "acucar"],
+  especiarias: ["especiaria", "canela", "cravo", "noz-moscada"],
+  fermentados: ["ferment", "vinho", "licor", "vinhoso"],
+};
+
+/** Cafés da aula que combinam com o que a pessoa mais encontrou (pelas notas cadastradas). */
+export function recommendCoffees(mine: ClassAnswers, coffees: ClassCoffee[]) {
+  const families = flavorWheel(mine, coffees.map((c) => c.code)).families.slice(0, 2).map((f) => f.family);
+  if (!families.length) return [];
+  return coffees
+    .map((coffee) => {
+      const words = (coffee.notes ?? "").toLocaleLowerCase("pt-BR").split(/[^\p{L}-]+/u).filter(Boolean);
+      const hit = (word: string) => word.endsWith("=") ? words.includes(word.slice(0, -1)) : words.some((w) => w.startsWith(word));
+      const matched = families.filter((family) => (FAMILY_WORDS[family] ?? []).some(hit));
+      return { code: coffee.code, name: coffee.name ?? null, matched };
+    })
+    .filter((r) => r.matched.length)
+    .sort((a, b) => b.matched.length - a.matched.length || a.code.localeCompare(b.code))
+    .slice(0, 2);
 }
 
 export type Badge = { key: "primeiros-gostos" | "cientista" | "mesmo-gosto" | "escritor" | "maratona"; coffee?: string; count?: number };
