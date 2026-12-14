@@ -132,3 +132,14 @@ test("shipping consumes the reserved green lot with an auditable event", () => {
     /status: InventoryReservationStatus\.CONSUMED/,
   );
 });
+
+test("export sale is recorded without a fiscal route; only the invoice stays blocked", () => {
+  assert.match(
+    controllerSource,
+    /exportFiscalRoute\([\s\S]*?\} catch \{[\s\S]*?exportRoute = undefined;/,
+  );
+  assert.match(
+    outboxSource,
+    /const exportFiscalRoute = isExport\s*\?\s*await this\.blingCatalogSync\.exportFiscalRoute\(/,
+  );
+});

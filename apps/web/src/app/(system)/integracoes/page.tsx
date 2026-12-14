@@ -843,6 +843,35 @@ export default function IntegrationsPage() {
                 transmissão permanece bloqueada enquanto a contabilidade não
                 confirmar esta rota.
               </p>
+              <button
+                type="button"
+                onClick={() => {
+                  // Café torrado pela própria Bispo, saída aérea por Guarulhos.
+                  const nature = operationNatures.find((item) =>
+                    /export|exterior/i.test(item.name),
+                  );
+                  updateCompany({
+                    exportCfop: "7101",
+                    exportDepartureState: "SP",
+                    exportDepartureLocation: "Aeroporto Internacional de Guarulhos",
+                    ...(nature && !profiles.companyProfile.exportNatureOperationId
+                      ? {
+                          exportNatureOperationId: nature.id,
+                          exportNatureOperationName: nature.name,
+                        }
+                      : {}),
+                    exportValidatedByAccountant: false,
+                  });
+                }}
+                className="mt-3 rounded-lg border border-blue-300 bg-white px-3 py-2 text-xs font-bold text-blue-900 hover:bg-blue-100"
+              >
+                Preencher a rota sugerida (CFOP 7101 · SP · Guarulhos)
+              </button>
+              <p className="mt-1 text-[10px] leading-4 text-blue-800">
+                Para café torrado pela Bispo (produção própria). Confira a
+                natureza, salve o perfil e marque a validação depois do ok do
+                contador. Se sair por Viracopos, troque o local.
+              </p>
             </div>
             <div className="mt-4 grid gap-3 md:grid-cols-2 lg:grid-cols-4">
               <label className="block md:col-span-2">
