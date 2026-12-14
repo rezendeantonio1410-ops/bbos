@@ -23,6 +23,8 @@ export type ContractDocumentData = {
   sellerName: string;
   sellerTaxId: string | null;
   orderFreight: number | null;
+  /** Subtotal do pedido ligado: se bate com a mercadoria do contrato, os valores do pedido estão na moeda do contrato. */
+  orderSubtotal?: number | null;
   orderCurrency: string | null;
   paymentTerms: string | null;
   incotermLocation: string | null;
@@ -128,8 +130,11 @@ export function buildContractDocument(d: ContractDocumentData) {
   const mode = d.exportShipment?.mode ?? null;
   const modeName = mode ? MODE[mode] : null;
   const goods = goodsTotal(d.quantityKg, d.unitPrice, d.priceUnit);
-  const freightCurrency = d.orderCurrency || currency;
   const freight = Number(d.orderFreight ?? 0) > 0 ? Number(d.orderFreight) : 0;
+  // Pedido com a moeda marcada diferente, mas com os mesmos valores do contrato
+  // (ex.: R$ 130/kg lançado como USD): vale a moeda do contrato.
+  const sameNumbers = goods != null && d.orderSubtotal != null && Math.abs(Number(d.orderSubtotal) - goods) < 0.01;
+  const freightCurrency = sameNumbers ? currency : d.orderCurrency || currency;
   const sameCurrency = freightCurrency === currency;
   const total = goods != null && freight && sameCurrency ? Math.round((goods + freight) * 100) / 100 : goods;
   const unit = UNIT[d.priceUnit] ?? UNIT.PER_KG!;

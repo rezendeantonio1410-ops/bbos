@@ -61,3 +61,11 @@ test("FOB by sea without freight: buyer contracts the carriage, place at origin"
   assert.doesNotMatch(delivery.body.en, /Explanatory note/);
   assert.equal(doc.rows.find((r) => r.total)!.value.en.includes("5,000.00"), true);
 });
+
+test("order marked in another currency but with the contract's numbers uses the contract currency", () => {
+  const doc = buildContractDocument({ ...base, orderCurrency: "USD", orderSubtotal: 5000 });
+  assert.ok(doc.rows.some((r) => r.value.en === "BRL 1,000.00"));
+  assert.match(doc.rows.find((r) => r.total)!.value.en, /6,000\.00/);
+  const other = buildContractDocument({ ...base, orderCurrency: "USD", orderSubtotal: 900 });
+  assert.ok(other.rows.some((r) => r.value.en === "USD 1,000.00"));
+});

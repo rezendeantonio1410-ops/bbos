@@ -361,7 +361,7 @@ export class ExportsController {
               b."contactName" AS "buyerContact",b."legalRepresentative" AS "buyerRepresentative",
               b.phone AS "buyerPhone",b.email AS "buyerEmail",
               co.name AS "sellerName",co."taxId" AS "sellerTaxId",
-              o.freight::float AS "orderFreight",o.currency AS "orderCurrency",o."paymentTermsSnapshot" AS "paymentTerms",
+              o.freight::float AS "orderFreight",o.subtotal::float AS "orderSubtotal",o.currency AS "orderCurrency",o."paymentTermsSnapshot" AS "paymentTerms",
               o."freightResponsibility" AS "freightResponsibility",o.incoterm AS "orderIncoterm",
               o."incotermLocation" AS "incotermLocation",o."channelPayload"->'exportShipment' AS "exportShipment"
          FROM "ExportContract" c JOIN "ExportBuyer" b ON b.id=c."buyerId" ${CONTRACT_ORDER_JOIN}

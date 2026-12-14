@@ -106,11 +106,11 @@ const CSS = `
 .ecd-foot{margin-top:24px;text-align:center;font-family:Helvetica,Arial,sans-serif;font-size:7.5pt;color:var(--muted);letter-spacing:.05em}
 @media (max-width:640px){.ecd{padding:24px 16px}.ecd-parties,.ecd-clause,.ecd-lang,.ecd-sign{grid-template-columns:1fr}.ecd-lang{display:none}}
 @media print{
-  @page{size:A4;margin:16mm 15mm 18mm}
-  body *{visibility:hidden!important}
-  #export-contract-document,#export-contract-document *{visibility:visible!important}
-  #export-contract-document{position:absolute;left:0;top:0;width:100%;max-width:none;padding:0}
+  @page{size:A4;margin:14mm 14mm 16mm}
+  html,body{background:#fff!important}
+  .ecd{max-width:none;width:100%;margin:0;padding:0;font-size:9.6pt;box-shadow:none}
   .ecd-parties,.ecd-clause,.ecd-lang,.ecd-sign{grid-template-columns:1fr 1fr!important}
   .ecd-lang{display:grid!important}
+  .ecd-head img{height:40px}
 }
 `;
