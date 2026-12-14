@@ -8,6 +8,7 @@ import {
   NotFoundException,
   Param,
   Patch,
+  Put,
   Post,
   Req,
   UnauthorizedException,
@@ -322,6 +323,27 @@ export class ExportsController {
       `UPDATE "ExportContract" SET status=$3,notes=COALESCE($4,notes),"updatedAt"=NOW() WHERE id=$1 AND "companyId"=$2`,
       id, actor.companyId, status, typeof body?.notes === "string" ? body.notes.slice(0, 2000) : null);
     if (!updated) throw new NotFoundException("Contrato não encontrado.");
+    const rows = await this.db.$queryRawUnsafe(
+      `SELECT ${CONTRACT_COLUMNS} FROM "ExportContract" c JOIN "ExportBuyer" b ON b.id=c."buyerId" ${CONTRACT_ORDER_JOIN} WHERE c.id=$1`, id);
+    return rows[0];
+  }
+
+  /** Editar o contrato (café, quantidade, preço, Incoterm, embarque e observações). */
+  @Put("contracts/:id")
+  async editContract(@Param("id") id: string, @Req() request: any, @Body() body: Record<string, unknown>) {
+    const actor = await this.actor(request);
+    const current = await this.db.$queryRawUnsafe(
+      `SELECT "buyerId",status FROM "ExportContract" WHERE id=$1 AND "companyId"=$2`, id, actor.companyId);
+    if (!current[0]) throw new NotFoundException("Contrato não encontrado.");
+    if (current[0].status === "CANCELLED") throw new BadRequestException("Contrato cancelado não pode ser editado.");
+    const c = this.parse(() => parseExportContract({ ...(body ?? {}), buyerId: current[0].buyerId, status: current[0].status }));
+    await this.db.$executeRawUnsafe(
+      `UPDATE "ExportContract"
+          SET product=$3,"quantityKg"=$4,"unitPrice"=$5,"priceUnit"=$6,currency=$7,incoterm=$8,
+              "shipmentFrom"=$9::date,"shipmentTo"=$10::date,notes=$11,"updatedAt"=NOW()
+        WHERE id=$1 AND "companyId"=$2`,
+      id, actor.companyId, c.product, c.quantityKg, c.unitPrice, c.priceUnit, c.currency, c.incoterm,
+      c.shipmentFrom, c.shipmentTo, c.notes);
     const rows = await this.db.$queryRawUnsafe(
       `SELECT ${CONTRACT_COLUMNS} FROM "ExportContract" c JOIN "ExportBuyer" b ON b.id=c."buyerId" ${CONTRACT_ORDER_JOIN} WHERE c.id=$1`, id);
     return rows[0];
