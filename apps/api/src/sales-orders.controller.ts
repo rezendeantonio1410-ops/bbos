@@ -1,3 +1,4 @@
+import { resolveExportTransport } from "./export-transport";
 import { customerPriceProfilePredicate } from "./customer-price-profile-sql";
 import { transportDetails } from "./transport-details";
 import {
@@ -75,6 +76,8 @@ type SalesOrderCommercialTerms = {
   customerReference?: string;
   incoterm?: string;
   incotermLocation?: string;
+  exportMode?: string;
+  exportRoute?: string;
   currency?: string;
   exchangeRateToBrl?: number;
   exchangeRateDate?: string;
@@ -1504,6 +1507,23 @@ export class SalesOrdersController {
         "Pedidos de exportação exigem Incoterm e local nomeado.",
       );
     }
+    let exportTransport: ReturnType<typeof resolveExportTransport> = {
+      mode: null,
+      route: null,
+    };
+    if (resolvedChannelType === "EXPORTACAO" && incoterm) {
+      try {
+        exportTransport = resolveExportTransport({
+          mode: body.exportMode,
+          route: body.exportRoute,
+          incoterm,
+        });
+      } catch (cause) {
+        throw new BadRequestException(
+          cause instanceof Error ? cause.message : "Transporte inválido.",
+        );
+      }
+    }
     const isExport = resolvedChannelType === "EXPORTACAO";
     if (
       isSample &&
@@ -1880,7 +1900,9 @@ export class SalesOrdersController {
     const shippingProvider =
       shippingQuote?.provider ?? deliveryPolicy.shippingProvider;
     const shippingServiceName =
-      shippingQuote?.serviceName ?? deliveryPolicy.shippingServiceName;
+      shippingQuote?.serviceName ??
+      deliveryPolicy.shippingServiceName ??
+      exportTransport.route;
     const customerReference =
       String(body.customerReference ?? "").trim() || null;
     await this.salesOrders.database.$executeRawUnsafe(
