@@ -3,8 +3,9 @@
 import { Suspense, useEffect, useState } from "react";
 import { useParams, useSearchParams } from "next/navigation";
 import { getApiBaseUrl } from "@/lib/api-url";
-import { CUPS, FAMILY_LABEL, HOWTO_GROUPS, HOWTO_TIP, MIX_EXPERIMENTS, SENSORY_STAGES, STAGES, TASTE_EMOJI, TASTE_LABEL, coffeeLabel, faceOf, howtoLabel, noteOf } from "@/lib/cupping-class";
-import { CoffeeDot, CoffeeRadar, NoteImage, coffeeColor } from "@/components/cupping-class-ui";
+import { CUPS, FAMILY_LABEL, MIX_EXPERIMENTS, NOTE_ACIDS, NOTE_GROUPS, STAGES, TASTE_EMOJI, TASTE_LABEL, coffeeLabel, noteOf } from "@/lib/cupping-class";
+import { CoffeeDot, coffeeColor } from "@/components/cupping-class-ui";
+import { CodeBadge, FlavorWheel } from "@/components/cupping-class-notes";
 import { TasteIntro } from "@/components/cupping-class-intro";
 
 /**
@@ -15,9 +16,9 @@ import { TasteIntro } from "@/components/cupping-class-intro";
 
 type CoffeeAnswer = { intensity?: number; descriptors?: string[]; text?: string };
 type Coffee = { code: string; name?: string; origin?: string; process?: string; notes?: string };
-type Howto = { when?: string[]; how?: string[]; pairs?: string[] };
 type MixAgg = { n: number; options: Array<{ key: string; count: number; pct: number }> };
-type StageAgg = { coffees: Array<{ code: string; mean?: number | null; descriptors?: Array<{ key: string; pct: number }>; firstPct?: number }> };
+type Top = { key: string; pct: number };
+type StageAgg = { coffees?: Array<{ code: string; flavor?: Top[]; acidity?: Top[]; aftertaste?: Top[] }> };
 type Badge = { key: string; coffee?: string; count?: number };
 type Report = {
   title: string; code?: string; date?: string;
@@ -25,11 +26,11 @@ type Report = {
   participants: number;
   answers: { [stage: string]: unknown; favorite?: string[] };
   summary: {
-    family: string | null; radarStages: string[];
-    profile: Array<{ code: string; mine: Array<number | null>; class: Array<number | null> }>; myFavorite: string | null; classFavorite: string | null;
-    myFavoriteLiking?: number | null; favoriteTaste?: string | null; tried?: string[]; moment?: string | null;
+    family: string | null; favoriteTaste?: string | null; tried?: string[];
     mixes?: { mine: { saltBitter?: string; saltSweet?: string; sugarAcid?: string }; saltBitter: MixAgg; saltSweet?: MixAgg; sugarAcid: MixAgg };
-    liking?: Record<string, number>; howto?: Record<string, Howto>; badges?: Badge[];
+    badges?: Badge[];
+    wheel?: { flavor: Record<string, string[]>; acidity: Record<string, string[]>; aftertaste: Record<string, string[]>; families: Array<{ family: string; count: number }>; total: number };
+    recommendations?: Array<{ code: string; name: string | null; matched: string[] }>;
   };
   classByStage: Record<string, StageAgg>;
   coffees: Coffee[];
@@ -37,8 +38,6 @@ type Report = {
 };
 
 const C = { ink: "#1d2d3e", muted: "#556b82", line: "#d9dfe5", bg: "#f5f6f7", pos: "#256f3a", neg: "#aa0808", brand: "#0070f2", crit: "#e76500" };
-const TASTE = SENSORY_STAGES;
-const stageShort = (key: string) => STAGES.find((s) => s.key === key)?.short ?? key;
 const FAMILY_EMOJI: Record<string, string> = { frutas: "🍓", flores: "🌸", chocolate: "🍫", doces: "🍯", especiarias: "🌿", fermentados: "🍷" };
 
 function badgeView(b: Badge, label: (code: string) => string) {
@@ -73,10 +72,9 @@ function Relatorio() {
 
   const s = report.summary;
   const label = (code: string) => coffeeLabel(report.coffees, code);
-  const axes = s.radarStages.map(stageShort);
+  const wheel = s.wheel ?? { flavor: {}, acidity: {}, aftertaste: {}, families: [], total: 0 };
+  const topFamilies = wheel.families.slice(0, 2).map((f) => FAMILY_LABEL[f.family] ?? f.family);
   const date = report.date ? new Date(report.date).toLocaleDateString("pt-BR", { day: "2-digit", month: "long", year: "numeric", timeZone: "America/Sao_Paulo" }) : "";
-  const favFace = faceOf(s.myFavoriteLiking);
-  const moment = s.moment ? howtoLabel(s.moment) : null;
   const badges = [{ emoji: "🌱", title: "Primeira aula", text: "deu o primeiro passo para provar com atenção", color: "#256f3a" }, ...(s.badges ?? []).map((b) => badgeView(b, label)).filter((b): b is NonNullable<ReturnType<typeof badgeView>> => Boolean(b))];
   const share = async () => {
     const url = window.location.href;
@@ -123,21 +121,29 @@ function Relatorio() {
           </div>
 
           <div className="mt-5 grid grid-cols-1 gap-2.5 sm:grid-cols-3 print:grid-cols-3">
-            <Tile label="Seu favorito" value={s.myFavorite ? label(s.myFavorite) : "—"} small emoji={favFace?.emoji ?? (s.myFavorite ? "❤️" : undefined)} foot={s.classFavorite && s.myFavorite !== s.classFavorite ? `da turma: ${label(s.classFavorite)}` : favFace ? favFace.label : ""} />
+            <Tile label="Sabores encontrados" value={String(wheel.total)} small emoji="🎨" foot={`nos ${report.coffees.length} cafés da aula`} />
             <Tile label="Seu gosto preferido" value={s.favoriteTaste ? TASTE_LABEL[s.favoriteTaste] ?? s.favoriteTaste : "—"} small emoji={s.favoriteTaste ? TASTE_EMOJI[s.favoriteTaste] : undefined} foot="o copinho que você mais curtiu" />
-            <Tile label="Seu momento" value={moment?.label ?? "—"} small emoji={moment?.emoji} foot="quando você mais tomaria esses cafés" />
+            <Tile label="Sua roda puxa para" value={topFamilies[0] ?? "—"} small emoji="☕" foot={topFamilies[1] ? `e também ${topFamilies[1]}` : "a família que você mais encontrou"} />
           </div>
           <nav className="mt-5 flex gap-5 overflow-x-auto border-b text-[13px]" style={{ borderColor: C.line, color: C.muted }}>
-            {["Visão geral", "Conquistas", "Café a café", "Guia para casa"].map((t, i) => <a key={t} href={`#s${i}`} className={`whitespace-nowrap py-2.5 ${i === 0 ? "border-b-[3px] font-bold" : ""}`} style={i === 0 ? { color: C.brand, borderColor: C.brand } : undefined}>{t}</a>)}
+            {["Roda dos sabores", "Conquistas", "Café a café", "Guia para casa"].map((t, i) => <a key={t} href={`#s${i}`} className={`whitespace-nowrap py-2.5 ${i === 0 ? "border-b-[3px] font-bold" : ""}`} style={i === 0 ? { color: C.brand, borderColor: C.brand } : undefined}>{t}</a>)}
           </nav>
         </header>
 
         <section id="s0" className="grid gap-3.5 p-5 sm:px-6 md:grid-cols-2 print:grid-cols-2 print:py-3">
-          <div className="keep rounded-xl border p-3" style={{ borderColor: C.line }}>
-            <h2 className="text-[15px] font-bold">Seu mapa dos cafés</h2>
-            <p className="text-[12px]" style={{ color: C.muted }}>A força que você deu (1 a 5) em cada etapa. Forma maior = café mais marcante.</p>
-            <div className="radar mt-2 flex justify-center"><CoffeeRadar axes={axes} series={s.profile.map((p) => ({ code: p.code, values: p.mine }))} size={280} /></div>
-            <div className="mt-1 flex flex-wrap justify-center gap-3 text-[11.5px]" style={{ color: C.muted }}>{s.profile.map((p) => <span key={p.code} className="flex items-center gap-1"><CoffeeDot code={p.code} size={12} />{label(p.code)}</span>)}</div>
+          <div className="keep rounded-xl border p-3 md:col-span-2 print:col-span-2" style={{ borderColor: C.line }}>
+            <h2 className="text-[15px] font-bold">Sua roda dos sabores</h2>
+            <p className="text-[12px]" style={{ color: C.muted }}>Os sabores que você encontrou. As letras mostram em qual café.</p>
+            <div className="mt-2 grid items-center gap-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] print:grid-cols-2">
+              <div className="flex justify-center"><FlavorWheel found={wheel.flavor} total={wheel.total} size={360} /></div>
+              <div>
+                <h3 className="text-[13px] font-bold">Acidez que você sentiu</h3>
+                <div className="mt-1.5 flex flex-wrap gap-1.5">{NOTE_ACIDS.filter((a) => a.key !== "nao-senti").map((a) => { const found = wheel.acidity[a.key]; return <span key={a.key} className="rounded-full px-2.5 py-0.5 text-[12px] font-semibold" style={found ? { background: "#e9b949", color: C.ink } : { background: "#f1efeb", color: "#9a9fa4" }}>{a.label}{found && <b className="ml-1 tracking-[2px]">{found.join("")}</b>}</span>; })}</div>
+                <h3 className="mt-3 text-[13px] font-bold">O que ficou no final</h3>
+                <div className="mt-1.5 flex flex-wrap gap-1.5">{Object.entries(wheel.aftertaste).map(([k, codes]) => <span key={k} className="rounded-full px-2.5 py-0.5 text-[12px] font-semibold text-white" style={{ background: C.ink }}>{noteOf(k).label} <b className="ml-1 tracking-[2px] text-[#ffd27a]">{codes.join("")}</b></span>)}{!Object.keys(wheel.aftertaste).length && <span className="text-[12px]" style={{ color: C.muted }}>—</span>}</div>
+                {s.recommendations && s.recommendations.length > 0 && <p className="mt-3 rounded-xl p-3 text-[13px] text-white" style={{ background: C.ink }}>Sua roda puxa para <b className="text-[#ffd27a]">{topFamilies.join(" e para ")}</b>. Cafés da Bispo com esse perfil: {s.recommendations.map((r, i) => <span key={r.code}>{i > 0 ? " e " : ""}<b className="text-[#ffd27a]">{label(r.code)}</b></span>)}.</p>}
+              </div>
+            </div>
           </div>
           <div className="keep rounded-xl border p-3" style={{ borderColor: C.line }}>
             <h2 className="text-[15px] font-bold">Seus primeiros gostos</h2>
@@ -192,10 +198,6 @@ function Relatorio() {
       <article id="s2" className="page newpage mx-auto mt-4 max-w-[820px] shadow print:mt-0" style={{ background: "#ffffff" }}>
         <Shell subtitle={`Café a café · ${report.participant.name}`} />
         <div className="p-5 sm:px-6">
-          <div className="mb-3 flex flex-wrap gap-4 text-[11px]" style={{ color: C.muted }}>
-            <span className="flex items-center gap-1"><i className="inline-block h-2 w-4 rounded-sm bg-[#a9b4be]" />força que você deu (1 a 5)</span>
-            <span className="flex items-center gap-1"><i className="inline-block h-3 w-[2px]" style={{ background: C.ink }} />média da turma</span>
-          </div>
           {report.coffees.map((coffee) => <CoffeeTable key={coffee.code} report={report} coffee={coffee} label={label} />)}
         </div>
         <Foot left="Café a café" />
@@ -237,15 +239,15 @@ function Relatorio() {
 
           <div className="keep newpage mt-8">
             <h2 className="text-[22px] font-bold">Meu caderno de prova</h2>
-            <p className="mb-3 text-[13px]" style={{ color: C.muted }}>Imprima e use nas próximas vezes. Dê uma nota de 1 a 5 e escreva o que lembrou.</p>
+            <p className="mb-3 text-[13px]" style={{ color: C.muted }}>Imprima e use nas próximas vezes. Sem nota: escreva o sabor, a acidez e o que ficou no final.</p>
             <table className="w-full border-collapse text-[12px]">
-              <thead><tr style={{ background: C.bg, color: C.muted }}>{["Café", "Cheiro", "Acidez", "Doçura", "Corpo", "Final", "Lembrou o quê?"].map((h) => <th key={h} className="border px-2 py-2 text-left font-semibold" style={{ borderColor: C.line }}>{h}</th>)}</tr></thead>
-              <tbody>{Array.from({ length: 6 }, (_, i) => <tr key={i}>{Array.from({ length: 7 }, (_, j) => <td key={j} className="h-12 border" style={{ borderColor: C.line, width: j === 6 ? "34%" : j === 0 ? "18%" : undefined }} />)}</tr>)}</tbody>
+              <thead><tr style={{ background: C.bg, color: C.muted }}>{["Café", "Sabor", "Acidez", "Final", "Lembrou o quê?"].map((h) => <th key={h} className="border px-2 py-2 text-left font-semibold" style={{ borderColor: C.line }}>{h}</th>)}</tr></thead>
+              <tbody>{Array.from({ length: 6 }, (_, i) => <tr key={i}>{Array.from({ length: 5 }, (_, j) => <td key={j} className="h-12 border" style={{ borderColor: C.line, width: j === 4 ? "34%" : j === 0 ? "16%" : undefined }} />)}</tr>)}</tbody>
             </table>
           </div>
 
           <div className="keep mt-6 rounded-xl p-3 text-[12px]" style={{ background: C.bg, color: C.muted }}>
-            <b style={{ color: C.ink }}>Como ler este relatório.</b> A barra mostra a força que você deu (1 a 5) e o traço escuro, a média da turma. Aqui não tem certo nem errado: é o seu gosto. Ninguém nasce provador: o cérebro aprende a dar nome aos cheiros com repetição.
+            <b style={{ color: C.ink }}>Como ler este relatório.</b> A roda acende os sabores que você marcou, com a letra de cada café. Aqui não tem certo nem errado: é o seu gosto. Ninguém nasce provador: o cérebro aprende a dar nome aos cheiros com repetição.
           </div>
         </div>
         <Foot left="Guia para casa" />
@@ -268,87 +270,46 @@ function Tile({ label, value, unit, foot, children, small, dot, emoji }: { label
   );
 }
 
-function Bullet({ value, marker }: { value: number; marker: number | null }) {
-  return (
-    <div className="relative mt-1.5 h-2 rounded-sm" style={{ background: "#eef1f4" }}>
-      <i className="absolute left-0 top-[1px] h-1.5 rounded-sm" style={{ width: `${Math.min(100, value)}%`, background: C.pos }} />
-      {marker !== null && <em className="absolute -top-[3px] h-3.5 w-[2px]" style={{ left: `${marker}%`, background: C.ink }} />}
-    </div>
-  );
-}
-
-function Delta({ v }: { v: number }) {
-  if (Math.abs(v) < 2) return <b className="text-[11px]" style={{ color: C.muted }}>● {v > 0 ? "+" : ""}{v}</b>;
-  return <b className="text-[11px]" style={{ color: v > 0 ? C.pos : C.neg }}>{v > 0 ? "▲ +" : "▼ "}{v}</b>;
-}
-
 function Foot({ left, hidePrint }: { left: string; hidePrint?: boolean }) {
   return <div className={`flex flex-wrap gap-3 px-5 py-3 text-[11px] sm:px-6 ${hidePrint ? "print:hidden" : ""}`} style={{ background: C.bg, color: C.muted }}><span>{left}</span><span className="ml-auto">Bispo Coffees · Antes de escolher cafés, aprendemos a entender de onde eles vêm.</span></div>;
 }
 
 function CoffeeTable({ report, coffee, label }: { report: Report; coffee: Coffee; label: (code: string) => string }) {
   const color = coffeeColor(coffee.code);
-  const rank = report.answers.favorite?.indexOf(coffee.code) ?? -1;
-  const medal = ["🥇", "🥈", "🥉"][rank] ?? "";
-  const face = faceOf(report.summary.liking?.[coffee.code]);
-  const howto = report.summary.howto?.[coffee.code];
-  const tips = (howto?.how ?? []).map((k) => HOWTO_TIP[k]).filter(Boolean);
+  const round = ["notes1", "notes2"].find((k) => report.classByStage[k]?.coffees?.some((c) => c.code === coffee.code));
+  const cls = round ? report.classByStage[round]?.coffees?.find((c) => c.code === coffee.code) : undefined;
   return (
     <section className="keep mb-4 overflow-hidden rounded-xl border" style={{ borderColor: C.line }}>
       <div className="flex items-center gap-3 px-3 py-2.5" style={{ background: `${color}14`, borderBottom: `3px solid ${color}` }}>
-        <CoffeeDot code={coffee.code} size={30} />
+        <CodeBadge code={coffee.code} size={30} />
         <div className="min-w-0">
           <h3 className="text-[15px] font-bold">{label(coffee.code)}</h3>
           <p className="text-[11px]" style={{ color: C.muted }}>{report.revealed ? [coffee.origin, coffee.process].filter(Boolean).join(" · ") || " " : "Ficha revelada pelo instrutor no fim da aula"}</p>
         </div>
-        {face && <span className="ml-auto whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[12px] font-bold" style={{ borderColor: C.line, background: "#fff" }}>{face.emoji} {face.label}</span>}
-        {rank >= 0 && <span className={`${face ? "" : "ml-auto "}whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[12px] font-bold`} style={{ borderColor: C.line, background: "#fff" }}>{medal} {rank + 1}º lugar</span>}
       </div>
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[560px] border-collapse text-[12px]">
-          <thead><tr className="text-left text-[10.5px]" style={{ background: C.bg, color: C.muted }}><th className="w-[110px] px-3 py-1.5 font-semibold">Etapa</th><th className="w-[130px] px-3 py-1.5 font-semibold">Força (1–5)</th><th className="px-3 py-1.5 font-semibold">Suas notas</th><th className="w-[140px] px-3 py-1.5 font-semibold">A turma sentiu</th></tr></thead>
+        <table className="w-full min-w-[480px] border-collapse text-[12px]">
+          <thead><tr className="text-left text-[10.5px]" style={{ background: C.bg, color: C.muted }}><th className="w-[90px] px-3 py-1.5 font-semibold">Anotação</th><th className="px-3 py-1.5 font-semibold">O que você marcou</th><th className="w-[170px] px-3 py-1.5 font-semibold">A turma mais marcou</th></tr></thead>
           <tbody>
-            {TASTE.map((stage) => {
-              const mine = (report.answers[stage.key] as Record<string, CoffeeAnswer> | undefined)?.[coffee.code];
-              const cls = report.classByStage[stage.key]?.coffees.find((c) => c.code === coffee.code);
-              if (!mine && !cls?.mean) return null;
-              const top = cls?.descriptors?.[0];
+            {NOTE_GROUPS.map((group) => {
+              const mine = (report.answers[group.key] as Record<string, CoffeeAnswer> | undefined)?.[coffee.code];
+              const top = cls?.[group.key]?.[0];
               return (
-                <tr key={stage.key} className="border-t align-middle" style={{ borderColor: "#eef1f4" }}>
-                  <td className="whitespace-nowrap px-3 py-1 font-bold">{stage.short}</td>
-                  <td className="px-3 py-1.5">
-                    <div className="relative h-3.5 w-[110px]">
-                      <span className="absolute inset-y-[2px] left-0 right-0 rounded-sm" style={{ background: "#f0f2f4" }} />
-                      {mine?.intensity ? <span className="absolute left-0 top-[2px] h-2.5 rounded-r-[3px]" style={{ width: `${(mine.intensity / 5) * 100}%`, background: color }} /> : null}
-                      {cls?.mean ? <span className="absolute top-0 h-3.5 w-[2px]" style={{ left: `${(cls.mean / 5) * 100}%`, background: C.ink }} /> : null}
-                    </div>
-                  </td>
+                <tr key={group.key} className="border-t align-middle" style={{ borderColor: "#eef1f4" }}>
+                  <td className="whitespace-nowrap px-3 py-1.5 font-bold">{group.title}</td>
                   <td className="px-3 py-1.5">
                     <div className="flex flex-wrap items-center gap-1">
-                      {(mine?.descriptors ?? []).map((key) => {
-                        const note = noteOf(key);
-                        return <span key={key} className="inline-flex items-center gap-1 rounded-full border py-px pl-px pr-2" style={{ borderColor: C.line }}><NoteImage note={note} size={20} />{note.label}</span>;
-                      })}
-                      {!mine?.descriptors?.length && !mine?.text && <span className="text-[11px] text-stone-400">sem notas</span>}
+                      {(mine?.descriptors ?? []).map((key) => <span key={key} className="rounded-full px-2 py-px font-semibold" style={{ background: `${group.color}26` }}>{noteOf(key).label}</span>)}
+                      {!mine?.descriptors?.length && <span className="text-[11px] text-stone-400">sem anotação</span>}
                     </div>
-                    {mine?.text && <p className="mt-1 text-[11.5px] italic" style={{ color: C.ink }}>“{mine.text}”</p>}
                   </td>
-                  <td className="px-3 py-1 text-[11px]" style={{ color: C.muted }}>{top ? `${noteOf(top.key).label} ${top.pct}%` : "—"}</td>
+                  <td className="px-3 py-1.5 text-[11px]" style={{ color: C.muted }}>{top ? `${noteOf(top.key).label} ${top.pct}%` : "—"}</td>
                 </tr>
               );
             })}
           </tbody>
         </table>
       </div>
-      {howto && (
-        <div className="border-t px-3 py-2 text-[12px]" style={{ borderColor: "#eef1f4" }}>
-          <p className="text-[11px] font-semibold" style={{ color: C.muted }}>☕ Como eu tomaria</p>
-          <div className="mt-1 flex flex-wrap gap-1">
-            {HOWTO_GROUPS.flatMap((g) => (howto[g.key] ?? []).map((k) => { const o = howtoLabel(k); return o ? <span key={g.key + k} className="rounded-full border px-2 py-px" style={{ borderColor: C.line }}>{o.emoji} {o.label}</span> : null; }))}
-          </div>
-          {tips.map((t) => <p key={t} className="mt-1 text-[11.5px]" style={{ color: C.muted }}>💡 {t}</p>)}
-        </div>
-      )}
       {report.revealed && coffee.notes && <p className="border-t px-3 py-2 text-[11.5px]" style={{ borderColor: "#eef1f4", color: C.muted }}><b style={{ color: C.ink }}>Notas do instrutor:</b> {coffee.notes}</p>}
       <div className="border-t px-3 py-2" style={{ borderColor: "#eef1f4" }}>
         <p className="text-[11px] font-semibold" style={{ color: C.muted }}>✍️ Anote aqui o que mais gostou neste café</p>

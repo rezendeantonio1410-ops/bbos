@@ -3,22 +3,21 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams } from "next/navigation";
 import { getApiBaseUrl } from "@/lib/api-url";
-import { FAMILY_LABEL, STAGES, TASTE_EMOJI, TASTE_LABEL, coffeeLabel, faceOf, howtoLabel, noteOf, type StageContent } from "@/lib/cupping-class";
-import { StageIllustration } from "@/components/cupping-class-illustrations";
-import { CoffeeDot, CoffeeRadar, MiniHistogram, NoteChip, NoteImage, coffeeColor } from "@/components/cupping-class-ui";
-import { HowtoInput, HowtoResult, KitChecklist, LikingInput, Welcome, LikingResult, MixesInput, MixesResult, TastesInput, TastesResult, type HowtoAgg, type HowtoAnswer, type LikingAgg, type MixesAgg, type MixesAnswer, type TastesAgg, type TastesAnswer } from "@/components/cupping-class-appreciation";
+import { FAMILY_LABEL, NOTE_ACIDS, STAGES, coffeeLabel, roundCodes, type StageContent } from "@/lib/cupping-class";
+import { FlavorWheel, NotesInput, NotesResult, SlideView, type NotesAgg, type NotesAnswers } from "@/components/cupping-class-notes";
+import { CoffeeDot } from "@/components/cupping-class-ui";
+import { KitChecklist, Welcome, MixesInput, MixesResult, TastesInput, TastesResult, type MixesAgg, type MixesAnswer, type TastesAgg, type TastesAnswer } from "@/components/cupping-class-appreciation";
 
 type CoffeeAnswer = { intensity?: number; descriptors?: string[]; text?: string };
-type Answers = { [stage: string]: unknown; favorite?: string[]; tastes?: TastesAnswer; mixes?: MixesAnswer; liking?: Record<string, number>; howto?: Record<string, HowtoAnswer> };
+type Answers = { [stage: string]: unknown; tastes?: TastesAnswer; mixes?: MixesAnswer };
 type Coffee = { code: string; name?: string; origin?: string; process?: string; notes?: string };
 type State = { title: string; open: boolean; live: { stage: number; reveal: boolean; revealCoffees: boolean }; coffees: Coffee[]; participants: number };
-type StageResult = { code: string; n: number; mean: number | null; histogram: number[]; divided: boolean; descriptors: Array<{ key: string; count: number; pct: number }> };
-type RankResult = { code: string; firsts: number; firstPct: number; meanRank: number | null };
 type Result =
   | { kind: "hidden" }
-  | { kind: "stage"; stage: string; result: { answered: number; coffees: Array<StageResult | RankResult> }; mine: unknown }
+  | { kind: "stage"; stage: string; result: { answered: number }; mine: unknown }
   | { kind: "final"; summary: Summary; coffees: Coffee[]; revealed?: boolean };
-type Summary = { family: string | null; radarStages: string[]; profile: Array<{ code: string; mine: Array<number | null>; class: Array<number | null> }>; myFavorite: string | null; classFavorite: string | null; myFavoriteLiking: number | null; favoriteTaste: string | null; moment: string | null };
+export type Wheel = { flavor: Record<string, string[]>; acidity: Record<string, string[]>; aftertaste: Record<string, string[]>; families: Array<{ family: string; count: number }>; total: number };
+type Summary = { family: string | null; wheel?: Wheel; recommendations?: Array<{ code: string; name: string | null; matched: string[] }> };
 type StageOf<K extends string> = Extract<Result, { kind: "stage" }> & { stage: K };
 
 const INK = "#1d2d3e";
@@ -116,8 +115,16 @@ export default function AulaPage() {
       {stage >= 0 && stage < FINAL && <Progress stage={stage} />}
       {error && <p className="mx-4 mt-3 rounded-xl bg-amber-50 p-2 text-center text-xs text-amber-800">{error}</p>}
       {stage < 0 && <Lobby state={state} name={name} />}
-      {content && ["aroma", "acidity", "sweetness", "body"].includes(content.kind) && (
-        <TasteStage content={content} codes={codes} label={label} answers={(answers[content.key] as Record<string, CoffeeAnswer>) ?? {}} onChange={(code, value) => update((a) => ({ ...a, [content.key]: { ...((a[content.key] as Record<string, CoffeeAnswer>) ?? {}), [code]: value } }))} result={result?.kind === "stage" && result.stage === content.key ? result : null} />
+      {content?.kind === "slide" && <StageHeader content={content} />}
+      {content?.kind === "notes" && (
+        <>
+          <div className="px-4 pt-4">
+            <p className="text-[11px] font-bold uppercase tracking-[.12em] text-[#e76500]">{content.subtitle}</p>
+            <h1 className="mt-1 text-[23px] font-bold leading-tight">{content.title}</h1>
+          </div>
+          {stageResult(result, content.key) && <ResultBox answered={stageResult(result, content.key)!.result.answered}><NotesResult agg={stageResult(result, content.key)!.result as unknown as NotesAgg} label={label} mine={answers as NotesAnswers} /></ResultBox>}
+          <NotesInput key={content.key} round={content.key === "notes1" ? 1 : 2} codes={roundCodes(content.key, codes)} label={label} value={answers as NotesAnswers} onChange={(group, code, descriptors) => update((a) => ({ ...a, [group]: { ...((a[group] as Record<string, CoffeeAnswer>) ?? {}), [code]: { descriptors } } }))} />
+        </>
       )}
       {content?.kind === "tastes" && (
         <>
@@ -133,21 +140,6 @@ export default function AulaPage() {
           <MixesInput value={answers.mixes ?? {}} onChange={(mixes) => update((a) => ({ ...a, mixes }))} />
         </>
       )}
-      {content?.kind === "liking" && (
-        <>
-          <StageHeader content={content} />
-          {stageResult(result, "liking") && <ResultBox answered={stageResult(result, "liking")!.result.answered}><LikingResult agg={stageResult(result, "liking")!.result as unknown as LikingAgg} label={label} mine={answers.liking} /></ResultBox>}
-          <LikingInput codes={codes} label={label} value={answers.liking ?? {}} onChange={(liking) => update((a) => ({ ...a, liking }))} />
-        </>
-      )}
-      {content?.kind === "howto" && (
-        <>
-          <StageHeader content={content} />
-          {stageResult(result, "howto") && <ResultBox answered={stageResult(result, "howto")!.result.answered}><HowtoResult agg={stageResult(result, "howto")!.result as unknown as HowtoAgg} label={label} /></ResultBox>}
-          <HowtoInput codes={codes} label={label} value={answers.howto ?? {}} onChange={(howto) => update((a) => ({ ...a, howto }))} />
-        </>
-      )}
-      {content?.key === "favorite" && <Ranking content={content} codes={codes} label={label} ranking={answers.favorite ?? []} onChange={(favorite) => update((a) => ({ ...a, favorite }))} result={result?.kind === "stage" && result.stage === "favorite" ? result : null} />}
       {stage >= FINAL && <Final token={token} participantId={participantId} result={result?.kind === "final" ? result : null} />}
       {stage >= 0 && stage < FINAL && (
         <div className="sticky bottom-0 mt-4 border-t border-stone-100 bg-white/95 px-4 py-3 text-center text-[13px] backdrop-blur">
@@ -244,136 +236,33 @@ function StageHeader({ content }: { content: StageContent }) {
     <div className="px-4 pt-4">
       <p className="text-[11px] font-bold uppercase tracking-[.12em] text-[#e76500]">{content.subtitle}</p>
       <h1 className="mt-1 text-[23px] font-bold leading-tight">{content.title}</h1>
-      <p className="mt-2 rounded-xl bg-[#fff4e5] p-3 text-[13.5px] leading-snug text-[#5c3300]"><b>Em palavras simples:</b> {content.simple}</p>
-      {content.image ? <div className="mt-3 h-32 rounded-2xl bg-cover bg-center md:h-44" style={{ backgroundImage: `url(${content.image})` }} /> : <div className="md:mx-auto md:max-w-xl [&>*]:mt-3"><StageIllustration stage={content.key} /></div>}
-      <div className="mt-3 grid grid-cols-3 gap-2">{content.steps.map((step, i) => <div key={step} className="rounded-xl bg-stone-50 p-2 text-[12px] leading-snug"><b className="block text-base">{i + 1}</b>{step}</div>)}</div>
+      {content.slide && <div className="mt-3"><a href={content.slide} target="_blank" rel="noreferrer"><SlideView src={content.slide} alt={content.title} /></a><p className="mt-1 text-center text-[11px] text-stone-400">Toque na imagem para ampliar</p></div>}
+      <p className="mt-3 rounded-xl bg-[#fff4e5] p-3 text-[13.5px] leading-snug text-[#5c3300]"><b>Em palavras simples:</b> {content.simple}</p>
+      {!content.slide && <div className="mt-3 grid grid-cols-3 gap-2">{content.steps.map((step, i) => <div key={step} className="rounded-xl bg-stone-50 p-2 text-[12px] leading-snug"><b className="block text-base">{i + 1}</b>{step}</div>)}</div>}
       <p className="mt-3 rounded-xl bg-[#eef4fb] p-3 text-[12.5px] text-[#0a4f94]"><b>Você sabia?</b> {content.fact}</p>
     </div>
   );
 }
 
-function TasteStage({ content, codes, label, answers, onChange, result }: { content: StageContent; codes: string[]; label: (code: string) => string; answers: Record<string, CoffeeAnswer>; onChange: (code: string, value: CoffeeAnswer) => void; result: Extract<Result, { kind: "stage" }> | null }) {
-  const isAcid = content.key === "acidity";
-  return (
-    <>
-      <StageHeader content={content} />
-      {result && <ClassResult content={content} result={result} codes={codes} label={label} />}
-      <div className="grid gap-3 px-4 pt-4 md:grid-cols-2">
-        {codes.map((code) => {
-          const a = answers[code] ?? {};
-          const color = coffeeColor(code);
-          const toggle = (key: string) => {
-            const list = a.descriptors ?? [];
-            const next = list.includes(key) ? list.filter((k) => k !== key) : [...list, key].slice(-8);
-            onChange(code, { ...a, descriptors: next });
-          };
-          const picked = (a.descriptors ?? []).map(noteOf).filter((n) => n.hint);
-          return (
-            <section key={code} className="rounded-2xl border border-stone-200 p-3">
-              <div className="flex items-center gap-2 font-bold"><CoffeeDot code={code} />{label(code)}<span className="ml-auto text-xs font-normal text-stone-500">{a.intensity ? `${content.scale[0]} ← ${a.intensity} → ${content.scale[1]}` : "toque na intensidade"}</span></div>
-              <div className="mt-2.5 flex gap-1.5">
-                {[1, 2, 3, 4, 5].map((n) => (
-                  <button key={n} type="button" onClick={() => onChange(code, { ...a, intensity: n })} className="h-10 flex-1 rounded-xl text-sm font-bold" style={a.intensity === n ? { background: color, color: "white" } : { background: "#f5f6f7", color: "#5b6b7a" }} aria-pressed={a.intensity === n}>{n}</button>
-                ))}
-              </div>
-              <div className="mt-1 flex justify-between text-[10px] text-stone-400"><span>{content.scale[0]}</span><span>{content.scale[1]}</span></div>
-              <p className="mt-2 text-[12px] font-semibold text-stone-500">{content.notesTitle}</p>
-              <div className="mt-1.5 flex flex-wrap gap-1.5">{content.notes.map((note) => <NoteChip key={note.key} noteKey={note.key} selected={a.descriptors?.includes(note.key)} onClick={() => toggle(note.key)} color={color} />)}</div>
-              {isAcid && picked.length > 0 && <div className="mt-2 space-y-1">{picked.map((n) => <p key={n.key} className="text-[12px] text-stone-600"><b>{n.label}:</b> {n.hint}</p>)}</div>}
-              <label className="mt-3 block text-[12px] font-semibold text-stone-500">
-                Com suas palavras <span className="font-normal">(opcional)</span>
-                <textarea value={a.text ?? ""} maxLength={280} rows={2} onChange={(e) => onChange(code, { ...a, text: e.target.value })} placeholder="Ex.: lembrou o bolo de laranja da minha avó" className="mt-1 w-full resize-none rounded-xl border border-stone-200 p-2.5 text-[14px] font-normal text-stone-800" />
-              </label>
-            </section>
-          );
-        })}
-        {isAcid && (
-          <details className="rounded-2xl bg-stone-50 p-3 text-[13px] md:col-span-2">
-            <summary className="cursor-pointer font-bold">Guia dos 6 tipos de acidez</summary>
-            <div className="mt-2 space-y-2">{content.notes.map((n) => <div key={n.key} className="flex items-center gap-2"><NoteImage note={n} size={34} /><p><b>{n.label}.</b> {n.hint}</p></div>)}</div>
-          </details>
-        )}
-      </div>
-    </>
-  );
-}
-
-function ClassResult({ content, result, codes, label }: { content: StageContent; result: Extract<Result, { kind: "stage" }>; codes: string[]; label: (code: string) => string }) {
-  const mine = (result.mine ?? {}) as Record<string, CoffeeAnswer>;
-  return (
-    <section className="mx-4 mt-4 rounded-2xl border-2 border-[#e76500] p-3">
-      <p className="text-[11px] font-bold uppercase tracking-[.12em] text-[#e76500]">O que a turma sentiu · {result.result.answered} responderam</p>
-      <div className="mt-2 grid gap-4 md:grid-cols-2">
-        {codes.map((code) => {
-          const r = result.result.coffees.find((c) => c.code === code) as StageResult | undefined;
-          if (!r) return null;
-          const my = mine[code];
-          return (
-            <div key={code}>
-              <div className="flex items-center gap-2 text-sm font-bold"><CoffeeDot code={code} size={22} />{label(code)}<span className="ml-auto text-xs font-normal text-stone-500">média {r.mean ?? "—"}</span>{r.divided && <span className="rounded-full bg-[#fff4e5] px-2 py-0.5 text-[10px] font-bold text-[#8a4b00]">turma dividida</span>}</div>
-              <div className="mt-1.5"><MiniHistogram histogram={r.histogram} mine={my?.intensity} color={coffeeColor(code)} labels={content.scale} /></div>
-              <div className="mt-2 space-y-1">
-                {r.descriptors.slice(0, 3).map((d) => (
-                  <div key={d.key} className="flex items-center gap-2 text-[12.5px]">
-                    <NoteImage note={noteOf(d.key)} size={20} />
-                    <span className="w-28 truncate">{noteOf(d.key).label}{my?.descriptors?.includes(d.key) ? " ✓" : ""}</span>
-                    <span className="h-1.5 flex-1 rounded bg-stone-100"><span className="block h-1.5 rounded" style={{ width: `${d.pct}%`, background: coffeeColor(code) }} /></span>
-                    <b className="w-9 text-right">{d.pct}%</b>
-                  </div>
-                ))}
-              </div>
-            </div>
-          );
-        })}
-      </div>
-    </section>
-  );
-}
-
-function Ranking({ content, codes, label, ranking, onChange, result }: { content: StageContent; codes: string[]; label: (code: string) => string; ranking: string[]; onChange: (r: string[]) => void; result: Extract<Result, { kind: "stage" }> | null }) {
-  const left = codes.filter((c) => !ranking.includes(c));
-  return (
-    <>
-      <StageHeader content={content} />
-      <section className="px-4 pt-4">
-        <p className="text-sm font-bold">Toque do favorito ao menos preferido</p>
-        <ol className="mt-2 space-y-2">
-          {ranking.map((code, i) => <li key={code} className="flex items-center gap-3 rounded-2xl border border-stone-200 p-3 font-bold"><span className="w-6 text-lg">{i + 1}º</span><CoffeeDot code={code} />{label(code)}{i === 0 && <span className="ml-auto text-sm">❤</span>}</li>)}
-        </ol>
-        <div className="mt-3 flex gap-2">{left.map((code) => <button key={code} type="button" onClick={() => onChange([...ranking, code])} className="flex flex-1 flex-col items-center gap-1 rounded-2xl border border-dashed border-stone-300 p-3 text-xs"><CoffeeDot code={code} size={38} />{label(code)}</button>)}</div>
-        {ranking.length > 0 && <button type="button" onClick={() => onChange([])} className="mt-3 text-sm text-stone-500 underline">Recomeçar o ranking</button>}
-        {result && (
-          <div className="mt-4 rounded-2xl border-2 border-[#e76500] p-3">
-            <p className="text-[11px] font-bold uppercase tracking-[.12em] text-[#e76500]">Preferido da turma · {result.result.answered} votos</p>
-            {(result.result.coffees as RankResult[]).slice().sort((a, b) => b.firsts - a.firsts).map((r) => (
-              <div key={r.code} className="mt-2 flex items-center gap-2 text-[13px]"><CoffeeDot code={r.code} size={22} /><span className="w-24 truncate">{label(r.code)}</span><span className="h-2 flex-1 rounded bg-stone-100"><span className="block h-2 rounded" style={{ width: `${r.firstPct}%`, background: coffeeColor(r.code) }} /></span><b className="w-10 text-right">{r.firstPct}%</b>{ranking[0] === r.code && <span className="text-xs">você</span>}</div>
-            ))}
-          </div>
-        )}
-      </section>
-    </>
-  );
-}
-
 function Final({ token, participantId, result }: { token: string; participantId: string; result: Extract<Result, { kind: "final" }> | null }) {
-  if (!result) return <p className="py-20 text-center text-stone-500">Preparando seu resumo...</p>;
+  if (!result) return <p className="py-20 text-center text-stone-500">Preparando sua roda dos sabores...</p>;
   const s = result.summary;
-  const axes = s.radarStages.map((k) => STAGES.find((x) => x.key === k)?.short ?? k);
-  const revealed = result.revealed ?? false;
+  const wheel = s.wheel ?? { flavor: {}, acidity: {}, aftertaste: {}, families: [], total: 0 };
   const label = (code: string) => coffeeLabel(result.coffees, code);
+  const acids = NOTE_ACIDS.filter((a) => a.key !== "nao-senti");
+  const top = wheel.families.slice(0, 2).map((f) => FAMILY_LABEL[f.family] ?? f.family);
   return (
     <section className="px-5 py-5">
-      <p className="text-xs font-bold uppercase tracking-[.12em] text-[#e76500]">Sua apreciação</p>
-      <h1 className="mt-1 text-[24px] font-bold leading-tight">{s.family ? `Seu perfil: ${FAMILY_LABEL[s.family] ?? s.family}` : "Obrigado por provar com a gente!"}</h1>
-      <div className="mt-3 grid grid-cols-3 gap-2 text-center">
-        <div className="rounded-2xl bg-stone-50 p-2.5"><span className="block text-2xl">{faceOf(s.myFavoriteLiking)?.emoji ?? "❤️"}</span><b className="block truncate text-[13px]">{s.myFavorite ? label(s.myFavorite) : "—"}</b><span className="text-[10.5px] text-stone-500">seu favorito</span></div>
-        <div className="rounded-2xl bg-stone-50 p-2.5"><span className="block text-2xl">{s.favoriteTaste ? TASTE_EMOJI[s.favoriteTaste] : "👅"}</span><b className="block text-[13px]">{s.favoriteTaste ? TASTE_LABEL[s.favoriteTaste] : "—"}</b><span className="text-[10.5px] text-stone-500">gosto preferido</span></div>
-        <div className="rounded-2xl bg-stone-50 p-2.5"><span className="block text-2xl">{s.moment ? howtoLabel(s.moment)?.emoji : "🕒"}</span><b className="block text-[13px]">{s.moment ? howtoLabel(s.moment)?.label : "—"}</b><span className="text-[10.5px] text-stone-500">seu momento</span></div>
+      <p className="text-xs font-bold uppercase tracking-[.12em] text-[#e76500]">Sua roda dos sabores</p>
+      <h1 className="mt-1 text-[24px] font-bold leading-tight">{wheel.total ? `Você encontrou ${wheel.total} ${wheel.total === 1 ? "sabor" : "sabores"}` : "Obrigado por provar com a gente!"}</h1>
+      {top.length > 0 && <p className="mt-1 text-sm text-stone-600">Sua roda puxa para <b>{top.join(" e para ")}</b>.</p>}
+      <div className="mt-3 flex justify-center"><FlavorWheel found={wheel.flavor} total={wheel.total} size={340} /></div>
+      <div className="mt-3 rounded-2xl border border-stone-200 p-3">
+        <p className="text-sm font-bold">Acidez que você sentiu</p>
+        <div className="mt-2 flex flex-wrap gap-1.5">{acids.map((a) => { const found = wheel.acidity[a.key]; return <span key={a.key} className="rounded-full px-3 py-1 text-[13px] font-semibold" style={found ? { background: "#e9b949", color: "#1d2d3e" } : { background: "#f1efeb", color: "#9a9fa4" }}>{a.label}{found && <b className="ml-1 tracking-[2px]">{found.join("")}</b>}</span>; })}</div>
       </div>
-      {s.classFavorite && <p className="mt-2 text-center text-[12.5px] text-stone-600">Preferido da turma: <b>{label(s.classFavorite)}</b>{s.myFavorite === s.classFavorite ? " · igual ao seu ❤️" : ""}</p>}
-      <div className="mt-3 flex justify-center"><CoffeeRadar axes={axes} series={s.profile.map((p) => ({ code: p.code, values: p.mine }))} /></div>
-      <div className="flex flex-wrap justify-center gap-3 text-xs">{s.profile.map((p) => <span key={p.code} className="flex items-center gap-1"><CoffeeDot code={p.code} size={14} />{label(p.code)}</span>)}</div>
-      {revealed && (
+      {s.recommendations && s.recommendations.length > 0 && <p className="mt-3 rounded-2xl bg-[#1d2d3e] p-3 text-[14px] text-white">Cafés da Bispo com esse perfil: {s.recommendations.map((r, i) => <span key={r.code}>{i > 0 ? " e " : ""}<b className="text-[#ffd27a]">{label(r.code)}</b></span>)}.</p>}
+      {result.revealed && (
         <div className="mt-5">
           <p className="text-sm font-bold">A ficha de cada café</p>
           <div className="mt-2 space-y-2">{result.coffees.map((c) => <div key={c.code} className="flex gap-2 rounded-xl bg-stone-50 p-2.5 text-[13px]"><CoffeeDot code={c.code} size={24} /><div><b>{c.name ?? `Café ${c.code}`}</b><p className="text-stone-600">{[c.origin, c.process].filter(Boolean).join(" · ")}</p>{c.notes && <p className="mt-0.5 text-stone-500">{c.notes}</p>}</div></div>)}</div>
@@ -384,4 +273,3 @@ function Final({ token, participantId, result }: { token: string; participantId:
     </section>
   );
 }
-
