@@ -2,9 +2,6 @@ import {
   BadRequestException,
   Body,
   Controller,
-  ForbiddenException,
-  Get,
-  Param,
   Post,
   Req,
   UnauthorizedException,
@@ -14,7 +11,6 @@ import type { Request } from "express";
 import { AuthService } from "./auth.service";
 import { FinanceService } from "./finance.service";
 import { ReconciliationService } from "./reconciliation.service";
-import { pickLooseIncomes, type LooseIncome } from "./statement-income-link";
 import { balanceCheck, cleanTaxId, parseOfx, readItauPdf, type ParsedStatement, type StatementLine } from "./bank-statement-itau";
 import {
   EXPENSE_CATEGORIES,
@@ -197,83 +193,6 @@ export class BankStatementImportController {
     });
     const byId = new Map(txs.map((t) => [t.id, Number(t.amount)]));
     return new Map(candidates.filter((c) => Math.abs((byId.get(c.item.financialTransactionId) ?? -1) - c.amount) < 0.005).map((c) => [c.externalId, c.item.financialTransactionId as string]));
-  }
-
-  /** Pix do extrato que entrou como "venda sem pedido" e paga este pedido. */
-  private async looseIncomesForOrder(companyId: string, orderId: string) {
-    const receivable = await prisma.accountsReceivable.findFirst({
-      where: { companyId, salesOrderId: orderId, status: { in: ["OPEN", "PARTIALLY_PAID", "OVERDUE"] as any }, openAmount: { gt: 0 } },
-      include: { customer: true, salesOrder: { select: { createdAt: true } } },
-      orderBy: { dueDate: "asc" },
-    });
-    if (!receivable) return { receivable: null, picked: [] as LooseIncome[] };
-    const since = new Date((receivable.salesOrder?.createdAt ?? receivable.createdAt).getTime() - 30 * 86_400_000);
-    const rows = await prisma.financialTransaction.findMany({
-      where: { companyId, type: FinancialTransactionType.RECEIPT, paymentId: null, description: { startsWith: LEARN_PREFIX }, occurredAt: { gte: since } },
-      select: { id: true, amount: true, occurredAt: true, description: true },
-      take: 500,
-    });
-    const owner = {
-      taxId: cleanTaxId(receivable.customer.taxId ?? ""),
-      names: [receivable.customer.name, receivable.customer.legalName, receivable.customer.tradeName].filter((n): n is string => Boolean(n)),
-    };
-    const picked = pickLooseIncomes(
-      rows.map((r) => ({ id: r.id, amount: Number(r.amount), occurredAt: r.occurredAt.toISOString(), description: r.description })),
-      owner,
-      Number(receivable.openAmount),
-      (receivable.salesOrder?.createdAt ?? receivable.createdAt).toISOString(),
-    );
-    return { receivable, picked };
-  }
-
-  @Get("orders/:orderId/loose-incomes")
-  async orderLooseIncomes(@Param("orderId") orderId: string, @Req() req: Request) {
-    const actor = await this.actor(req);
-    const { receivable, picked } = await this.looseIncomesForOrder(actor.companyId, orderId);
-    return {
-      openAmount: receivable ? Number(receivable.openAmount) : 0,
-      incomes: picked.map((i) => ({ id: i.id, amount: i.amount, date: i.occurredAt.slice(0, 10) })),
-    };
-  }
-
-  /**
-   * Troca as entradas avulsas pela baixa do pedido: cada Pix vira um recebimento
-   * do título na mesma conta e data, a linha do extrato passa a apontar para ele
-   * e a entrada avulsa sai (o caixa não muda).
-   */
-  @Post("orders/:orderId/loose-incomes/link")
-  async linkLooseIncomes(@Param("orderId") orderId: string, @Req() req: Request) {
-    const actor = await this.actor(req);
-    if (!["ADMIN", "EXECUTIVE", "FINANCE"].includes(String((actor as any).role)))
-      throw new ForbiddenException("Somente o financeiro ou a diretoria pode dar baixa pelo extrato.");
-    const { receivable, picked } = await this.looseIncomesForOrder(actor.companyId, orderId);
-    if (!receivable || !picked.length) throw new BadRequestException("Não há Pix do extrato que pague este pedido.");
-    const full = await prisma.financialTransaction.findMany({ where: { id: { in: picked.map((p) => p.id) }, companyId: actor.companyId } });
-    for (const income of full) {
-      const date = income.occurredAt.toISOString().slice(0, 10).split("-").reverse().join("/");
-      const result = await this.finance.receive(receivable.id, {
-        financialAccountId: income.financialAccountId,
-        amount: Number(income.amount),
-        paidAt: income.occurredAt.toISOString(),
-        method: "PIX",
-        notes: `Baixa pelo extrato de ${date} (entrada avulsa vinculada ao pedido)`,
-        idempotencyKey: `stmt-link:${income.id}`,
-        recordedBy: actor.name,
-      }, actor.companyId);
-      const receipt = await prisma.financialTransaction.findFirst({ where: { paymentId: result.payment.id } });
-      const item = await prisma.reconciliationItem.findFirst({ where: { financialTransactionId: income.id } });
-      await prisma.$transaction([
-        ...(item ? [prisma.reconciliationItem.update({ where: { id: item.id }, data: { financialTransactionId: null } })] : []),
-        prisma.financialTransaction.delete({ where: { id: income.id } }),
-        ...(item && receipt
-          ? [prisma.reconciliationItem.update({
-              where: { id: item.id },
-              data: { financialTransactionId: receipt.id, customerId: receivable.customerId, notes: `Baixa: pedido · substitui a entrada avulsa`.slice(0, 500) },
-            })]
-          : []),
-      ]);
-    }
-    return { ok: true, linked: full.length, amount: full.reduce((sum, i) => sum + Number(i.amount), 0) };
   }
 
   @Post("preview")
