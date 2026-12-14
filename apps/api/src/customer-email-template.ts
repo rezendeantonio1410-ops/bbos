@@ -115,6 +115,10 @@ const statusIndex: Record<string, number> = {
   SHIPPED: 3,
   OUT_FOR_DELIVERY: 3,
   DELIVERED: 4,
+  EXPORT_SHIPPED: 3,
+  EXPORT_IN_TRANSIT: 3,
+  EXPORT_CUSTOMS: 3,
+  EXPORT_DELIVERED: 4,
 };
 
 const sensoryNotes: Record<string, string> = {

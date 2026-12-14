@@ -13,16 +13,25 @@ type Tracking = {
   totalAmount: string | number;
   customerName: string;
   events: Event[];
+  currency?: string | null;
+  exportShipment?: { modeLabel?: string | null; origin?: string | null; destination?: string | null; trackingCode?: string | null } | null;
   shipment?: { carrierName?: string | null; serviceName?: string | null; trackingCode?: string | null; trackingUrl?: string | null } | null;
 };
 
-const money = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
+const money = (value: number, currency?: string | null) => {
+  try {
+    return new Intl.NumberFormat("pt-BR", { style: "currency", currency: currency || "BRL" }).format(value);
+  } catch {
+    return new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(value);
+  }
+};
+const place = (value?: string | null) => String(value ?? "").trim().replace(/(^|[\s-])(\p{L})/gu, (_, sep: string, ch: string) => sep + ch.toUpperCase());
 const stages = [
   { label: "Confirmado", events: ["ORDER_CONFIRMED"] },
   { label: "Em preparo", events: ["PREPARING"] },
   { label: "NF emitida", events: ["INVOICE_AUTHORIZED", "SHIPMENT_CREATED"] },
-  { label: "A caminho", events: ["SHIPPED", "OUT_FOR_DELIVERY"] },
-  { label: "Entregue", events: ["DELIVERED"] },
+  { label: "A caminho", events: ["SHIPPED", "OUT_FOR_DELIVERY", "EXPORT_SHIPPED", "EXPORT_IN_TRANSIT", "EXPORT_CUSTOMS"] },
+  { label: "Entregue", events: ["DELIVERED", "EXPORT_DELIVERED"] },
 ];
 
 export default function AssistedOrderTrackingPage() {
@@ -62,7 +71,7 @@ export default function AssistedOrderTrackingPage() {
         <p className="text-[10px] font-bold uppercase tracking-[.2em] text-stone-400">Acompanhamento do pedido</p>
         <h1 className="mt-2 text-2xl font-bold">{data.orderNumber}</h1>
         <p className="mt-1 text-sm text-stone-300">{data.customerName}</p>
-        <p className="mt-5 border-t border-white/15 pt-4 text-2xl font-bold">{money.format(Number(data.totalAmount || 0))}</p>
+        <p className="mt-5 border-t border-white/15 pt-4 text-2xl font-bold">{money(Number(data.totalAmount || 0), data.currency)}</p>
       </header>
 
       <section className="mt-3 rounded-3xl border bg-white p-5 shadow-sm">
@@ -74,7 +83,11 @@ export default function AssistedOrderTrackingPage() {
         </div>
       </section>
 
-      {data.shipment && <section className="mt-3 rounded-2xl border border-emerald-100 bg-emerald-50 p-4">
+      {data.exportShipment && <section className="mt-3 rounded-2xl border border-emerald-100 bg-emerald-50 p-4">
+        <div className="flex gap-3"><Truck size={19} className="mt-0.5 text-emerald-800"/><div className="min-w-0"><p className="text-[9px] font-bold uppercase tracking-wider text-emerald-700">Envio internacional{data.exportShipment.modeLabel ? ` · ${data.exportShipment.modeLabel}` : ""}</p><p className="mt-1 text-sm font-semibold text-emerald-950">{place(data.exportShipment.origin) || "Brasil"} → {place(data.exportShipment.destination) || "Destino"}</p>{data.exportShipment.trackingCode && <p className="mt-1 text-xs text-emerald-800">Rastreio: {data.exportShipment.trackingCode}</p>}</div></div>
+      </section>}
+
+      {data.shipment && !data.exportShipment && <section className="mt-3 rounded-2xl border border-emerald-100 bg-emerald-50 p-4">
         <div className="flex gap-3"><Truck size={19} className="mt-0.5 text-emerald-800"/><div className="min-w-0"><p className="text-[9px] font-bold uppercase tracking-wider text-emerald-700">Transporte</p><p className="mt-1 text-sm font-semibold text-emerald-950">{[data.shipment.carrierName, data.shipment.serviceName].filter(Boolean).join(" · ") || "Envio Bispo"}</p>{data.shipment.trackingCode && <p className="mt-1 text-xs text-emerald-800">Rastreio: {data.shipment.trackingCode}</p>}{data.shipment.trackingUrl && <a href={data.shipment.trackingUrl} target="_blank" rel="noreferrer" className="mt-3 inline-flex items-center gap-1 text-xs font-bold text-emerald-900 underline">Abrir rastreamento <ExternalLink size={12}/></a>}</div></div>
       </section>}
 

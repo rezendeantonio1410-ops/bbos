@@ -71,9 +71,13 @@ export const WHATS_LABEL: Record<WhatsKind, string> = {
   FREE: "Escrever outra mensagem",
 };
 
-/** Só dígitos, com 55; vazio quando o telefone não serve para o WhatsApp. */
+/**
+ * Só dígitos, com 55; vazio quando o telefone não serve para o WhatsApp.
+ * Número de fora do Brasil vem com "+" e o código do país (ex.: +1 407 555 0100).
+ */
 export function whatsNumber(phone: string | null | undefined) {
   const digits = String(phone ?? "").replace(/\D/g, "");
+  if (String(phone ?? "").trim().startsWith("+")) return digits.length >= 8 && digits.length <= 15 ? digits : "";
   if (digits.length === 10 || digits.length === 11) return `55${digits}`;
   if ((digits.length === 12 || digits.length === 13) && digits.startsWith("55")) return digits;
   return "";
