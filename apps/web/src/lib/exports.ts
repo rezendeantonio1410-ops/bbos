@@ -69,11 +69,40 @@ export type FreightTerms = {
 
 const MODE_EN = { AIR: "air freight", SEA: "ocean freight", ROAD: "road freight" } as const;
 
+/**
+ * Nota explicativa quando um termo marítimo (FAS/FOB/CFR/CIF) é usado no aéreo ou
+ * rodoviário: deixa claro no contrato como o termo se aplica a esse transporte.
+ */
+export function seaTermExplanatoryNote(mode: FreightTerms["mode"] | string, incoterm: string, namedPlace: string) {
+  const term = incoterm.trim().toUpperCase();
+  if (mode === "SEA" || !SEA_ONLY_INCOTERMS.has(term)) return null;
+  const carriage = mode === "AIR" ? "air" : "road";
+  const place = namedPlace.trim() || "the named place";
+  const meaning: Record<string, string> = {
+    CIF: `the Seller contracts and pays the ${carriage} freight and the cargo insurance to ${place}`,
+    CFR: `the Seller contracts and pays the ${carriage} freight to ${place}, without insurance`,
+    FOB: `the Seller delivers the goods to the ${carriage} carrier nominated by the Buyer at ${place}`,
+    FAS: `the Seller delivers the goods to the ${carriage} carrier nominated by the Buyer at ${place}`,
+  };
+  return `Explanatory note: although ${term} is defined for sea transport under Incoterms® 2020, the parties agree to apply it to this ${carriage} shipment, meaning that ${meaning[term]}; risk passes to the Buyer upon handover to the first carrier.`;
+}
+
+/** Nota explicativa em português, para a tela do pedido. */
+export function seaTermNotePt(mode: string | undefined, incoterm: string | null | undefined) {
+  const term = String(incoterm ?? "").trim().toUpperCase();
+  if (!mode || mode === "SEA" || !SEA_ONLY_INCOTERMS.has(term)) return null;
+  const modal = mode === "AIR" ? "aéreo" : "rodoviário";
+  const equivalent: Record<string, string> = { CIF: "CIP", CFR: "CPT", FOB: "FCA", FAS: "FCA" };
+  return `${term} é termo marítimo nas Incoterms 2020 e foi usado aqui no ${modal} por acordo com o comprador (equivale a ${equivalent[term]}). O risco passa ao comprador na entrega ao primeiro transportador.`;
+}
+
 /** Cláusula padrão de frete e seguro (em inglês, como vai no contrato). */
 export function freightClause(t: FreightTerms) {
   const carriage = MODE_EN[t.mode];
   const amount = (value?: string) => (value && value.trim() ? ` estimated at ${t.currency} ${value.trim()}` : "");
   const lines = [`Price and delivery: ${t.incoterm} ${t.namedPlace}, Incoterms® 2020.`];
+  const seaTermNote = seaTermExplanatoryNote(t.mode, t.incoterm, t.namedPlace);
+  if (seaTermNote) lines.push(seaTermNote);
   if (t.arrangedBy === "SELLER") {
     lines.push(
       `The Seller shall contract the ${carriage}${t.insurance ? " and cargo insurance" : ""} to ${t.namedPlace}.`,

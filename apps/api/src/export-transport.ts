@@ -1,6 +1,6 @@
 /**
  * Transporte da exportação: modal, origem, destino e rastreio, com Incoterm
- * coerente (Incoterms 2020). FAS, FOB, CFR e CIF valem só para navio.
+ * (Incoterms 2020). FAS, FOB, CFR e CIF são marítimos; em outro modal só geram aviso.
  * Fica em SalesOrder.channelPayload.exportShipment (campos separados).
  */
 export const EXPORT_TRANSPORT_MODES = {
@@ -20,6 +20,16 @@ export type ExportShipment = {
 };
 
 const SEA_ONLY = new Set(["FAS", "FOB", "CFR", "CIF"]);
+
+/**
+ * FAS/FOB/CFR/CIF são marítimos nas Incoterms 2020, mas são aceitos em outro modal
+ * quando o contrato com o comprador assim exige: a tela só avisa.
+ */
+export function incotermModeWarning(mode: ExportTransportMode, incoterm: string): string | null {
+  const term = incoterm.trim().toUpperCase();
+  if (mode === "SEA" || !SEA_ONLY.has(term)) return null;
+  return `${term} é um termo marítimo nas Incoterms 2020. No ${EXPORT_TRANSPORT_MODES[mode].toLowerCase()}, o equivalente é ${ALTERNATIVE[term]}.`;
+}
 const ALL = new Set(["EXW", "FCA", "FAS", "FOB", "CFR", "CIF", "CPT", "CIP", "DAP", "DPU", "DDP"]);
 const ALTERNATIVE: Record<string, string> = { FOB: "FCA", FAS: "FCA", CFR: "CPT", CIF: "CIP" };
 
@@ -53,11 +63,6 @@ export function resolveExportShipment(input: {
   if (!rawMode) return null;
   if (!(rawMode in EXPORT_TRANSPORT_MODES)) throw new Error("Transporte da exportação inválido.");
   const mode = rawMode as ExportTransportMode;
-  if (mode !== "SEA" && SEA_ONLY.has(incoterm)) {
-    throw new Error(
-      `${incoterm} vale só para transporte marítimo. No ${EXPORT_TRANSPORT_MODES[mode].toLowerCase()}, use ${ALTERNATIVE[incoterm]}.`,
-    );
-  }
   return {
     mode,
     modeLabel: EXPORT_TRANSPORT_MODES[mode],
