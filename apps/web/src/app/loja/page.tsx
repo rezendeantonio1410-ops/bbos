@@ -19,6 +19,7 @@ import CoffeeLineExplorer from "./CoffeeLineExplorer";
 import MobileStoreMenu from "./MobileStoreMenu";
 import ProductDetails, { type ProductStory } from "./ProductDetails";
 import { alexandreMicrolot } from "./microlots";
+import { geishaProduct } from "./geisha";
 import { realProductImages } from "./real-product-images";
 import { storefrontCommerce } from "./storefront-catalog";
 import { loadStorefrontImages } from "@/lib/storefront-images";
@@ -206,6 +207,7 @@ const products = [
     } satisfies ProductStory,
   },
   alexandreMicrolot.product,
+  geishaProduct,
 ];
 const collections = [
   {
@@ -581,6 +583,12 @@ export default async function LojaPage() {
                                     className={`${styles.productPhoto} ${review.editorialProductPhoto} ${p.name === "Raro" ? layers.rareProductPhoto : ""}`}
                                     decoding="async"
                                   />
+                                ) : p.id === "geisha" ? (
+                                  <div className={tight.catalogFallback} aria-label="Espaço reservado para a foto do pacote Geisha">
+                                    <span>BISPO RAROS</span>
+                                    <b>Geisha</b>
+                                    <small>FOTO DO PACOTE EM BREVE · 250 G</small>
+                                  </div>
                                 ) : p.name === "Raro" ? (
                                   <div
                                     className={tight.catalogFallback}
@@ -656,12 +664,16 @@ export default async function LojaPage() {
                                     })),
                                   }}
                                   detailHref={
-                                    p.name === "Raro"
+                                    p.id === "geisha"
+                                      ? "/loja/cafes/geisha"
+                                      : p.name === "Raro"
                                       ? `/loja/cafes/${alexandreMicrolot.slug}`
                                       : undefined
                                   }
                                   detailLabel={
-                                    p.name === "Raro"
+                                    p.id === "geisha"
+                                      ? "Conhecer a história do Geisha →"
+                                      : p.name === "Raro"
                                       ? "Conhecer este lote →"
                                       : "Ver detalhes →"
                                   }
