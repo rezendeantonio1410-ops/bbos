@@ -7,16 +7,17 @@ import { FAMILY_LABEL, NOTE_ACIDS, STAGES, coffeeLabel, roundCodes, type StageCo
 import { FlavorWheel, NotesInput, NotesResult, SlideView, type NotesAgg, type NotesAnswers } from "@/components/cupping-class-notes";
 import { CoffeeDot } from "@/components/cupping-class-ui";
 import { TasteLab } from "@/components/cupping-class-lab";
+import { MatchReport, type ProfileMatch, type ResultCoffee } from "@/components/cupping-class-result";
 import { KitChecklist, Welcome, MixesInput, MixesResult, TastesInput, TastesResult, type MixesAgg, type MixesAnswer, type TastesAgg, type TastesAnswer } from "@/components/cupping-class-appreciation";
 
 type CoffeeAnswer = { intensity?: number; descriptors?: string[]; text?: string };
 type Answers = { [stage: string]: unknown; tastes?: TastesAnswer; mixes?: MixesAnswer };
-type Coffee = { code: string; name?: string; origin?: string; process?: string; notes?: string };
+type Coffee = ResultCoffee;
 type State = { title: string; open: boolean; live: { stage: number; reveal: boolean; revealCoffees: boolean }; coffees: Coffee[]; participants: number };
 type Result =
   | { kind: "hidden" }
   | { kind: "stage"; stage: string; result: { answered: number }; mine: unknown }
-  | { kind: "final"; summary: Summary; coffees: Coffee[]; revealed?: boolean };
+  | { kind: "final"; summary: Summary; coffees: Coffee[]; revealed?: boolean; match?: ProfileMatch | null };
 export type Wheel = { flavor: Record<string, string[]>; acidity: Record<string, string[]>; aftertaste: Record<string, string[]>; families: Array<{ family: string; count: number }>; total: number };
 type Summary = { family: string | null; wheel?: Wheel; recommendations?: Array<{ code: string; name: string | null; matched: string[] }> };
 type StageOf<K extends string> = Extract<Result, { kind: "stage" }> & { stage: K };
@@ -264,10 +265,11 @@ function Final({ token, participantId, result }: { token: string; participantId:
         <div className="mt-2 flex flex-wrap gap-1.5">{acids.map((a) => { const found = wheel.acidity[a.key]; return <span key={a.key} className="rounded-full px-3 py-1 text-[13px] font-semibold" style={found ? { background: "#e9b949", color: "#1d2d3e" } : { background: "#f1efeb", color: "#9a9fa4" }}>{a.label}{found && <b className="ml-1 tracking-[2px]">{found.join("")}</b>}</span>; })}</div>
       </div>
       {s.recommendations && s.recommendations.length > 0 && <p className="mt-3 rounded-2xl bg-[#1d2d3e] p-3 text-[14px] text-white">Cafés da Bispo com esse perfil: {s.recommendations.map((r, i) => <span key={r.code}>{i > 0 ? " e " : ""}<b className="text-[#ffd27a]">{label(r.code)}</b></span>)}.</p>}
+      {result.revealed && result.match && <MatchReport coffees={result.coffees} match={result.match} />}
       {result.revealed && (
         <div className="mt-5">
           <p className="text-sm font-bold">A ficha de cada café</p>
-          <div className="mt-2 space-y-2">{result.coffees.map((c) => <div key={c.code} className="flex gap-2 rounded-xl bg-stone-50 p-2.5 text-[13px]"><CoffeeDot code={c.code} size={24} /><div><b>{c.name ?? `Café ${c.code}`}</b><p className="text-stone-600">{[c.origin, c.process].filter(Boolean).join(" · ")}</p>{c.notes && <p className="mt-0.5 text-stone-500">{c.notes}</p>}</div></div>)}</div>
+          <div className="mt-2 space-y-2">{result.coffees.map((c) => <div key={c.code} className="flex gap-2 rounded-xl bg-stone-50 p-2.5 text-[13px]"><CoffeeDot code={c.code} size={24} /><div><b>{c.name ?? `Café ${c.code}`}</b><p className="text-stone-600">{[c.origin, c.process, c.score ? `${c.score} pts` : ""].filter(Boolean).join(" · ")}</p>{c.notes && <p className="mt-0.5 text-stone-500">{c.notes}</p>}</div></div>)}</div>
         </div>
       )}
       <a href={`/aula/${token}/relatorio?p=${encodeURIComponent(participantId)}`} className="mt-6 block w-full rounded-2xl p-4 text-center text-base font-bold text-white" style={{ background: INK }}>Ver meu relatório da aula</a>

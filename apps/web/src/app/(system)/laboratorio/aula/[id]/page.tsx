@@ -10,17 +10,19 @@ import { ClickableSlide } from "@/components/cupping-class-slide";
 import { GuidedRound } from "@/components/cupping-class-round";
 import { CameraBubble } from "@/components/cupping-class-camera";
 import { SLIDE_SPOTS } from "@/lib/cupping-class-slide-spots";
+import { ProfileEditor, ResultReveal, type ProfileResult, type ResultCoffee } from "@/components/cupping-class-result";
 import { CityBoard, CoffeeDot } from "@/components/cupping-class-ui";
 import { CUPS, MIX_EXPERIMENTS, STAGES, TASTE_LABEL, coffeeLabel, roundCodes } from "@/lib/cupping-class";
 import { MixesResult, ModulationCards, TastesResult, UmamiCard, type MixesAgg, type TastesAgg } from "@/components/cupping-class-appreciation";
 
-type Coffee = { code: string; name?: string; origin?: string; process?: string; notes?: string };
+type Coffee = ResultCoffee;
 type Live = {
   id: string; code: string; status: string; title: string; coffees: Coffee[];
   live: { stage: number; reveal: boolean; revealCoffees: boolean; stageStartedAt?: string };
   publicUrl: string; qrCodeDataUrl: string | null; participants: number; answeredByStage: number[];
   cities: Array<{ label: string; count: number }>;
   result: { stage: string; answered: number } | null;
+  profileResult: ProfileResult | null;
 };
 
 const FINAL = STAGES.length;
@@ -113,7 +115,14 @@ export default function ConduzirAulaPage() {
           {(!big || data.live.reveal) && data.result && <Results data={data} big={big} />}
         </div>
       )}
-      {stage >= FINAL && <p className={big ? "text-4xl font-bold" : "text-lg"}>A turma está vendo a <b>roda dos sabores</b> e pode abrir o <b>relatório da aula</b>. {data.answeredByStage[FINAL - 1] ?? 0} de {data.participants} anotaram a rodada 2.</p>}
+      {stage >= FINAL && (data.live.revealCoffees && data.profileResult ? (
+        <ResultReveal coffees={data.coffees} result={data.profileResult} big={big} />
+      ) : (
+        <div className={big ? "mx-auto max-w-5xl pt-16 text-center" : ""}>
+          <p className={big ? "text-4xl font-bold" : "text-lg"}>A turma está vendo a <b>roda dos sabores</b> e pode abrir o <b>relatório da aula</b>. {data.answeredByStage[FINAL - 1] ?? 0} de {data.participants} anotaram a rodada 2.</p>
+          {!big && <p className="mt-2 rounded-xl bg-[#fff4e5] p-3 text-sm text-[#8a4b00]"><b>Próximo passo:</b> toque em “Revelar ficha dos cafés”. O telão mostra como a turma provou cada café, e cada celular mostra o que a pessoa acertou.</p>}
+        </div>
+      ))}
     </>
   );
 
@@ -252,7 +261,7 @@ function CoffeeEditor({ data, onSaved }: { data: Live; onSaved: () => void }) {
   return (
     <section className="mt-4 rounded-2xl border border-stone-200 bg-white p-4">
       <h2 className="font-bold">Cafés</h2>
-      <p className="text-sm text-stone-500">Use o mesmo nome do pacote que a pessoa recebeu (ex.: Clássico, Frutado): ele aparece para a turma desde o começo. Origem, processo e notas só aparecem quando você tocar em “Revelar ficha dos cafés”.</p>
+      <p className="text-sm text-stone-500">Use o mesmo nome do pacote que a pessoa recebeu (ex.: Clássico, Frutado): ele aparece para a turma desde o começo. Origem, processo, pontuação, notas e perfil só aparecem quando você tocar em “Revelar ficha dos cafés”.</p>
       <label className="mt-3 block text-sm font-semibold">Nome da aula<input value={title} onChange={(e) => setTitle(e.target.value)} className="mt-1 w-full rounded-xl border border-stone-200 p-2 font-normal" /></label>
       <div className="mt-3 space-y-4">
         {coffees.map((c, i) => (
@@ -264,6 +273,9 @@ function CoffeeEditor({ data, onSaved }: { data: Live; onSaved: () => void }) {
               <input placeholder="Processo (natural, lavado...)" value={c.process ?? ""} onChange={(e) => patch(i, { process: e.target.value })} className="rounded-xl border border-stone-200 p-2 text-sm" />
               <input placeholder="Notas para a revelação" value={c.notes ?? ""} onChange={(e) => patch(i, { notes: e.target.value })} className="rounded-xl border border-stone-200 p-2 text-sm" />
             </div>
+            <label className="mt-2 flex items-center gap-2 text-sm font-semibold">Pontuação<input type="number" min={60} max={100} step={0.25} placeholder="ex.: 84" value={c.score ?? ""} onChange={(e) => patch(i, { score: e.target.value === "" ? undefined : Number(e.target.value) })} className="w-28 rounded-xl border border-stone-200 p-2 font-normal" /></label>
+            <p className="mt-3 text-sm font-semibold">Perfil do café <span className="font-normal text-stone-500">(o que ele realmente tem)</span></p>
+            <ProfileEditor value={c.profile ?? {}} onChange={(profile) => patch(i, { profile })} />
           </div>
         ))}
       </div>

@@ -148,3 +148,43 @@ test("anotação livre e cidades da turma", () => {
   assert.throws(() => cleanAnswers({ aroma: { A: { text: 5 } } }, ["A"]));
   assert.deepEqual(cityCounts(["Londrina", "londrina ", "Maringá", "maringa", "Curitiba", ""]), [{ label: "Londrina", count: 2 }, { label: "Maringá", count: 2 }, { label: "Curitiba", count: 1 }]);
 });
+
+test("perfil oficial: cadastro validado, resultado da turma e o que cada pessoa acertou", async () => {
+  const { cleanCoffees, classProfileResult, personalProfileResult } = await import("./cupping-class");
+  const coffees = cleanCoffees([
+    { name: "Café Exemplo", score: "84", profile: { flavor: ["chocolate", "caramelo", "nozes"], acidity: ["malica"], aftertaste: ["doce", "longo"] } },
+    { name: "Sem perfil" },
+  ]);
+  assert.equal(coffees[0]!.score, 84);
+  assert.deepEqual(coffees[0]!.profile?.flavor, ["chocolate", "caramelo", "nozes"]);
+  assert.equal(coffees[1]!.profile, undefined);
+  assert.throws(() => cleanCoffees([{ score: 120 }, {}]));
+  assert.throws(() => cleanCoffees([{ profile: { flavor: ["nao-senti"] } }, {}]));
+
+  const me = { flavor: { A: { descriptors: ["chocolate", "nozes", "frutas-vermelhas"] } }, acidity: { A: { descriptors: ["citrica"] } }, aftertaste: { A: { descriptors: ["doce"] } } };
+  const other = { flavor: { A: { descriptors: ["chocolate"] } } };
+  const absent = { flavor: { B: { descriptors: ["mel"] } } };
+  const all = [me, other, absent] as never[];
+
+  const turma = classProfileResult(all, coffees);
+  assert.equal(turma.coffees.length, 1);
+  const a = turma.coffees[0]!;
+  assert.equal(a.tasters, 2);
+  assert.equal(a.notes.find((n) => n.key === "chocolate")!.pct, 100);
+  assert.equal(a.notes.find((n) => n.key === "caramelo")!.pct, 0);
+  // Eu achei 3 de 6 (50%); o outro, 1 de 6 (17%): média 33%.
+  assert.equal(a.hitPct, 33);
+  assert.ok(a.extras.some((e) => e.key === "frutas-vermelhas" && e.pct === 50));
+
+  const mine = personalProfileResult(me as never, all, coffees);
+  assert.equal(mine.found, 3);
+  assert.equal(mine.total, 6);
+  assert.equal(mine.pct, 50);
+  assert.equal(mine.classPct, 33);
+  assert.equal(mine.strength, "chocolate e nozes");
+  const rows = mine.coffees[0]!.rows;
+  assert.deepEqual(rows.filter((r) => r.status === "hit").map((r) => r.key), ["chocolate", "nozes", "doce"]);
+  assert.deepEqual(rows.filter((r) => r.status === "extra").map((r) => r.key), ["frutas-vermelhas", "citrica"]);
+  // Quem não anotou o café não entra na conta.
+  assert.equal(personalProfileResult(absent as never, all, coffees).pct, null);
+});

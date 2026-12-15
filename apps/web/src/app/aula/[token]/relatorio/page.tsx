@@ -7,6 +7,7 @@ import { CUPS, FAMILY_LABEL, MIX_EXPERIMENTS, NOTE_ACIDS, NOTE_GROUPS, STAGES, T
 import { CoffeeDot, coffeeColor } from "@/components/cupping-class-ui";
 import { CodeBadge, FlavorWheel } from "@/components/cupping-class-notes";
 import { TasteIntro } from "@/components/cupping-class-intro";
+import { MatchReport, type ProfileMatch, type ResultCoffee } from "@/components/cupping-class-result";
 
 /**
  * Relatório final de cada participante (vira PDF pelo "Salvar em PDF").
@@ -15,7 +16,7 @@ import { TasteIntro } from "@/components/cupping-class-intro";
  */
 
 type CoffeeAnswer = { intensity?: number; descriptors?: string[]; text?: string };
-type Coffee = { code: string; name?: string; origin?: string; process?: string; notes?: string };
+type Coffee = ResultCoffee;
 type MixAgg = { n: number; options: Array<{ key: string; count: number; pct: number }> };
 type Top = { key: string; pct: number };
 type StageAgg = { coffees?: Array<{ code: string; flavor?: Top[]; acidity?: Top[]; aftertaste?: Top[] }> };
@@ -35,6 +36,7 @@ type Report = {
   classByStage: Record<string, StageAgg>;
   coffees: Coffee[];
   revealed: boolean;
+  match?: ProfileMatch | null;
 };
 
 const C = { ink: "#1d2d3e", muted: "#556b82", line: "#d9dfe5", bg: "#f5f6f7", pos: "#256f3a", neg: "#aa0808", brand: "#0070f2", crit: "#e76500" };
@@ -198,6 +200,7 @@ function Relatorio() {
       <article id="s2" className="page newpage mx-auto mt-4 max-w-[820px] shadow print:mt-0" style={{ background: "#ffffff" }}>
         <Shell subtitle={`Café a café · ${report.participant.name}`} />
         <div className="p-5 sm:px-6">
+          {report.match && <div className="mb-5 rounded-3xl bg-[#faf7f2] p-4 print:break-inside-avoid"><MatchReport coffees={report.coffees} match={report.match} /></div>}
           {report.coffees.map((coffee) => <CoffeeTable key={coffee.code} report={report} coffee={coffee} label={label} />)}
         </div>
         <Foot left="Café a café" />
