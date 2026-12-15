@@ -30,6 +30,7 @@ import { calculateSalesLineDiscount, SELLER_DISCOUNT_AUTO_PERCENT, SELLER_DISCOU
 import { getApiBaseUrl } from "@/lib/api-url";
 import { LineProductPicker } from "@/components/line-product-picker";
 import { OrderBillingPdfButton } from "@/components/order-billing-pdf-button";
+import { OrderBillingSend } from "@/components/order-billing-send";
 import { OrderDeliveryDateChange } from "@/components/order-delivery-date-change";
 import { seaTermNotePt } from "@/lib/exports";
 import { placeName } from "@/lib/export-contract-document";
@@ -5170,10 +5171,13 @@ function OrderDrawer({
             {isTermPayment &&
               order.orderType !== "SAMPLE" &&
               fulfillment?.fiscalStatus === "AUTHORIZED" && (
-                <OrderBillingPdfButton
-                  orderId={order.id}
-                  orderNumber={order.orderNumber ?? order.code}
-                />
+                <>
+                  <OrderBillingPdfButton
+                    orderId={order.id}
+                    orderNumber={order.orderNumber ?? order.code}
+                  />
+                  <OrderBillingSend orderId={order.id} />
+                </>
               )}
             {canEdit && (
               <button

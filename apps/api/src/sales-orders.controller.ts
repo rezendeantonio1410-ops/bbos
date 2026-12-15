@@ -44,6 +44,7 @@ import {
 } from "./sales-order-pdf-download";
 
 import { loadSalesOrderBillingData } from "./sales-order-billing-data";
+import { billingWhatsappText, maskEmail, whatsappNumber, whatsappUrl } from "./billing-send";
 import { buildSalesOrderBillingPdf } from "./sales-order-billing-pdf";
 import { buildLocalDeliveryLabelPdf } from "./local-delivery-label-pdf";
 import { LOCAL_DELIVERY_SERVICE_ID } from "./storefront-local-delivery";
@@ -914,6 +915,85 @@ export class SalesOrdersController {
       "Cache-Control": "private, no-store",
     });
     response.send(pdf);
+  }
+
+  /**
+   * Envio da cobrança ao cliente pelo vendedor (só pedidos da carteira dele) ou pelo escritório.
+   * E-mail: entra na fila com PDF/boleto anexo. WhatsApp: devolve o link com valor, vencimento e Pix.
+   * Os dois ficam registrados no histórico do pedido (quem, quando, canal).
+   */
+  @Post(":id/billing/send")
+  async sendBilling(
+    @Param("id") id: string,
+    @Body() body: { channel?: unknown },
+    @Req() request: any,
+  ) {
+    const actor = await this.actorForOrder(request, id);
+    const channel = body?.channel === "WHATSAPP" ? "WHATSAPP" : body?.channel === "EMAIL" ? "EMAIL" : null;
+    if (!channel) throw new BadRequestException("Escolha e-mail ou WhatsApp.");
+    const db = this.salesOrders.database;
+    const order = await this.salesOrders.get(actor.companyId, id);
+    const data = await loadSalesOrderBillingData(db, order, actor.companyId);
+    const [customer]: any[] = await db.$queryRawUnsafe(
+      `SELECT name,email,phone FROM "Customer" WHERE id=$1 AND "companyId"=$2`,
+      order.customerId, actor.companyId,
+    );
+    const orderCode = String(order.orderNumber ?? order.code);
+    const by = { userId: actor.id, userName: actor.name, role: actor.role };
+    let result: { channel: string; to: string; url?: string };
+    if (channel === "EMAIL") {
+      const destination = primaryEmail(customer?.email);
+      if (!destination) throw new BadRequestException("O cliente não tem e-mail no cadastro. Complete o cadastro ou envie por WhatsApp.");
+      // Evita mandar duas vezes no mesmo clique ou em poucos minutos.
+      const window = Math.floor(Date.now() / 600_000);
+      const inserted = await db.$executeRawUnsafe(
+        `INSERT INTO "CustomerNotificationOutbox"
+          (id,"companyId","salesOrderId",channel,destination,template,payload,status,attempts,"idempotencyKey","createdAt","updatedAt")
+         VALUES ($1,$2,$3,'EMAIL',$4,'RECEIVABLE_STATEMENT',$5::jsonb,'PENDING',0,$6,NOW(),NOW())
+         ON CONFLICT ("idempotencyKey") DO NOTHING`,
+        randomUUID(), actor.companyId, order.id, destination,
+        JSON.stringify({ receivableId: data.receivable.id, requestedBy: by }),
+        `billing-statement:${data.receivable.id}:${window}`,
+      );
+      if (!inserted) throw new BadRequestException("Esta cobrança já foi enviada por e-mail há poucos minutos.");
+      result = { channel, to: maskEmail(destination) };
+    } else {
+      const number = whatsappNumber(customer?.phone);
+      if (!number) throw new BadRequestException("O cliente não tem celular válido no cadastro. Complete o cadastro ou envie por e-mail.");
+      const text = billingWhatsappText({
+        customerName: String(customer?.name ?? ""),
+        orderCode,
+        invoiceNumber: data.invoice.number ?? null,
+        openCents: data.openCents,
+        dueDate: new Date(data.receivable.dueDate),
+        pix: data.pix,
+      });
+      result = { channel, to: `+${number.slice(0, 4)}…${number.slice(-4)}`, url: whatsappUrl(number, text) };
+    }
+    await db.$executeRawUnsafe(
+      `INSERT INTO "SalesOrderCustomerEvent"
+        (id,"companyId","salesOrderId","eventType",title,detail,source,public,metadata,"idempotencyKey","occurredAt","createdAt")
+       VALUES ($1,$2,$3,'BILLING_SENT',$4,$5,'BBOS',FALSE,$6::jsonb,$7,NOW(),NOW())`,
+      randomUUID(), actor.companyId, order.id,
+      channel === "EMAIL" ? "Cobrança enviada por e-mail" : "Cobrança enviada por WhatsApp",
+      `${result.to} · por ${actor.name}`,
+      JSON.stringify({ channel, to: result.to, receivableId: data.receivable.id, openCents: data.openCents, ...by }),
+      `billing-sent:${randomUUID()}`,
+    );
+    return { ...result, sentAt: new Date().toISOString(), by: actor.name };
+  }
+
+  /** Histórico de envios da cobrança deste pedido (mais recente primeiro). */
+  @Get(":id/billing/sends")
+  async billingSends(@Param("id") id: string, @Req() request: any) {
+    const actor = await this.actorForOrder(request, id);
+    const rows: any[] = await this.salesOrders.database.$queryRawUnsafe(
+      `SELECT title,detail,"occurredAt" FROM "SalesOrderCustomerEvent"
+        WHERE "salesOrderId"=$1 AND "companyId"=$2 AND "eventType"='BILLING_SENT'
+        ORDER BY "occurredAt" DESC LIMIT 10`,
+      id, actor.companyId,
+    );
+    return rows;
   }
 
   private async invoiceEmailState(companyId: string, id: string) {

@@ -9,6 +9,7 @@ export const BILLING_EMAIL_TEMPLATES = [
   "RECEIVABLE_PAID",
   "BOLETO_ISSUED",
   "RECEIVABLE_PARTIAL",
+  "RECEIVABLE_STATEMENT",
 ] as const;
 export type BillingEmailTemplate = (typeof BILLING_EMAIL_TEMPLATES)[number];
 
@@ -289,6 +290,33 @@ export function renderReceivableReminderEmail(
   });
 }
 
+/** Cobrança enviada na hora pelo vendedor ou pelo financeiro (fatura em aberto, vencida ou não). */
+export function renderReceivableStatementEmail(
+  content: BillingEmailContent,
+  assets: Assets,
+  overdue: boolean,
+) {
+  const hello = greeting(content.customerName);
+  const due = formatDueDate(content.dueDate);
+  const intro = overdue
+    ? `${hello} Segue a cobrança do pedido ${content.orderCode}, que venceu em ${due}. Se você já pagou, pode desconsiderar esta mensagem.`
+    : `${hello} Segue a cobrança do pedido ${content.orderCode}, com vencimento em ${due}. Se você já pagou, pode desconsiderar esta mensagem.`;
+  const body = `<tr><td style="padding:0 42px 26px">${factsTable([
+    ["Pedido", content.orderCode],
+    ["Nota fiscal", content.invoiceNumber ? `nº ${content.invoiceNumber}` : ""],
+    ["Vencimento", due],
+    ["Valor em aberto", formatMoney(content.openCents)],
+  ])}</td></tr>${paymentBlock(content)}`;
+  return shell({
+    assets,
+    preheader: `Cobrança do pedido ${content.orderCode} · ${formatMoney(content.openCents)} · vencimento ${due}.`,
+    eyebrow: "Cobrança",
+    headline: overdue ? `Sua fatura venceu em ${due}.` : `Sua fatura vence em ${due}.`,
+    intro,
+    body,
+  });
+}
+
 export function renderReceivablePaidEmail(
   content: BillingEmailContent,
   assets: Assets,
@@ -374,6 +402,8 @@ export function billingEmailSubject(
     return `Boleto${nf ? ` da NF${nf}` : ""} · pedido ${content.orderCode}`;
   if (template === "RECEIVABLE_PARTIAL")
     return `Pagamento parcial recebido${nf ? ` · NF${nf}` : ""} · saldo pendente ${formatMoney(content.openCents)} · pedido ${content.orderCode}`;
+  if (template === "RECEIVABLE_STATEMENT")
+    return `Cobrança${nf ? ` da NF${nf}` : ""} · pedido ${content.orderCode} · vence ${formatDueDate(content.dueDate)}`;
   if (template === "RECEIVABLE_REMINDER")
     return `Sua fatura vence em ${REMINDER_DAYS_BEFORE_DUE} dias · pedido ${content.orderCode}`;
   return `Fatura recebida, obrigado! · pedido ${content.orderCode}`;
