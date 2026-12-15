@@ -54,3 +54,14 @@ test("busca de cliente por nome sem acento; sem busca mostra os recentes", () =>
   assert.deepEqual(searchOrderCustomers(customers, "emporio", []).map((c) => c.id), ["b"]);
   assert.deepEqual(searchOrderCustomers(customers, "", ["b", "zz", "a"]).map((c) => c.id), ["b", "a"]);
 });
+
+test("busca tolera erro de digitação quando nada bate exato", () => {
+  const customers = [
+    { id: "a", name: "Conveniência Trevo", segment: "Conveniência" },
+    { id: "b", name: "Empório Serra", segment: "Varejo" },
+  ];
+  assert.deepEqual(searchOrderCustomers(customers, "conveniemcia", []).map((c) => c.id), ["a"]);
+  assert.deepEqual(searchOrderCustomers(customers, "emprio", []).map((c) => c.id), ["b"]);
+  assert.deepEqual(searchOrderCustomers(customers, "xyz", []).map((c) => c.id), []);
+  assert.deepEqual(searchOrderCustomers(customers, "sera", []).map((c) => c.id), ["b"]);
+});

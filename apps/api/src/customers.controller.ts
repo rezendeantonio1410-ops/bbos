@@ -1,5 +1,5 @@
 import { prisma } from "@bbos/database";
-import { normalizeCustomerPhone, normalizeCustomerSegment } from "@bbos/shared";
+import { normalizeCustomerPhone } from "@bbos/shared";
 import {
   BadRequestException,
   Body,
@@ -13,6 +13,7 @@ import {
   Req,
   UnauthorizedException,
 } from "@nestjs/common";
+import { requiredSegment } from "./customer-segment-rule";
 import { randomUUID } from "node:crypto";
 import { AuthService } from "./auth.service";
 import {
@@ -53,6 +54,7 @@ const optionalText = (value: unknown) => {
   const normalized = String(value ?? "").trim();
   return normalized || null;
 };
+
 const compactAddress = (...parts: unknown[]) =>
   parts
     .map(optionalText)
@@ -1294,6 +1296,7 @@ export class CustomersController {
     });
     if (fiscalError) throw new BadRequestException(fiscalError);
     const fiscal = fiscalReadiness.normalized;
+    const segment = requiredSegment(body.segment);
     const name = fiscal.name;
     const taxId = fiscal.taxId;
     if (taxId) {
@@ -1349,7 +1352,7 @@ export class CustomersController {
         fiscal.countryCode,
         fiscal.countryName,
         fiscal.foreignTaxId || null,
-        normalizeCustomerSegment(optionalText(body.segment)) ?? optionalText(body.segment),
+        segment,
         optionalText(body.email),
         internationalPhone(body.phone),
         fiscal.postalCode,
@@ -1667,9 +1670,7 @@ export class CustomersController {
         fiscal.countryCode,
         fiscal.countryName,
         fiscal.foreignTaxId || null,
-        body.segment === undefined
-          ? current.segment
-          : normalizeCustomerSegment(body.segment) ?? (body.segment?.trim() || null),
+        requiredSegment(body.segment === undefined ? current.segment : body.segment),
         body.email === undefined ? current.email : body.email?.trim() || null,
         body.phone === undefined
           ? current.phone

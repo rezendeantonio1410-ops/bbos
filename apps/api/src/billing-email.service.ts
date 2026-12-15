@@ -15,6 +15,7 @@ import {
   renderReceivablePaidEmail,
   renderReceivablePartialEmail,
   renderReceivableReminderEmail,
+  renderReceivableStatementEmail,
   renderBoletoIssuedEmail,
 } from "./billing-emails";
 import { beneficiaryAccount } from "./boleto-itau";
@@ -281,6 +282,31 @@ export async function composeBillingEmail(
       subject: billingEmailSubject("BOLETO_ISSUED", content),
       html: renderBoletoIssuedEmail(content, deps.assets),
       attachments: [boletoAttachment(boleto, order, receivable, content.invoiceNumber ?? null)],
+    };
+  }
+
+  if (row.template === "RECEIVABLE_STATEMENT") {
+    if (["PAID", "CANCELLED"].includes(receivable.status) || Number(receivable.openAmount) <= 0)
+      throw new NotificationSkipped("Título já quitado.");
+    const boleto = await openProductionBoleto(database, receivable.id);
+    content.dueDate = boleto ? new Date(boleto.dueDate).toISOString() : content.dueDate;
+    const billing = await openBilling(database, order);
+    content.openCents = billing?.openCents ?? Math.round(Number(receivable.openAmount) * 100);
+    const today = new Date(Date.now() - 3 * 3_600_000).toISOString().slice(0, 10);
+    const overdue = Boolean(content.dueDate && content.dueDate.slice(0, 10) < today);
+    if (boleto) {
+      content.boleto = { digitableLine: boleto.digitableLine, pixCopyPaste: boleto.pixCopyPaste };
+      return {
+        subject: billingEmailSubject("RECEIVABLE_STATEMENT", content),
+        html: renderReceivableStatementEmail(content, deps.assets, overdue),
+        attachments: [boletoAttachment(boleto, order, receivable, content.invoiceNumber ?? null)],
+      };
+    }
+    content.pixCode = billing?.pix ?? null;
+    return {
+      subject: billingEmailSubject("RECEIVABLE_STATEMENT", content),
+      html: renderReceivableStatementEmail(content, deps.assets, overdue),
+      attachments: billing ? [billingAttachment(billing, content.orderCode)] : [],
     };
   }
 

@@ -55,7 +55,7 @@ export function weightedLoss(rows: Array<{ green: number; roasted: number }>) {
 /** Custo do café verde por kg torrado: R$/kg verde ÷ (1 − perda). */
 export function roastedCostPerKg(greenCostPerKg: number | null, lossPercent: number | null) {
   if (!greenCostPerKg || greenCostPerKg <= 0) return null;
-  const loss = lossPercent !== null && lossPercent >= 0 && lossPercent < 60 ? lossPercent : 15;
+  const loss = lossPercent !== null && lossPercent >= 0 && lossPercent < 60 ? lossPercent : 13;
   return Math.round((greenCostPerKg / (1 - loss / 100)) * 100) / 100;
 }
 

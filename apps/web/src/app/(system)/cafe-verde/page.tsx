@@ -5,6 +5,7 @@ import * as React from "react";
 import { ArrowRight, Download, Plus, RefreshCw, Sparkles } from "lucide-react";
 import { getApiBaseUrl } from "@/lib/api-url";
 import { fetchSessionIdentity, type SessionIdentity } from "@/lib/auth-session";
+import { GreenLotCountDialog } from "@/components/green-lot-count-dialog";
 import { greenCoffeeInsight, type GreenOverview } from "@/lib/green-coffee-overview";
 
 /**
@@ -52,6 +53,8 @@ export default function GreenCoffeeHome() {
   const [noAccess, setNoAccess] = React.useState(false);
   const [session, setSession] = React.useState<SessionIdentity | null>(null);
   const [line, setLine] = React.useState<string>("ALL");
+  const [countLotId, setCountLotId] = React.useState<string | null>(null);
+  const [countMessage, setCountMessage] = React.useState("");
   const [referenceMessage, setReferenceMessage] = React.useState("");
   const [initializingReferences, setInitializingReferences] = React.useState(false);
 
@@ -95,6 +98,7 @@ export default function GreenCoffeeHome() {
   };
 
   const today = todayLocal();
+  const canCount = ["ADMIN", "EXECUTIVE", "INDUSTRIAL"].includes(String(session?.role ?? ""));
   const lots = (data?.lots ?? []).filter((l) => line === "ALL" || (l.lines ?? []).includes(line));
   const quality = { approved: lots.filter((l) => l.status === "APPROVED").length, waiting: lots.filter((l) => l.status === "RECEIVED" || l.status === "QUALITY_REVIEW").length, blocked: lots.filter((l) => l.status === "BLOCKED").length };
   const scored = lots.filter((l) => l.score != null);
@@ -275,7 +279,7 @@ export default function GreenCoffeeHome() {
             </Card>
 
             {/* Custo por linha */}
-            <Card color="#f2a600" title="Custo por linha" link={{ href: "/cafe-verde/visao-geral", label: "Detalhe" }} sub={`R$/kg verde → torrado · perda de ${data.lossPercent == null ? "15% (estimada)" : `${data.lossPercent.toLocaleString("pt-BR")}%`}`}>
+            <Card color="#f2a600" title="Custo por linha" link={{ href: "/cafe-verde/visao-geral", label: "Detalhe" }} sub={`R$/kg verde → torrado · perda de ${data.lossPercent == null ? "13% (estimada)" : `${data.lossPercent.toLocaleString("pt-BR")}%`}`}>
               <table className="w-full text-[12px]">
                 <thead><tr className="text-left text-[10.5px] uppercase tracking-[.05em] text-[#556b82]"><th className="pb-1 font-bold">Linha</th><th className="pb-1 text-right font-bold">Verde</th><th className="pb-1 text-right font-bold">Torrado</th><th className="pb-1 text-right font-bold">Lotes</th></tr></thead>
                 <tbody>{lineRows.map((l) => (
@@ -307,6 +311,7 @@ export default function GreenCoffeeHome() {
 
             {/* Lista de lotes (SAP List Report) */}
             <Card wide color="#256f3a" title="Lotes de café verde" link={{ href: "/estoque", label: "Abrir lista completa" }} sub="Ordenado pelo que precisa de ação primeiro">
+              {countMessage && <p role="status" className="mb-2 rounded-lg px-3 py-2 text-[12.5px] font-semibold" style={{ background: "#eef6f1", color: "#1f6b4f" }}>{countMessage}</p>}
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[720px] text-[12px]">
                   <thead><tr className="text-left text-[10.5px] uppercase tracking-[.05em] text-[#556b82]"><th className="pb-1 font-bold">Lote</th><th className="pb-1 font-bold">Origem / variedade</th><th className="pb-1 font-bold">Linhas</th><th className="pb-1 font-bold">Situação</th><th className="pb-1 text-right font-bold">Pontos</th><th className="pb-1 text-right font-bold">Saldo</th><th className="pb-1 text-right font-bold">Reservado</th><th className="pb-1 text-right font-bold">R$/kg</th><th /></tr></thead>
@@ -322,7 +327,7 @@ export default function GreenCoffeeHome() {
                         <td className="py-1.5 text-right">{kg(l.current)}</td>
                         <td className="py-1.5 text-right">{kg(l.reserved)}</td>
                         <td className="py-1.5 text-right">{l.cost > 0 && l.initial ? brl2.format(l.cost / l.initial) : "—"}</td>
-                        <td className="py-1.5 text-right">{l.status === "BLOCKED" ? <Action href="/laboratorio">Revisar</Action> : l.status !== "APPROVED" ? <Action href="/laboratorio">Analisar</Action> : null}</td>
+                        <td className="py-1.5 text-right">{l.status === "BLOCKED" ? <Action href="/laboratorio">Revisar</Action> : l.status !== "APPROVED" ? <Action href="/laboratorio">Analisar</Action> : canCount ? <button type="button" onClick={() => { setCountMessage(""); setCountLotId(l.id); }} className="whitespace-nowrap rounded-md border border-[#d9e1e8] px-2.5 py-1 text-[11.5px] font-bold text-[#0a6ed1]">Ajustar</button> : null}</td>
                       </tr>
                     );
                   })}</tbody>
@@ -333,6 +338,14 @@ export default function GreenCoffeeHome() {
         </>
       )}
       {loading && !data && !noAccess && <p className="px-1 text-[12.5px] text-[#556b82]">Carregando o café verde…</p>}
+      {countLotId && data && (
+        <GreenLotCountDialog
+          lots={data.lots.filter((l) => l.status === "APPROVED").map((l) => ({ id: l.id, code: l.code ?? "Lote", detail: [l.origin?.trim(), l.variety].filter(Boolean).join(" · "), currentKg: l.current }))}
+          initialLotId={countLotId}
+          onClose={() => setCountLotId(null)}
+          onSaved={(message) => { setCountLotId(null); setCountMessage(message); void load(true); }}
+        />
+      )}
     </div>
   );
 }

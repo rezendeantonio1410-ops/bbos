@@ -8,7 +8,7 @@ import { CheckCircle2, Loader2, UserPlus, X } from "lucide-react";
 import { useCnpjRegistryAutofill } from "@/lib/use-cnpj-registry-autofill";
 import { applyCustomerRegistryRecord } from "@/lib/customer-registry-autofill";
 import { CnpjRegistryPanel, CnpjSearchButton } from "@/components/cnpj-registry-panel";
-import { normalizeCnpj } from "@bbos/shared";
+import { CUSTOMER_SEGMENTS, normalizeCnpj } from "@bbos/shared";
 import {
   customerDraftFromProspect,
   missingForCustomer,
@@ -87,7 +87,7 @@ export function ProspectToCustomer({
           state: draft.state.toUpperCase(),
           stateRegistrationType: draft.stateRegistrationType,
           stateRegistration: draft.stateRegistration,
-          segment: prospect.segment ?? undefined,
+          segment: draft.segment,
           paymentTerms: draft.askCredit ? draft.requestedTerms : "À vista",
         });
         id = created.id;
@@ -154,6 +154,12 @@ export function ProspectToCustomer({
                   <label className={label}>Nome fantasia<input className={input} value={draft.tradeName} onChange={(e) => set("tradeName", e.target.value)} /></label>
                   <label className={label}>Razão social<input className={input} value={draft.legalName} onChange={(e) => set("legalName", e.target.value)} /></label>
                   <label className={label}>CNPJ ou CPF<input className={input} value={draft.taxId} onChange={(e) => set("taxId", e.target.value.toUpperCase())} /></label>
+                  <label className={label}>Segmento
+                    <select className={input} value={draft.segment} onChange={(e) => set("segment", e.target.value)} style={draft.segment ? undefined : { borderColor: "#f0b56f", background: "#fff8ee" }}>
+                      <option value="">Escolha o segmento</option>
+                      {CUSTOMER_SEGMENTS.map((segment) => <option key={segment} value={segment}>{segment}</option>)}
+                    </select>
+                  </label>
                   <div className="sm:col-span-2">
                     <CnpjSearchButton onClick={registry.search} busy={registry.busy} />
                     {registry.statusText && <p role="status" className="mt-2 text-xs text-stone-600">{registry.statusText}</p>}
