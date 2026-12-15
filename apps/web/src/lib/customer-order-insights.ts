@@ -108,6 +108,29 @@ export function cadenceText(insights: CustomerOrderInsights): string | null {
   return insights.cadenceDays ? `Compra a cada ~${insights.cadenceDays} dias · último pedido ${since}` : `Último pedido ${since}`;
 }
 
+/** Distância de edição (letras trocadas, a mais ou a menos). */
+function editDistance(a: string, b: string) {
+  const row = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i += 1) {
+    let previous = row[0]!;
+    row[0] = i;
+    for (let j = 1; j <= b.length; j += 1) {
+      const current = row[j]!;
+      row[j] = Math.min(row[j]! + 1, row[j - 1]! + 1, previous + (a[i - 1] === b[j - 1] ? 0 : 1));
+      previous = current;
+    }
+  }
+  return row[b.length]!;
+}
+
+/** "conveniemcia" acha "conveniencia": 1 erro a cada 4 letras, até 2, comparando com o começo de cada palavra. */
+function nearWord(term: string, haystack: string) {
+  if (term.length < 4) return false;
+  const allowed = Math.min(2, Math.floor(term.length / 4));
+  return haystack.split(/[^a-z0-9]+/).some((word) =>
+    [term.length - 1, term.length, term.length + 1].some((size) => size > 0 && editDistance(term, word.slice(0, size)) <= allowed));
+}
+
 /** Customers ordered for the picker: matches first by name start, recents on top when there is no query. */
 export function searchOrderCustomers<T extends { id: string; name: string; segment?: string | null }>(
   customers: T[],
@@ -121,11 +144,16 @@ export function searchOrderCustomers<T extends { id: string; name: string; segme
     const byId = new Map(customers.map((customer) => [customer.id, customer]));
     return recentIds.flatMap((id) => (byId.has(id) ? [byId.get(id)!] : [])).slice(0, limit);
   }
-  return customers
-    .filter((customer) => {
-      const haystack = normalize(`${customer.name} ${customer.segment ?? ""}`);
-      return terms.every((term) => haystack.includes(term));
-    })
-    .sort((a, b) => Number(!normalize(a.name).startsWith(terms[0]!)) - Number(!normalize(b.name).startsWith(terms[0]!)) || a.name.localeCompare(b.name, "pt-BR"))
-    .slice(0, limit);
+  const haystackOf = (customer: T) => normalize(`${customer.name} ${customer.segment ?? ""}`);
+  const sort = (list: T[]) =>
+    list
+      .sort((a, b) => Number(!normalize(a.name).startsWith(terms[0]!)) - Number(!normalize(b.name).startsWith(terms[0]!)) || a.name.localeCompare(b.name, "pt-BR"))
+      .slice(0, limit);
+  const exact = customers.filter((customer) => terms.every((term) => haystackOf(customer).includes(term)));
+  if (exact.length) return sort(exact);
+  // Nada exato: tolera erro de digitação ("conveniemcia" → "Conveniência").
+  return sort(customers.filter((customer) => {
+    const haystack = haystackOf(customer);
+    return terms.every((term) => haystack.includes(term) || nearWord(term, haystack));
+  }));
 }

@@ -1,5 +1,6 @@
 // Prospect → cliente: o que a visita já levantou vira o cadastro do cliente,
 // sem digitar de novo. O pedido de crédito sai junto, se o vendedor quiser.
+import { normalizeCustomerSegment } from "@bbos/shared";
 
 export type ProspectSource = {
   name: string; taxId: string | null; legalName: string | null; tradeName: string | null;
@@ -15,6 +16,8 @@ export type CustomerDraft = {
   district: string; city: string; state: string;
   stateRegistrationType: "" | "NUMBER" | "EXEMPT" | "NON_TAXPAYER"; stateRegistration: string;
   paymentTerms: string;
+  /** Obrigatório: define o tipo do pedido e a tabela de preço. */
+  segment: string;
   askCredit: boolean; requestedLimit: string; requestedTerms: string; monthlyVolume: string; rationale: string;
 };
 
@@ -38,6 +41,7 @@ export function customerDraftFromProspect(p: ProspectSource): CustomerDraft {
     stateRegistrationType: "",
     stateRegistration: "",
     paymentTerms: "28 dias",
+    segment: normalizeCustomerSegment(p.segment) ?? "",
     askCredit: true,
     requestedLimit: "",
     requestedTerms: "28 dias",
@@ -50,6 +54,7 @@ export function customerDraftFromProspect(p: ProspectSource): CustomerDraft {
 export function missingForCustomer(d: CustomerDraft) {
   const missing: string[] = [];
   const doc = d.taxId.replace(/[^0-9A-Za-z]/g, "");
+  if (!d.segment.trim()) missing.push("segmento");
   if (doc.length !== 11 && doc.length !== 14) missing.push("CNPJ ou CPF");
   if (doc.length === 14 && !d.legalName.trim()) missing.push("razão social");
   if (doc.length === 14 && !d.stateRegistrationType) missing.push("situação da inscrição estadual");
