@@ -114,6 +114,19 @@ type SalesOrderPaymentSummary = {
   openCents?: number | null;
 };
 
+type InvoiceEmailRow = { salesOrderId: string; status: string; sentAt: Date | null; destination: string | null };
+
+/** E-mail mascarado (ab***@dominio) para mostrar na lista sem expor o endereço inteiro. */
+export function invoiceEmailView(row: InvoiceEmailRow | undefined) {
+  if (!row) return null;
+  const [user = "", domain = ""] = String(row.destination ?? "").split("@");
+  return {
+    status: row.status,
+    sentAt: row.sentAt,
+    to: domain ? `${user.slice(0, 2)}***@${domain}` : null,
+  };
+}
+
 @Injectable()
 export class SalesOrdersService implements OnModuleInit, OnModuleDestroy {
   readonly database = prisma;
@@ -1056,7 +1069,7 @@ export class SalesOrdersService implements OnModuleInit, OnModuleDestroy {
       orderBy: { orderedAt: "desc" },
     });
     if (!orders.length) return orders;
-    const [shipments, payments, fiscalDocuments] = await Promise.all([
+    const [shipments, payments, fiscalDocuments, invoiceEmails] = await Promise.all([
       this.database.$queryRawUnsafe<
         Array<{
           salesOrderId: string;
@@ -1142,7 +1155,11 @@ export class SalesOrdersService implements OnModuleInit, OnModuleDestroy {
           ORDER BY "salesOrderId","createdAt" DESC`,
         orders.map((order) => order.id),
       ),
+      this.invoiceEmails(orders.map((order) => order.id)),
     ]);
+    const emailByOrder = new Map(
+      invoiceEmails.map((email) => [email.salesOrderId, email]),
+    );
     const byOrder = new Map(
       shipments.map((shipment) => [shipment.salesOrderId, shipment]),
     );
@@ -1159,7 +1176,20 @@ export class SalesOrdersService implements OnModuleInit, OnModuleDestroy {
       fiscalStatus: fiscalByOrder.get(order.id)?.status ?? null,
       fiscalExternalId: fiscalByOrder.get(order.id)?.externalId ?? null,
       fiscalNumber: fiscalByOrder.get(order.id)?.number ?? null,
+      invoiceEmail: invoiceEmailView(emailByOrder.get(order.id)),
     }));
+  }
+
+  /** Último e-mail da NF (PDF + XML) de cada pedido: se saiu, quando e para quem. */
+  private invoiceEmails(orderIds: string[]) {
+    if (!orderIds.length) return Promise.resolve([] as InvoiceEmailRow[]);
+    return this.database.$queryRawUnsafe<InvoiceEmailRow[]>(
+      `SELECT DISTINCT ON ("salesOrderId") "salesOrderId",status::text AS status,"sentAt",destination
+         FROM "CustomerNotificationOutbox"
+        WHERE template='INVOICE_ISSUED' AND channel='EMAIL' AND "salesOrderId"=ANY($1::text[])
+        ORDER BY "salesOrderId",("sentAt" IS NOT NULL) DESC,"sentAt" DESC NULLS LAST,"createdAt" DESC`,
+      orderIds,
+    );
   }
 
   async get(companyId: string, id: string) {
@@ -1171,7 +1201,7 @@ export class SalesOrdersService implements OnModuleInit, OnModuleDestroy {
     if (typeof (this.database as any).$queryRawUnsafe !== "function") {
       return { ...order, payment: null };
     }
-    const [payments, fiscalDocuments] = await Promise.all([
+    const [payments, fiscalDocuments, invoiceEmails] = await Promise.all([
       this.database.$queryRawUnsafe<SalesOrderPaymentSummary[]>(
         `SELECT orders.id AS "salesOrderId",
                 CASE
@@ -1210,9 +1240,11 @@ export class SalesOrdersService implements OnModuleInit, OnModuleDestroy {
           ORDER BY "createdAt" DESC LIMIT 1`,
         order.id,
       ),
+      this.invoiceEmails([order.id]),
     ]);
     return {
       ...order,
+      invoiceEmail: invoiceEmailView(invoiceEmails[0]),
       payment: payments[0] ?? null,
       fiscalStatus: fiscalDocuments[0]?.status ?? null,
       fiscalExternalId: fiscalDocuments[0]?.externalId ?? null,

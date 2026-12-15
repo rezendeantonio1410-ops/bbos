@@ -309,6 +309,7 @@ type Order = {
   fiscalStatus?: string | null;
   fiscalExternalId?: string | null;
   fiscalNumber?: string | null;
+  invoiceEmail?: InvoiceEmail | null;
   salesChannel?: {
     id: string;
     code: string;
@@ -1226,6 +1227,7 @@ export default function OrdersPage() {
                     <td className="whitespace-nowrap px-3 py-3 text-right font-bold tabular-nums">{money.format(Number(order.totalAmount))}</td>
                     <td className="whitespace-nowrap px-3 py-3 pl-6">
                       <Status status={displayStatus(order)} />
+                      <InvoiceEmailLine order={order} />
                       {order.shipment && !showException && (
                         <span className="mt-0.5 block text-[11px] text-stone-500">
                           {shipmentStatusLabel[order.shipment.status] ?? "Frete em acompanhamento"}
@@ -6845,5 +6847,31 @@ function Status({ status }: { status: string }) {
     <Badge tone={statusTone[status] ?? "neutral"}>
       {statusLabel[status] ?? status}
     </Badge>
+  );
+}
+
+type InvoiceEmail = { status: string; sentAt: string | null; to: string | null };
+
+const brTime = (iso: string) =>
+  new Date(iso).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }).replace(",", "");
+
+/** Registro do envio da NF ao cliente (e-mail com PDF e XML): quando saiu, ou que ainda não saiu. */
+function InvoiceEmailLine({ order }: { order: { status: string; fiscalStatus?: string | null; fiscalNumber?: string | null; invoiceEmail?: InvoiceEmail | null } }) {
+  if (order.fiscalStatus !== "AUTHORIZED") return null;
+  const email = order.invoiceEmail;
+  // Pedidos antigos (antes do e-mail da NF) não têm registro: só avisa nos que ainda estão faturados.
+  if (!email && order.status !== "INVOICED") return null;
+  const nf = order.fiscalNumber ? `NF ${order.fiscalNumber}` : "NF";
+  if (email?.status === "SENT" && email.sentAt)
+    return (
+      <span className="mt-0.5 block text-[11px] text-stone-500" title={email.to ? `Enviada para ${email.to}` : undefined}>
+        {nf} enviada ao cliente {brTime(email.sentAt)}
+      </span>
+    );
+  const pending = email?.status === "PENDING" || email?.status === "PROCESSING";
+  return (
+    <span className="mt-0.5 block text-[11px] font-semibold" style={{ color: pending ? "#57534e" : "#b45309" }}>
+      {pending ? `${nf} aguardando envio ao cliente` : `${nf} não enviada ao cliente`}
+    </span>
   );
 }
