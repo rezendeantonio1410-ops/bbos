@@ -6,8 +6,8 @@ FROM "ProductLine" line
 WHERE line."companyId"='cmszzhc0z0000fu31ovnwja4m' AND line.code='RAROS'
 ON CONFLICT DO NOTHING;
 
-INSERT INTO "ProductVariant" (id,"productId",sku,"netWeightGrams","salesUnit",active,"createdAt","updatedAt")
-SELECT 'variant-bispo-geisha-250',product.id,'RAR-GEI-250',250,'UN',true,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP
+INSERT INTO "ProductVariant" (id,"productId",sku,"netWeightGrams","grossWeightGrams","salesUnit",active,"createdAt","updatedAt")
+SELECT 'variant-bispo-geisha-250',product.id,'RAR-GEI-250',250,250,'UN',true,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP
 FROM "Product" product JOIN "ProductLine" line ON line.id=product."productLineId"
 WHERE line."companyId"='cmszzhc0z0000fu31ovnwja4m' AND line.code='RAROS' AND product.slug='geisha'
 ON CONFLICT DO NOTHING;
