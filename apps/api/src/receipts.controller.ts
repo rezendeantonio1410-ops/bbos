@@ -25,6 +25,7 @@ import { AuthService } from "./auth.service";
 import { parseIntendedLines } from "./business-intelligence";
 import { assertCompany, requireSession } from "./auth-context";
 import { calculateWeightVariance } from "./receipts-weight";
+import { registerGiftReceipt, validateGiftReceipt, type GiftReceiptInput } from "./gift-receipt";
 import { compareQuality } from "./lab-quality";
 import { isFinalLabDecision } from "./lab-analysis-decision";
 
@@ -309,6 +310,27 @@ export class ReceiptsController {
     });
     if (!receipt) throw new NotFoundException("Recebimento não encontrado.");
     return receipt;
+  }
+
+  @Post("gifts")
+  async receiveGift(@Body() body: GiftReceiptInput, @Req() req: Request) {
+    const actor = await requireSession(req, this.auth);
+    assertCompany(actor, body.companyId);
+    const receivedOn = validateGiftReceipt(body);
+    let lines: string[];
+    try { lines = parseIntendedLines(body.intendedLines ?? []); }
+    catch (error) { throw new BadRequestException(error instanceof Error ? error.message : "Linhas inválidas."); }
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await this.database.$transaction(
+          (tx) => registerGiftReceipt(tx, body, actor, receivedOn, lines),
+          { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+        );
+      } catch (error) {
+        if (attempt < 2 && error instanceof Prisma.PrismaClientKnownRequestError && ["P2034", "P2002"].includes(error.code)) continue;
+        throw error;
+      }
+    }
   }
 
   @Post()

@@ -31,3 +31,10 @@ test("identificador legado do Raro é normalizado para o catálogo atual", () =>
 test("catálogo rejeita produtos desconhecidos", () => {
   assert.equal(resolveStorefrontProduct("produto-inexistente"), null);
 });
+
+test("Geisha é um produto separado do Raro, com 250 g por R$ 80,00", () => {
+  assert.deepEqual(resolveStorefrontProduct("geisha"), {
+    id: "geisha", name: "Geisha", unitPriceCents: 8000, weightGrams: 250,
+  });
+  assert.equal(resolveStorefrontProduct("raros").unitPriceCents, 5400);
+});

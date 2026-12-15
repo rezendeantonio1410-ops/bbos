@@ -11,6 +11,7 @@ import {
 import { Button, Card } from "@bbos/ui";
 import { fetchSessionIdentity, type SessionIdentity } from "@/lib/auth-session";
 import { getApiBaseUrl } from "@/lib/api-url";
+import { GiftReceiptForm } from "@/components/gift-receipt-form";
 import { LotLinesPicker } from "@/components/lot-lines-picker";
 const ROOT =
     getApiBaseUrl(),
@@ -62,6 +63,8 @@ type Row = {
   id: string;
   receiptNumber: string;
   confirmedAt?: string | null;
+  receivedOn?: string | null;
+  receiptType?: "PURCHASE" | "GIFT";
   purchaseId?: string | null;
   warehouse?: { name?: string } | null;
   qualityStatus: string;
@@ -675,6 +678,7 @@ export default function Page() {
   const [o, setO] = useState<Opt | null>(null),
     [rows, setRows] = useState<Row[]>([]),
     [open, setOpen] = useState(false),
+    [giftOpen, setGiftOpen] = useState(false),
     [msg, setMsg] = useState(""),
     [err, setErr] = useState(""),
     [selectedPurchaseId, setSelectedPurchaseId] = useState(""),
@@ -725,6 +729,7 @@ export default function Page() {
             <h1 className="mt-0.5 text-[21px] font-bold">Recebimento de café verde</h1>
           </div>
           <div className="flex flex-wrap gap-2">
+            <button type="button" disabled={!o?.warehouses.length} onClick={() => setGiftOpen(true)} className="inline-flex min-h-9 items-center rounded-lg border border-[#d9e1e8] bg-white px-3 text-[12px] font-bold text-[#0a6ed1] disabled:opacity-40">Receber presente</button>
             <Link href="/compras-cafe-verde" className="inline-flex min-h-9 items-center rounded-lg border border-[#d9e1e8] bg-white px-3 text-[12px] font-bold text-[#0a6ed1]">Compras</Link>
             <button type="button" disabled={!o?.purchases.length} onClick={() => { setSelectedPurchaseId(waiting[0]?.id ?? partial[0]?.id ?? ""); setOpen(true); }} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-[#0e191d] px-3.5 text-[12px] font-bold text-white disabled:opacity-40"><PackageOpen size={14} />Registrar entrada</button>
           </div>
@@ -782,12 +787,12 @@ export default function Page() {
                   const q = QUALITY[r.qualityStatus] ?? [r.qualityStatus.toLowerCase(), "bg-stone-100 text-stone-600"];
                   return (
                     <tr key={r.id} className="border-t border-[#eef1f4] hover:bg-[#f7f9fb]">
-                      <td className="px-4 py-2 font-bold sm:px-5">{r.receiptNumber}{r.labSample?.sampleNumber && <span className="block text-[11px] font-normal text-[#556b82]">amostra {r.labSample.sampleNumber}</span>}</td>
+                      <td className="px-4 py-2 font-bold sm:px-5">{r.receiptNumber}{r.receiptType === "GIFT" && <span className="block text-[11px] font-normal text-[#256f3a]">Presente · sem compra</span>}{r.labSample?.sampleNumber && <span className="block text-[11px] font-normal text-[#556b82]">amostra {r.labSample.sampleNumber}</span>}</td>
                       <td className="px-3 py-2">{r.coffeeLot.code}</td>
                       <td className="px-3 py-2">{r.supplier.name}<span className="block text-[11px] text-[#556b82]">{r.origin}</span></td>
                       <td className="px-3 py-2 text-right">{Number(r.netWeightKg).toLocaleString("pt-BR")} kg</td>
                       <td className="px-3 py-2 text-right">{Math.round(r.stockBalanceKg).toLocaleString("pt-BR")} kg</td>
-                      <td className="px-3 py-2">{r.confirmedAt ? new Date(r.confirmedAt).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" }) : "—"}</td>
+                      <td className="px-3 py-2">{r.receivedOn ? new Date(r.receivedOn).toLocaleDateString("pt-BR", { timeZone: "UTC" }) : r.confirmedAt ? new Date(r.confirmedAt).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" }) : "—"}</td>
                       <td className="px-3 py-2"><span className={`whitespace-nowrap rounded-full px-2 py-px text-[11px] font-bold ${q[1]}`}>{q[0]}</span></td>
                       <td className="px-4 py-2 text-right sm:px-5"><Link href={r.qualityStatus === "AWAITING_ANALYSIS" ? "/laboratorio" : `/estoque?lot=${r.coffeeLot.id}`} className="whitespace-nowrap text-[12px] font-bold text-[#0a6ed1] hover:underline">{r.qualityStatus === "AWAITING_ANALYSIS" ? "Analisar ›" : "Ver lote ›"}</Link></td>
                     </tr>
@@ -798,6 +803,7 @@ export default function Page() {
           )}
         </div>
       </section>
+      {giftOpen && o && <GiftReceiptForm warehouses={o.warehouses} suppliers={o.suppliers} close={() => setGiftOpen(false)} done={(result) => { setGiftOpen(false); setTab("QUARANTINE"); setMsg(`${result.receiptNumber} · ${result.lotCode} · presente registrado em quarentena, sem compra nem conta a pagar.`); void load(); }} />}
       {open && o && o.purchases.length > 0 && (
         <Wizard
           o={o}
