@@ -1924,10 +1924,21 @@ function NewOrder({
       ),
     [customers, allowedPurposeKeys],
   );
+  // Cliente ativo sem segmento aparece na busca, mas só para completar o cadastro.
   const customerMatches = useMemo(
-    () => searchOrderCustomers(pickableCustomers, customerQuery, recentCustomerIds),
-    [pickableCustomers, customerQuery, recentCustomerIds],
+    () =>
+      searchOrderCustomers(
+        [
+          ...pickableCustomers,
+          ...customers.filter((candidate) => candidate.active !== false && !candidate.segment?.trim()),
+        ],
+        customerQuery,
+        recentCustomerIds,
+      ),
+    [pickableCustomers, customers, customerQuery, recentCustomerIds],
   );
+  const canPickCustomer = (item: (typeof customers)[number]) =>
+    Boolean(item.segment?.trim()) && item.fiscalReadiness?.ready !== false;
   const orderInsights = useMemo(
     () => (customerHistory ? buildCustomerOrderInsights(customerHistory, variants) : null),
     [customerHistory, variants],
@@ -2827,7 +2838,7 @@ function NewOrder({
                     onKeyDown={(event) => {
                       if (event.key === "Enter" && customerMatches[0]) {
                         event.preventDefault();
-                        if (customerMatches[0].fiscalReadiness?.ready !== false) chooseCustomer(customerMatches[0]);
+                        if (canPickCustomer(customerMatches[0])) chooseCustomer(customerMatches[0]);
                       }
                     }}
                     placeholder="Buscar cliente pelo nome ou segmento"
@@ -2845,6 +2856,21 @@ function NewOrder({
                         </li>
                       )}
                       {customerMatches.map((item) => {
+                        if (!item.segment?.trim()) {
+                          return (
+                            <li key={item.id} role="option" aria-selected={false} aria-disabled>
+                              <a
+                                href={`/clientes?editar=${encodeURIComponent(item.id)}`}
+                                className="flex min-h-11 w-full items-center justify-between gap-3 rounded-lg px-3 text-left text-sm hover:bg-stone-50"
+                              >
+                                <span className="min-w-0 truncate font-medium opacity-60">{item.name}</span>
+                                <span className="shrink-0 text-[10px] font-semibold" style={{ color: "#b45309" }}>
+                                  falta o segmento · completar cadastro
+                                </span>
+                              </a>
+                            </li>
+                          );
+                        }
                         const blocked = item.fiscalReadiness?.ready === false;
                         return (
                           <li key={item.id} role="option" aria-selected={false} aria-disabled={blocked}>

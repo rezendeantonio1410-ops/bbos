@@ -289,7 +289,8 @@ type CustomerFormField =
   | "city"
   | "state"
   | "stateRegistrationType"
-  | "stateRegistration";
+  | "stateRegistration"
+  | "segment";
 
 type CustomerFormErrors = Partial<Record<CustomerFormField, string>>;
 
@@ -303,6 +304,8 @@ const customerFormErrors = (form: typeof emptyCustomer): CustomerFormErrors => {
   const document = normalizeTaxId(form.taxId);
   const isForeign = form.countryCode !== "BR";
   if (!form.name.trim()) errors.name = "Informe o nome usado pela equipe.";
+  if (!form.segment.trim())
+    errors.segment = "Escolha o segmento: é ele que define o tipo do pedido e a tabela de preço.";
   if (isForeign && !/^[A-Z]{2}$/.test(form.countryCode))
     errors.countryCode = "Selecione o país fiscal do cliente.";
   if (isForeign && !form.countryName.trim())
@@ -365,6 +368,7 @@ const customerFieldFromServerError = (
   if (/cidade|city/.test(normalized)) return "city";
   if (/inscrição estadual|inscricao estadual/.test(normalized))
     return "stateRegistration";
+  if (/segmento/.test(normalized)) return "segment";
   return undefined;
 };
 
@@ -801,17 +805,22 @@ export default function CustomersPage() {
     }
   }, []);
 
+  // Link "completar cadastro" (ex.: do Novo pedido) abre direto a edição.
+  const openEditRef = useRef(openEdit);
+  openEditRef.current = openEdit;
   useEffect(() => {
     if (historyAutoOpened.current || customers.length === 0) return;
     const params = new URLSearchParams(window.location.search);
     const creditCustomerId = params.get("credito");
     const historyCustomerId = params.get("cliente");
-    const customerId = creditCustomerId || historyCustomerId;
+    const editCustomerId = params.get("editar");
+    const customerId = creditCustomerId || historyCustomerId || editCustomerId;
     if (!customerId) return;
     const customer = customers.find((item) => item.id === customerId);
     if (!customer) return;
     historyAutoOpened.current = true;
     if (creditCustomerId) openCredit(customer);
+    else if (editCustomerId && !historyCustomerId) openEditRef.current(customer);
     else void openVisits(customer);
   }, [customers, openCredit, openVisits]);
 
@@ -1195,7 +1204,7 @@ export default function CustomersPage() {
                 />
               </Field>
               
-              <Field label="Segmento">
+              <Field label="Segmento" fieldKey="segment" error={formErrors.segment}>
                 <select
                   value={form.segment}
                   onChange={(e) =>
@@ -1692,7 +1701,7 @@ export default function CustomersPage() {
                 />
               </Field>
               
-              <Field label="Segmento">
+              <Field label="Segmento" fieldKey="segment" error={formErrors.segment}>
                 <select
                   value={form.segment}
                   onChange={(e) =>
