@@ -26,3 +26,23 @@ test("mensagem de cobrança com valor, vencimento e Pix", () => {
   assert.equal(maskEmail("financeiro@exemplo.com.br"), "fi***@exemplo.com.br");
   assert.equal(whatsappUrl("5543999990000", "a b"), "https://wa.me/5543999990000?text=a%20b");
 });
+
+test("link do PDF de cobrança: assinado por pedido e recusado sem segredo", async () => {
+  const { billingShareToken, validBillingShareToken } = await import("./billing-share-token");
+  const env = { ORDER_TRACKING_SECRET: "segredo-de-teste" };
+  const token = billingShareToken("pedido-1", env);
+  assert.ok(token.length > 20);
+  assert.equal(validBillingShareToken("pedido-1", token, env), true);
+  assert.equal(validBillingShareToken("pedido-2", token, env), false);
+  assert.equal(validBillingShareToken("pedido-1", "x", env), false);
+  assert.equal(billingShareToken("pedido-1", {}), "");
+  assert.equal(validBillingShareToken("pedido-1", "", {}), false);
+});
+
+test("mensagem leva o link do PDF quando informado", () => {
+  const text = billingWhatsappText({
+    customerName: "Ana", orderCode: "B-1", invoiceNumber: null, openCents: 100,
+    dueDate: new Date("2027-01-01T00:00:00Z"), pix: "PIX", today: "2026-12-15", pdfUrl: "https://exemplo/fatura.pdf",
+  });
+  assert.match(text, /Fatura em PDF: https:\/\/exemplo\/fatura\.pdf/);
+});

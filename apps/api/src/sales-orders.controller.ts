@@ -7,6 +7,7 @@ import {
   Controller,
   ForbiddenException,
   Get,
+  NotFoundException,
   Param,
   Patch,
   Post,
@@ -27,6 +28,7 @@ import {
   type CreateSalesOrderInput,
 } from "./sales-orders.service";
 import { AuthService } from "./auth.service";
+import { Public } from "./auth.guard";
 import { StorefrontShippingService } from "./storefront-shipping.service";
 import { MelhorEnvioShipmentService } from "./melhor-envio-shipment.service";
 import { resolveSalesOrderDeliveryPolicy } from "./sales-order-delivery-policy";
@@ -45,6 +47,7 @@ import {
 
 import { loadSalesOrderBillingData } from "./sales-order-billing-data";
 import { billingWhatsappText, maskEmail, whatsappNumber, whatsappUrl } from "./billing-send";
+import { billingShareToken, validBillingShareToken } from "./billing-share-token";
 import { buildSalesOrderBillingPdf } from "./sales-order-billing-pdf";
 import { buildLocalDeliveryLabelPdf } from "./local-delivery-label-pdf";
 import { LOCAL_DELIVERY_SERVICE_ID } from "./storefront-local-delivery";
@@ -938,7 +941,6 @@ export class SalesOrdersController {
       `SELECT name,email,phone FROM "Customer" WHERE id=$1 AND "companyId"=$2`,
       order.customerId, actor.companyId,
     );
-    const orderCode = String(order.orderNumber ?? order.code);
     const by = { userId: actor.id, userName: actor.name, role: actor.role };
     let result: { channel: string; to: string; url?: string };
     if (channel === "EMAIL") {
@@ -958,17 +960,8 @@ export class SalesOrdersController {
       if (!inserted) throw new BadRequestException("Esta cobrança já foi enviada por e-mail há poucos minutos.");
       result = { channel, to: maskEmail(destination) };
     } else {
-      const number = whatsappNumber(customer?.phone);
-      if (!number) throw new BadRequestException("O cliente não tem celular válido no cadastro. Complete o cadastro ou envie por e-mail.");
-      const text = billingWhatsappText({
-        customerName: String(customer?.name ?? ""),
-        orderCode,
-        invoiceNumber: data.invoice.number ?? null,
-        openCents: data.openCents,
-        dueDate: new Date(data.receivable.dueDate),
-        pix: data.pix,
-      });
-      result = { channel, to: `+${number.slice(0, 4)}…${number.slice(-4)}`, url: whatsappUrl(number, text) };
+      const message = this.billingWhatsapp(order, data, customer);
+      result = { channel, to: message.to, url: message.url };
     }
     await db.$executeRawUnsafe(
       `INSERT INTO "SalesOrderCustomerEvent"
@@ -981,6 +974,70 @@ export class SalesOrdersController {
       `billing-sent:${randomUUID()}`,
     );
     return { ...result, sentAt: new Date().toISOString(), by: actor.name };
+  }
+
+  /** Mensagem pronta do WhatsApp (sem registrar envio): o celular compartilha o PDF junto. */
+  @Get(":id/billing/whatsapp")
+  async billingWhatsappPreview(@Param("id") id: string, @Req() request: any) {
+    const actor = await this.actorForOrder(request, id);
+    const db = this.salesOrders.database;
+    const order = await this.salesOrders.get(actor.companyId, id);
+    const data = await loadSalesOrderBillingData(db, order, actor.companyId);
+    const [customer]: any[] = await db.$queryRawUnsafe(
+      `SELECT name,email,phone FROM "Customer" WHERE id=$1 AND "companyId"=$2`,
+      order.customerId, actor.companyId,
+    );
+    return this.billingWhatsapp(order, data, customer);
+  }
+
+  /** PDF de cobrança aberto pelo cliente a partir do link do WhatsApp (sem login, link assinado). */
+  @Public()
+  @Get("public/:id/billing/pdf")
+  async publicBillingPdf(
+    @Param("id") id: string,
+    @Query("token") token: string,
+    @Res() response: any,
+  ) {
+    if (!validBillingShareToken(id, token)) throw new NotFoundException("Cobrança não encontrada.");
+    const db = this.salesOrders.database;
+    const [row]: any[] = await db.$queryRawUnsafe(`SELECT "companyId" FROM "SalesOrder" WHERE id=$1`, id);
+    if (!row) throw new NotFoundException("Cobrança não encontrada.");
+    const order = await this.salesOrders.get(row.companyId, id);
+    const data = await loadSalesOrderBillingData(db, order, row.companyId);
+    const pdf = buildSalesOrderBillingPdf(data);
+    const code = String(order.orderNumber ?? order.code).replace(/[^A-Za-z0-9_-]/g, "-");
+    response.set({
+      "Content-Type": "application/pdf",
+      "Content-Disposition": pdfContentDisposition(`Cobranca-${code}.pdf`).replace(/^attachment/, "inline"),
+      "Content-Length": pdf.length,
+      "Cache-Control": "private, no-store",
+    });
+    response.send(pdf);
+  }
+
+  private billingWhatsapp(order: any, data: Awaited<ReturnType<typeof loadSalesOrderBillingData>>, customer: any) {
+    const number = whatsappNumber(customer?.phone);
+    if (!number) throw new BadRequestException("O cliente não tem celular válido no cadastro. Complete o cadastro ou envie por e-mail.");
+    const token = billingShareToken(order.id);
+    const pdfUrl = token ? `${publicAppUrl()}/api/sales-orders/public/${order.id}/billing/pdf?token=${encodeURIComponent(token)}` : null;
+    const base = {
+      customerName: String(customer?.name ?? ""),
+      orderCode: String(order.orderNumber ?? order.code),
+      invoiceNumber: data.invoice.number ?? null,
+      openCents: data.openCents,
+      dueDate: new Date(data.receivable.dueDate),
+      pix: data.pix,
+    };
+    const withLink = billingWhatsappText({ ...base, pdfUrl });
+    return {
+      to: `+${number.slice(0, 4)}…${number.slice(-4)}`,
+      number,
+      /** Texto para compartilhar junto com o arquivo (celular). */
+      text: billingWhatsappText(base),
+      /** Conversa aberta com o link do PDF na mensagem (computador). */
+      url: whatsappUrl(number, withLink),
+      fileName: `Cobranca-${base.orderCode.replace(/[^A-Za-z0-9_-]/g, "-")}.pdf`,
+    };
   }
 
   /** Histórico de envios da cobrança deste pedido (mais recente primeiro). */

@@ -27,6 +27,7 @@ export function billingWhatsappText(input: {
   dueDate: Date;
   pix: string;
   today?: string;
+  pdfUrl?: string | null;
 }): string {
   const first = input.customerName.trim().split(/\s+/)[0] ?? "";
   const hello = first ? `Olá, ${first}!` : "Olá!";
@@ -37,6 +38,7 @@ export function billingWhatsappText(input: {
     `${hello} Segue a cobrança do pedido ${input.orderCode}${nf} da Bispo Coffees.`,
     `Valor em aberto: ${money(input.openCents)} · ${overdue ? "venceu em" : "vencimento"} ${due}.`,
     "",
+    ...(input.pdfUrl ? [`Fatura em PDF: ${input.pdfUrl}`, ""] : []),
     "Pix copia e cola:",
     input.pix,
     "",
