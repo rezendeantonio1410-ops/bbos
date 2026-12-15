@@ -8,13 +8,16 @@ import type { SnoozeAction } from "@/lib/command-center-v6";
 import type { ForecastWeek } from "@/lib/cash-forecast";
 import {
   GROUP_SHORT,
+  cashFreshness,
   cashScenario,
+  cautiousProjection,
   compact,
   founderPhotos,
   goalProgress,
   groupBars,
   journeyStations,
   monthProjection,
+  periodChange,
   trendLine,
   type Bar,
   type DayGroups,
@@ -27,10 +30,11 @@ type MonthGroups = { key: string; total: number; groups: Array<{ name: string; r
 export type GroupsData = {
   since: string;
   days: DayGroups[];
-  month: { key: string; total: number; orders: number; previousTotal: number; groups: Array<{ name: string; revenue: number; orders: number }>; volumeKg?: number; volumeUnknownItems?: number };
+  month: { key: string; total: number; orders: number; previousTotal: number; groups: Array<{ name: string; revenue: number; orders: number }>; volumeKg?: number; volumeUnknownItems?: number; large?: { threshold: number; count: number; total: number; kg: number } };
   months: MonthGroups[];
   year: { key: string; total: number; months: Array<{ key: string; total: number }>; volumeKg?: number; volumeMonths?: Array<{ key: string; kg: number; marketplaceKg: number; unknownItems: number }> };
   roast: Array<{ key: string; kg: number; green: number; batches: number }>;
+  roastSamePeriod?: { key: string; until: string; kg: number; batches: number };
 };
 type Level = "all" | "E" | "T" | "O";
 
@@ -51,7 +55,6 @@ const LEVEL_KEY = "bbos.center.level";
  * Operacional (o que fazer hoje). Cada número aparece uma vez e cada cartão
  * leva ao detalhe.
  */
-const brlFull = (n: number) => n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 
 export function CentralLevels(props: {
   greeting: string;
@@ -94,7 +97,7 @@ export function CentralLevels(props: {
   const levels: Array<[Level, string]> = canSeeBi ? [["all", "Tudo"], ["E", "Estratégico"], ["T", "Tático"], ["O", "Operacional"]] : [["all", "Tudo"], ["T", "Tático"], ["O", "Operacional"]];
 
   return (
-    <div className="-mx-1 pb-10 text-stone-900">
+    <div className="-mx-1 pb-24 text-stone-900">
       {/* A foto fica numa camada própria (com o corte arredondado) para que o
           menu "+ Novo" possa abrir por cima da página sem ser cortado. */}
       <header className="relative z-20 rounded-[22px] text-white">
@@ -122,7 +125,7 @@ export function CentralLevels(props: {
       </header>
 
       {canSeeBi && show("E") && (
-        <Band color="#1f6b4f" name="Estratégico" question="Como está a empresa?" when="mês e ano">
+        <Band color="#1f6b4f" name="Estratégico" question="Como está a empresa no mês?" when="mês e ano">
           <Strategic {...props} groups={groups} />
           <div className="mt-3"><PlanCard /></div>
         </Band>
@@ -223,43 +226,121 @@ function Band({ color, name, question, when, children }: { color: string; name: 
   );
 }
 
-function Kpi({ href, title, value, note, extra, tag }: { href: string; title: string; value: string; note: React.ReactNode; extra?: React.ReactNode; tag?: string }) {
+type Trust = { tone: "ok" | "estimate" | "stale" | "missing"; label: string; text: string };
+const TRUST_STYLE: Record<Trust["tone"], string> = {
+  ok: "bg-[#e6f2ec] text-[#1f6b4f]",
+  estimate: "bg-amber-50 text-amber-800",
+  stale: "bg-amber-50 text-amber-800",
+  missing: "bg-stone-100 text-stone-600",
+};
+const VIOLET = "#6b4fbb";
+
+/**
+ * Cartão analítico (padrão SAP Fiori / Oracle Redwood / Salesforce): nome,
+ * período, valor, comparação com o mesmo período, como é calculado, selo de
+ * confiança, a conta aberta, fonte e link para o detalhe.
+ */
+function AnalyticKpi({ href, linkLabel, title, period, value, unit, change, rows, how, trust, calc, source }: {
+  href: string; linkLabel: string; title: string; period: string; value: string; unit?: string;
+  change?: { up: boolean; text: string } | null; rows: Array<[string, string]>; how: string; trust: Trust;
+  calc?: Array<[string, string, boolean?]>; source: string;
+}) {
   return (
-    <Link href={href} className={`${card} block p-4 transition hover:border-stone-300 hover:shadow-sm`}>
-      <p className={label}>{title}{tag && <span className="ml-1.5 rounded-full bg-stone-100 px-1.5 py-px text-[10.5px] normal-case tracking-normal text-stone-500">{tag}</span>}</p>
-      <p className="mt-1 text-[29px] font-extrabold leading-tight tracking-tight">{value}</p>
-      <p className="mt-0.5 text-[12.5px] text-stone-500">{note}</p>
-      {extra}
-    </Link>
+    <article className={`${card} flex min-w-0 flex-col`}>
+      <div className="px-4 pt-3.5">
+        <h3 className="text-[14px] font-bold">{title}</h3>
+        <p className="text-[12.5px] text-stone-500">{period}</p>
+      </div>
+      <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1 px-4 pt-1.5">
+        <p className="text-[29px] font-extrabold leading-tight tracking-tight">{value}</p>
+        {unit && <span className="text-[13px] font-semibold text-stone-500">{unit}</span>}
+        {change && <span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-[12px] font-bold ${change.up ? "bg-[#e6f2ec] text-[#1f6b4f]" : "bg-amber-50 text-amber-800"}`}>{change.text} no período</span>}
+      </div>
+      {rows.length > 0 && (
+        <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 px-4 pb-1 pt-2 text-[13px] text-stone-500">
+          {rows.map(([k2, v]) => <React.Fragment key={k2}><dt>{k2}</dt><dd className="text-right font-semibold text-stone-800">{v}</dd></React.Fragment>)}
+        </dl>
+      )}
+      <p className="mx-4 mt-2 rounded-[10px] bg-stone-50 px-2.5 py-2 text-[12.5px] text-stone-600"><b className="text-stone-800">Como é calculado:</b> {how}</p>
+      <p className="mx-4 mt-2 flex flex-wrap items-center gap-1.5 text-[12.5px] text-stone-600">
+        <span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-[12px] font-bold ${TRUST_STYLE[trust.tone]}`}>{trust.tone === "ok" ? "✓ " : ""}{trust.label}</span>{trust.text}
+      </p>
+      {calc && calc.length > 0 && (
+        <details className="mx-4 mt-1 text-[12.5px]">
+          <summary className="flex min-h-9 cursor-pointer items-center font-bold text-[#1f6b4f]">Ver a conta</summary>
+          <table className="w-full border-collapse"><tbody>
+            {calc.map(([k2, v, total]) => (
+              <tr key={k2} className={total ? "font-extrabold text-stone-900" : "border-b border-stone-100 text-stone-600"}>
+                <td className="py-1">{k2}</td><td className="whitespace-nowrap py-1 pl-2 text-right font-semibold text-stone-900">{v}</td>
+              </tr>
+            ))}
+          </tbody></table>
+        </details>
+      )}
+      <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-stone-100 px-4 py-2.5 text-[12px] text-stone-400">
+        <span>Fonte: {source}</span>
+        <Link href={href} className="font-bold text-[#1f6b4f] hover:underline">{linkLabel} →</Link>
+      </div>
+    </article>
   );
 }
 
-function times(a: number, b: number) {
-  if (b <= 0) return null;
-  const r = a / b;
-  return r >= 1.95 ? <><b className="text-[#1f6b4f]">{r.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}×</b> </> : <><b className={r >= 1 ? "text-[#1f6b4f]" : "text-amber-700"}>{r >= 1 ? "▲" : "▼"} {Math.abs(Math.round((r - 1) * 100))}%</b> </>;
-}
+const pctOf = (part: number, total: number) => (total > 0 ? Math.round((part / total) * 100) : 0);
 
 function Strategic(props: Parameters<typeof CentralLevels>[0] & { groups: GroupsData | null }) {
   const { month, groups, margin, cash } = props;
   const revenue = groups && groups.month.key === month.key ? groups.month.total : month.revenue;
   const previous = groups && groups.month.key === month.key ? groups.month.previousTotal : month.previousRevenue;
   const roastNow = groups?.roast.find((r) => r.key === month.key);
-  const prevKey = groups?.months.length && groups.months.length >= 2 ? groups.months[groups.months.length - 2]!.key : null;
-  const roastPrev = prevKey ? groups?.roast.find((r) => r.key === prevKey) : undefined;
+  const roastSame = groups?.roastSamePeriod;
   const monthName = new Date(`${month.key}-15T12:00:00Z`).toLocaleDateString("pt-BR", { month: "long" });
+  const Month = monthName.charAt(0).toUpperCase() + monthName.slice(1);
+  const prevName = roastSame ? new Date(`${roastSame.key}-15T12:00:00Z`).toLocaleDateString("pt-BR", { month: "short" }).replace(".", "") : "mês anterior";
+  const period = `${Month} · 1 a ${month.dayOfMonth}`;
+  const large = groups?.month.large;
+  const orders = groups?.month.orders ?? null;
+  const todayIso = `${month.key}-${String(month.dayOfMonth).padStart(2, "0")}`;
+  const fresh = cashFreshness(cash.asOf, todayIso);
+  const marginParts = margin.full?.parts ?? [];
   return (
     <>
-      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
-        <Kpi href="/vendas/visao-geral" title={`Faturamento · ${monthName}`} value={compact(revenue)} note={previous > 0 ? <>{times(revenue, previous)}o mês passado no mesmo período</> : "sem o mês anterior para comparar"} />
-        <Kpi href="/bi" title="Margem de contribuição" tag="estimada" value={margin.percent === null ? "—" : `${Math.round(margin.percent)}%`}
-          note={margin.percent === null ? "sem torra com custo para estas vendas"
-            : margin.full ? <span title={margin.full.parts.map((p) => `${p.label}: ${p.amount === null ? (p.note ?? "sem dado") : brlFull(p.amount)}`).join("\n")}>
-                {compact(margin.full.contribution)} depois de café, embalagem, torra, frete, tarifas, comissão e imposto{margin.full.missing.length ? <> · <b className="text-amber-700">falta {margin.full.missing.join(", ").toLowerCase()}</b></> : null}
-              </span>
-            : `depois do café e da embalagem · ${margin.coverage}% das vendas com custo`} />
-        <Kpi href="/producao" title={`Café torrado · ${monthName}`} value={roastNow ? kg(roastNow.kg) : "—"} note={roastNow ? <>{roastPrev && roastPrev.kg > 0 ? <>{times(roastNow.kg, roastPrev.kg)}{monthShort(roastPrev.key)} ({kg(roastPrev.kg)}) · </> : null}{roastNow.batches} torras</> : "nenhuma torra no mês"} />
-        <Kpi href="/financeiro/visao-geral" title="Caixa hoje" value={cash.balance === null ? "—" : brl.format(cash.balance)} note={cash.asOf ? `extrato de ${ddmm(cash.asOf)} + o que foi lançado depois` : "importe o extrato do Itaú"} />
+      <p className="-mt-1 mb-2 px-1 text-right text-[12.5px] text-stone-400">{props.freshness} · dia {month.dayOfMonth} de {month.daysInMonth}</p>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <AnalyticKpi href="/vendas/visao-geral" linkLabel="Ver vendas" title="Faturamento" period={period} value={compact(revenue)}
+          change={periodChange(revenue, previous)}
+          rows={[
+            [`Mesmo período de ${prevName}`, previous > 0 ? compact(previous) : "sem dado"],
+            ...(large && large.count > 0 ? [[`${large.count} ${large.count === 1 ? "pedido grande" : "pedidos grandes"}`, `${compact(large.total)} (${pctOf(large.total, revenue)}%)`] as [string, string]] : []),
+          ]}
+          how="pedidos do mês (sem cancelados e rascunhos) + Mercado Livre, do dia 1 até hoje."
+          trust={groups ? { tone: "ok", label: "Confiável", text: `${orders ?? 0} pedidos somados, um a um` } : { tone: "missing", label: "Carregando", text: "buscando os pedidos do mês" }}
+          calc={groups?.month.groups.filter((g) => g.revenue > 0).map((g) => [`${g.name} · ${g.orders} ${g.orders === 1 ? "pedido" : "pedidos"}`, compact(g.revenue)] as [string, string, boolean?]).concat([[`Faturamento 1 a ${month.dayOfMonth}`, compact(revenue), true] as [string, string, boolean]])}
+          source="Pedidos e Mercado Livre" />
+        <AnalyticKpi href="/bi" linkLabel="Ver margem" title="Margem de contribuição" period={period}
+          value={margin.percent === null ? "—" : `${Math.round(margin.percent)}%`}
+          unit={margin.full ? compact(margin.full.contribution) : undefined}
+          rows={margin.full ? [["Faturamento", compact(revenue)], ["Sobra depois dos custos", compact(margin.full.contribution)]] : []}
+          how="faturamento menos café, embalagem, torra, frete, tarifas, comissão e imposto de cada venda, ÷ faturamento."
+          trust={margin.percent === null
+            ? { tone: "missing", label: "Sem dado", text: "sem torra com custo para estas vendas" }
+            : { tone: "estimate", label: "Estimada", text: margin.full?.missing.length ? `falta ${margin.full.missing.join(", ").toLowerCase()}` : `${margin.coverage}% das vendas com custo de torra; o resto usa custo médio` }}
+          calc={marginParts.length ? marginParts.map((p) => [p.label, p.amount === null ? (p.note ?? "sem dado") : brl.format(p.amount)] as [string, string, boolean?]).concat(margin.full ? [["Contribuição", `${compact(margin.full.contribution)} · ${Math.round(margin.percent ?? 0)}%`, true] as [string, string, boolean]] : []) : undefined}
+          source="custos das torras e das vendas" />
+        <AnalyticKpi href="/producao" linkLabel="Ver torras" title="Café torrado" period={period} value={roastNow ? kg(roastNow.kg) : "0 kg"}
+          change={roastNow && roastSame ? periodChange(roastNow.kg, roastSame.kg) : null}
+          rows={[[`Mesmo período de ${prevName}`, roastSame ? kg(roastSame.kg) : "—"], ["Torras concluídas", String(roastNow?.batches ?? 0)]]}
+          how="soma do café torrado nas torras concluídas no período."
+          trust={roastNow ? { tone: "ok", label: "Confiável", text: `${roastNow.batches} torras registradas na Produção` } : { tone: "missing", label: "Sem torra", text: "nenhuma torra concluída no mês" }}
+          calc={roastNow && roastSame ? [[`${Month}, 1 a ${month.dayOfMonth} · ${roastNow.batches} torras`, kg(roastNow.kg)], [`${prevName.charAt(0).toUpperCase()}${prevName.slice(1)}, 1 a ${Number(roastSame.until.slice(8, 10))} · ${roastSame.batches} torras`, kg(roastSame.kg)], ...(roastSame.kg > 0 ? [[`${Math.round(roastNow.kg)} ÷ ${Math.round(roastSame.kg)}`, `${(roastNow.kg / roastSame.kg).toLocaleString("pt-BR", { maximumFractionDigits: 1 })}×`, true] as [string, string, boolean]] : [])] : undefined}
+          source="Produção · torras" />
+        <AnalyticKpi href="/financeiro/visao-geral" linkLabel="Ver fluxo de caixa" title="Caixa disponível" period={`Hoje · ${ddmm(todayIso)}`}
+          value={cash.balance === null ? "—" : compact(cash.balance)}
+          rows={cash.asOf ? [["Saldo do extrato Itaú", ddmm(cash.asOf)], ["+ lançamentos depois", "incluídos"]] : []}
+          how="último extrato importado + entradas e saídas lançadas depois dele."
+          trust={fresh.tone === "missing" ? { tone: "missing", label: "Sem extrato", text: "importe o extrato do Itaú" }
+            : fresh.tone === "stale" ? { tone: "stale", label: "Desatualizado", text: `extrato de ${fresh.days} dias atrás; importe o de hoje` }
+            : { tone: "ok", label: "Confiável", text: fresh.days === 0 ? "extrato de hoje" : `extrato de ${fresh.days} ${fresh.days === 1 ? "dia" : "dias"} atrás` }}
+          source="extrato Itaú + Financeiro" />
       </div>
       <Goals {...props} revenue={revenue} />
       <div className="mt-3 grid gap-3 xl:grid-cols-[1.55fr_1fr]">
@@ -270,12 +351,11 @@ function Strategic(props: Parameters<typeof CentralLevels>[0] & { groups: Groups
   );
 }
 
-const GOAL_SLOTS = ["Margem de contribuição", "Pontos de consumo", "Clientes novos"];
 const kgFmt = (n: number) => `${n.toLocaleString("pt-BR", { maximumFractionDigits: n < 100 ? 1 : 0 })} kg`;
 
-/** Uma meta do mês: feito até hoje, tendência, barra com a linha de onde deveria estar e edição. */
-function GoalTile({ name, done, target, fmt, short, dayOfMonth, daysInMonth, canEdit, placeholder, ariaLabel, onSave, note }: {
-  name: string; done: number; target: number | null; fmt: (n: number) => string; short: (n: number) => string;
+/** Uma meta do mês (bullet chart do SAP): realizado, meta, previsão, selo de ritmo e a marca de onde deveria estar hoje. */
+function GoalTile({ name, done, target, projection, fmt, short, dayOfMonth, daysInMonth, canEdit, placeholder, ariaLabel, onSave, note }: {
+  name: string; done: number; target: number | null; projection: number; fmt: (n: number) => string; short: (n: number) => string;
   dayOfMonth: number; daysInMonth: number; canEdit: boolean; placeholder: string; ariaLabel: string;
   onSave: (value: number | null) => Promise<string | null>; note?: string;
 }) {
@@ -283,8 +363,7 @@ function GoalTile({ name, done, target, fmt, short, dayOfMonth, daysInMonth, can
   const [value, setValue] = React.useState("");
   const [error, setError] = React.useState("");
   const goal = goalProgress(done, target, dayOfMonth, daysInMonth);
-  const projection = monthProjection(done, dayOfMonth, daysInMonth);
-  const hit = target !== null && projection >= target;
+  const ahead = goal ? goal.percent >= goal.expected : false;
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
     const n = Number(value.replace(/\./g, "").replace(",", ".").replace(/[^\d.]/g, ""));
@@ -293,15 +372,24 @@ function GoalTile({ name, done, target, fmt, short, dayOfMonth, daysInMonth, can
     if (problem) return setError(problem);
     setEditing(false); setError("");
   };
+  const row = (k2: string, v: string, color?: string) => <div className="flex justify-between gap-2 text-[13px] text-stone-500"><span>{k2}</span><span className="font-semibold" style={{ color: color ?? "#292524" }}>{v}</span></div>;
   return (
-    <div className={`flex min-h-[110px] flex-col rounded-[14px] border p-3 ${goal ? "border-stone-200" : "border-dashed border-stone-300 bg-stone-50/60"}`}>
-      <b className="text-[13px]">{name}</b>
-      <span className="text-[12.5px] text-stone-500">{goal ? `${short(done)} de ${fmt(target!)}` : `até hoje: ${short(done)}`}</span>
-      <span className="text-[12.5px] text-stone-500">tendência: fecha em <b className="text-stone-700">{short(projection)}</b></span>
+    <div className={`flex min-h-[110px] flex-col gap-0.5 rounded-[14px] border p-3 ${goal ? "border-stone-200" : "border-dashed border-stone-300 bg-stone-50/60"}`}>
+      <div className="flex items-center justify-between gap-2">
+        <b className="text-[14px]">{name}</b>
+        {goal && <span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-[12px] font-bold ${ahead ? "bg-[#e6f2ec] text-[#1f6b4f]" : "bg-amber-50 text-amber-800"}`}>{ahead ? "✓ acima do ritmo" : "abaixo do ritmo"}</span>}
+      </div>
+      {row("Realizado", short(done))}
+      {row("Meta", target === null ? "a definir" : fmt(target))}
+      {row("Previsão do mês", short(projection), VIOLET)}
       {note && <span className="text-[11.5px] text-stone-400">{note}</span>}
       {goal ? (<>
-        <div className="relative mt-auto h-2 rounded-full bg-stone-100"><i className="block h-full rounded-full" style={{ width: `${Math.min(100, goal.percent)}%`, background: hit ? "#1f6b4f" : "#d9a91a" }} /><u className="absolute -bottom-[3px] -top-[3px] w-0.5 bg-stone-900" style={{ left: `${goal.expected}%` }} /></div>
-        <span className="mt-1 flex justify-between text-[12px]"><b className={hit ? "text-[#1f6b4f]" : "text-amber-700"}>{goal.percent}%</b>{canEdit && !editing && <button type="button" onClick={() => { setValue(String(target)); setEditing(true); }} className="font-bold text-[#1f6b4f]">mudar</button>}</span>
+        <div className="relative mt-2.5 h-2.5 rounded-full bg-stone-100" role="img" aria-label={`${goal.percent}% da meta; o esperado hoje é ${goal.expected}%`}>
+          <i className="block h-full rounded-full" style={{ width: `${Math.min(100, goal.percent)}%`, background: ahead ? "#1f6b4f" : "#d9a91a" }} />
+          <u className="absolute -bottom-1 -top-1 w-0.5 bg-stone-900" style={{ left: `${goal.expected}%` }} />
+        </div>
+        <div className="flex justify-between text-[11.5px] text-stone-400"><span>0</span><span>esperado hoje: {goal.expected}%</span><span>meta</span></div>
+        <span className="mt-1 flex justify-between text-[12.5px]"><b className={ahead ? "text-[#1f6b4f]" : "text-amber-700"}>{goal.percent}% da meta</b>{canEdit && !editing && <button type="button" onClick={() => { setValue(String(target)); setEditing(true); }} className="font-bold text-[#1f6b4f]">alterar meta</button>}</span>
       </>) : canEdit && !editing && <button type="button" onClick={() => setEditing(true)} className="mt-auto self-start rounded-[9px] border border-stone-200 bg-white px-2.5 py-1 text-[12.5px] font-extrabold text-[#1f6b4f]">definir meta</button>}
       {editing && (
         <form onSubmit={save} className="mt-2 flex flex-wrap gap-1.5">
@@ -315,10 +403,14 @@ function GoalTile({ name, done, target, fmt, short, dayOfMonth, daysInMonth, can
   );
 }
 
+const NEXT_GOALS = ["Margem de contribuição", "Pontos de consumo", "Clientes novos"];
+
 function Goals(props: Parameters<typeof CentralLevels>[0] & { groups: GroupsData | null; revenue: number }) {
   const { month, groups, revenue, canSetGoal, onSaveGoal } = props;
   const [period, setPeriod] = React.useState<"m" | "y">("m");
-  const projection = monthProjection(revenue, month.dayOfMonth, month.daysInMonth);
+  const large = groups?.month.large;
+  const simple = monthProjection(revenue, month.dayOfMonth, month.daysInMonth);
+  const projection = cautiousProjection(revenue, large?.total ?? 0, month.dayOfMonth, month.daysInMonth);
   const yearTotal = groups?.year.total ?? null;
   const yearMonths = groups?.year.months ?? [];
   const yTrend = trendLine(yearMonths.map((m) => m.total));
@@ -326,55 +418,79 @@ function Goals(props: Parameters<typeof CentralLevels>[0] & { groups: GroupsData
   const yearProjection = yearTotal === null ? null : yearTotal + (projection - revenue) + Array.from({ length: monthsLeft }, (_, i) => Math.max(0, yTrend.at(yearMonths.length + i))).reduce((a, b) => a + b, 0);
   const kgMonth = groups?.month.volumeKg ?? 0;
   const kgUnknown = groups?.month.volumeUnknownItems ?? 0;
+  const kgProjection = cautiousProjection(kgMonth, large?.kg ?? 0, month.dayOfMonth, month.daysInMonth);
   const kgYear = groups?.year.volumeKg ?? null;
   const kgMonths = groups?.year.volumeMonths ?? [];
   const kgTrend = trendLine(kgMonths.map((m) => m.kg));
-  const kgYearProjection = kgYear === null ? null : kgYear + (monthProjection(kgMonth, month.dayOfMonth, month.daysInMonth) - kgMonth) + Array.from({ length: monthsLeft }, (_, i) => Math.max(0, kgTrend.at(kgMonths.length + i))).reduce((a, b) => a + b, 0);
+  const kgYearProjection = kgYear === null ? null : kgYear + (kgProjection - kgMonth) + Array.from({ length: monthsLeft }, (_, i) => Math.max(0, kgTrend.at(kgMonths.length + i))).reduce((a, b) => a + b, 0);
   const monthName = new Date(`${month.key}-15T12:00:00Z`).toLocaleDateString("pt-BR", { month: "long" });
+  const daysLeft = Math.max(0, month.daysInMonth - month.dayOfMonth);
+  const normal = Math.max(0, revenue - (large?.total ?? 0));
+  const perDay = month.dayOfMonth > 0 ? normal / month.dayOfMonth : 0;
+  const expectedPct = Math.round((month.dayOfMonth / month.daysInMonth) * 100);
   const yearTile = (name: string, total: number | null, proj: number | null, fmt: (n: number) => string) => (
-    <div className="flex min-h-[110px] flex-col rounded-[14px] border border-dashed border-stone-300 bg-stone-50/60 p-3">
-      <b className="text-[13px]">{name}</b>
-      <span className="text-[12.5px] text-stone-500">até hoje: {total === null ? "—" : fmt(total)}</span>
-      {proj !== null && <span className="text-[12.5px] text-stone-500">tendência: fecha em <b className="text-stone-700">{fmt(proj)}</b></span>}
-      <span className="mt-auto text-[12px] text-stone-400">meta do ano: em breve</span>
+    <div className="flex min-h-[110px] flex-col gap-0.5 rounded-[14px] border border-dashed border-stone-300 bg-stone-50/60 p-3">
+      <b className="text-[14px]">{name}</b>
+      <div className="flex justify-between text-[13px] text-stone-500"><span>Realizado no ano</span><span className="font-semibold text-stone-800">{total === null ? "—" : fmt(total)}</span></div>
+      {proj !== null && <div className="flex justify-between text-[13px] text-stone-500"><span>Previsão do ano</span><span className="font-semibold" style={{ color: VIOLET }}>{fmt(proj)}</span></div>}
+      <span className="mt-auto text-[12px] text-stone-400">meta do ano: ainda não disponível</span>
     </div>
   );
   return (
     <div className={`${card} mt-3 p-4`}>
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <p><span className={label}>Metas</span><span className="ml-2.5 text-[12.5px] text-stone-500">{period === "m" ? `${monthName} · a linha preta é onde deveria estar hoje (dia ${month.dayOfMonth} de ${month.daysInMonth})` : `${month.key.slice(0, 4)} · tendência pelos meses do ano`}</span></p>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p><b className="text-[16px]">Metas do {period === "m" ? "mês" : "ano"}</b><span className="ml-2 text-[12.5px] text-stone-500">{period === "m" ? `${monthName}, dia ${month.dayOfMonth} de ${month.daysInMonth} (${expectedPct}% do mês)` : `${month.key.slice(0, 4)} · tendência pelos meses do ano`}</span></p>
         <div className="inline-flex rounded-[10px] bg-stone-100 p-[3px]" role="tablist">
           {(["m", "y"] as const).map((p) => <button key={p} type="button" role="tab" aria-selected={period === p} onClick={() => setPeriod(p)} className={`rounded-lg px-2.5 py-1 text-[12.5px] font-bold ${period === p ? "bg-white shadow-sm" : "text-stone-500"}`}>{p === "m" ? `Mês · ${monthName}` : `Ano · ${month.key.slice(0, 4)}`}</button>)}
         </div>
       </div>
-      <div className="mt-2.5 grid gap-3 lg:grid-cols-[1.25fr_1fr]">
-        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+      <div className="mt-2.5 grid gap-3 lg:grid-cols-[1fr_1.35fr]">
+        <div className="grid grid-cols-1 content-start gap-2.5 sm:grid-cols-2">
           {period === "m" ? (<>
-            <GoalTile name="Faturamento" done={revenue} target={month.goal} fmt={(n) => brl.format(n)} short={compact} dayOfMonth={month.dayOfMonth} daysInMonth={month.daysInMonth} canEdit={canSetGoal} placeholder="ex.: 35000" ariaLabel="Meta de faturamento do mês" onSave={(v) => onSaveGoal(month.key, { salesTarget: v })} />
-            <GoalTile name="Volume de café" done={kgMonth} target={month.volumeGoalKg} fmt={kgFmt} short={kgFmt} dayOfMonth={month.dayOfMonth} daysInMonth={month.daysInMonth} canEdit={canSetGoal} placeholder="ex.: 400" ariaLabel="Meta de volume do mês em kg" onSave={(v) => onSaveGoal(month.key, { volumeTargetKg: v })} note={kgUnknown ? `${kgUnknown} item(ns) sem peso cadastrado` : "kg vendidos, com Mercado Livre"} />
+            <GoalTile name="Faturamento" done={revenue} target={month.goal} projection={projection} fmt={compact} short={compact} dayOfMonth={month.dayOfMonth} daysInMonth={month.daysInMonth} canEdit={canSetGoal} placeholder="ex.: 35000" ariaLabel="Meta de faturamento do mês" onSave={(v) => onSaveGoal(month.key, { salesTarget: v })} />
+            <GoalTile name="Café vendido" done={kgMonth} target={month.volumeGoalKg} projection={kgProjection} fmt={kgFmt} short={kgFmt} dayOfMonth={month.dayOfMonth} daysInMonth={month.daysInMonth} canEdit={canSetGoal} placeholder="ex.: 400" ariaLabel="Meta de volume do mês em kg" onSave={(v) => onSaveGoal(month.key, { volumeTargetKg: v })} note={kgUnknown ? `${kgUnknown} item(ns) sem peso cadastrado` : "kg vendidos, com Mercado Livre"} />
           </>) : (<>
             {yearTile("Faturamento", yearTotal, yearProjection, compact)}
-            {yearTile("Volume de café", kgYear, kgYearProjection, kgFmt)}
+            {yearTile("Café vendido", kgYear, kgYearProjection, kgFmt)}
           </>)}
-          {GOAL_SLOTS.map((name) => (
-            <div key={name} className="flex min-h-[110px] flex-col rounded-[14px] border border-dashed border-stone-300 bg-stone-50/60 p-3">
-              <b className="text-[13px]">{name}</b>
-              <span className="mt-auto text-[12px] text-stone-400">meta: em breve</span>
+          <div className="rounded-[14px] border border-dashed border-stone-300 p-3 text-[13px] text-stone-500 sm:col-span-2">
+            <p><b className="text-stone-800">Acompanhar outra meta</b> · em breve</p>
+            <div className="mt-1.5 flex flex-wrap gap-2">
+              {NEXT_GOALS.map((g) => <span key={g} className="rounded-[10px] border border-stone-200 bg-stone-50 px-2.5 py-1.5 text-[12.5px] font-bold text-stone-400">+ {g}</span>)}
             </div>
-          ))}
-          <div className="grid min-h-[110px] place-items-center rounded-[14px] border border-dashed border-stone-300 bg-stone-50/60 p-3 text-center text-[13px] font-bold text-stone-400">+ nova meta<br /><span className="text-[11.5px] font-medium">em breve</span></div>
+          </div>
         </div>
-        <GoalChart period={period} groups={groups} month={month} goal={period === "m" ? month.goal : null} projection={period === "m" ? projection : yearProjection} />
+        <GoalChart period={period} groups={groups} month={month} goal={period === "m" ? month.goal : null} projection={period === "m" ? projection : yearProjection} simple={period === "m" ? simple : null} />
       </div>
+      {period === "m" && groups && (
+        <details className="mt-3 border-t border-stone-100 pt-2 text-[13px]">
+          <summary className="flex min-h-9 cursor-pointer items-center font-bold text-[#1f6b4f]">Como chegamos na previsão de {compact(projection)}</summary>
+          <table className="w-full max-w-[640px] border-collapse"><tbody>
+            {([
+              [`Realizado até hoje (dia ${month.dayOfMonth})`, compact(revenue)],
+              ...(large && large.count > 0 ? [[`${large.count} ${large.count === 1 ? "pedido grande" : "pedidos grandes"} (a partir de ${compact(large.threshold)}), que não se repetem todo dia`, compact(large.total)]] : []),
+              [`Pedidos normais: ${compact(normal)} ÷ ${month.dayOfMonth} dias`, `${brl.format(perDay)} por dia`],
+              [`Faltam ${daysLeft} dias × ${brl.format(perDay)}`, `+ ${compact(perDay * daysLeft)}`],
+              ["Previsão do mês", compact(projection), "total"],
+              [`Conta simples (${compact(revenue)} ÷ ${month.dayOfMonth} × ${month.daysInMonth}), só para comparar`, compact(simple)],
+            ] as Array<[string, string, string?]>).map(([k2, v, t]) => (
+              <tr key={k2} className={t ? "font-extrabold" : "border-b border-stone-100 text-stone-600"}>
+                <td className="py-1">{k2}</td><td className="whitespace-nowrap py-1 pl-3 text-right font-semibold" style={{ color: t ? VIOLET : "#1c1917" }}>{v}</td>
+              </tr>
+            ))}
+          </tbody></table>
+        </details>
+      )}
     </div>
   );
 }
 
-function GoalChart({ period, groups, month, goal, projection }: { period: "m" | "y"; groups: GroupsData | null; month: { key: string; dayOfMonth: number; daysInMonth: number }; goal: number | null; projection: number | null }) {
+function GoalChart({ period, groups, month, goal, projection, simple }: { period: "m" | "y"; groups: GroupsData | null; month: { key: string; dayOfMonth: number; daysInMonth: number }; goal: number | null; projection: number | null; simple: number | null }) {
   if (!groups || projection === null) return <div className="rounded-[14px] border border-stone-200 p-3 text-[13px] text-stone-400">carregando…</div>;
   let pts: Array<[number, number]> = [];
   let xs: [number, number];
   let labels: Array<[number, string]>;
+  const mm = month.key.slice(5, 7);
   if (period === "m") {
     let acc = 0;
     for (let d = 1; d <= month.dayOfMonth; d++) {
@@ -383,7 +499,7 @@ function GoalChart({ period, groups, month, goal, projection }: { period: "m" | 
       pts.push([d, acc]);
     }
     xs = [1, month.daysInMonth];
-    labels = [[1, "01"], [10, "10"], [20, "20"], [month.daysInMonth, String(month.daysInMonth)]];
+    labels = [[1, `01/${mm}`], [10, `10/${mm}`], [20, `20/${mm}`], [month.daysInMonth, `${month.daysInMonth}/${mm}`]];
   } else {
     let acc = 0;
     pts = groups.year.months.map((m) => [Number(m.key.slice(5, 7)), (acc += m.total)] as [number, number]);
@@ -392,31 +508,37 @@ function GoalChart({ period, groups, month, goal, projection }: { period: "m" | 
   }
   if (!pts.length) pts = [[xs[0], 0]];
   const last = pts[pts.length - 1]!;
-  const W = 420, H = 170, L = 40, B = 20, T = 14;
-  const top = Math.max(projection, goal ?? 0, last[1]) * 1.12 || 1;
+  const W = 540, H = 230, L = 40, B = 22, T = 24;
+  const top = Math.max(projection, simple ?? 0, goal ?? 0, last[1]) * 1.1 || 1;
   const X = (x: number) => L + ((x - xs[0]) / Math.max(1, xs[1] - xs[0])) * (W - L - 14);
   const Y = (v: number) => T + ((top - v) / top) * (H - B - T);
   const step = top > 60000 ? 20000 : top > 30000 ? 10000 : top > 10000 ? 5000 : 2000;
   const ticks: number[] = [];
   for (let t = 0; t <= top; t += step) ticks.push(t);
+  const monthWord = new Date(`${month.key}-15T12:00:00Z`).toLocaleDateString("pt-BR", { month: "long" });
   const text = period === "m"
-    ? <>No ritmo atual, {month.key.slice(5, 7) === "12" ? "dezembro" : "o mês"} fecha em <b>{brl.format(projection)}</b>{goal ? (projection >= goal ? " e bate a meta." : ` · faltariam ${brl.format(goal - projection)} para a meta.`) : "."}</>
-    : <>Pela tendência dos meses, o ano fecha em <b>{brl.format(projection)}</b>.</>;
+    ? <>No ritmo dos pedidos normais, {monthWord} fecha em <b style={{ color: VIOLET }}>{compact(projection)}</b>{goal ? (projection >= goal ? `, acima da meta de ${compact(goal)}.` : ` · faltariam ${compact(goal - projection)} para a meta de ${compact(goal)}.`) : "."}</>
+    : <>Pela tendência dos meses, o ano fecha em <b style={{ color: VIOLET }}>{compact(projection)}</b>.</>;
   return (
     <div className="rounded-[14px] border border-stone-200 p-3">
-      <p className="text-[13px] text-stone-700"><b>Faturamento acumulado.</b> {text}</p>
-      <svg viewBox={`0 0 ${W} ${H}`} className="mt-1 block h-auto w-full" role="img" aria-label="Faturamento acumulado, tendência e meta">
-        {ticks.map((t) => <g key={t}><line x1={L} x2={W} y1={Y(t)} y2={Y(t)} stroke="#eceeed" /><text x={L - 5} y={Y(t) + 4} textAnchor="end" fontSize="10" fill="#8a908d">{k(t)}</text></g>)}
+      <p className="text-[13.5px] text-stone-700"><b>Faturamento acumulado.</b> {text}</p>
+      <svg viewBox={`0 0 ${W} ${H}`} className="mt-1 block h-auto w-full" role="img" aria-label="Faturamento acumulado, previsão e meta">
+        <text x={L - 5} y={T - 10} textAnchor="end" fontSize="9.5" fill="#8a908d">R$ mil</text>
+        {ticks.map((t) => <g key={t}><line x1={L} x2={W - 10} y1={Y(t)} y2={Y(t)} stroke="#eceeed" /><text x={L - 5} y={Y(t) + 4} textAnchor="end" fontSize="10" fill="#8a908d">{Math.round(t / 1000)}</text></g>)}
         {labels.map(([x, t]) => <text key={t} x={X(x)} y={H - 5} textAnchor="middle" fontSize="10" fill="#8a908d">{t}</text>)}
-        {goal ? <><line x1={L} x2={W - 10} y1={Y(goal)} y2={Y(goal)} stroke="#d9a91a" strokeWidth="2" strokeDasharray="3 2" /><text x={L + 4} y={Y(goal) - 5} fontSize="10.5" fontWeight="800" fill="#92400e">meta {brl.format(goal)}</text></> : <text x={L + 6} y={T + 10} fontSize="10.5" fill="#8a908d">meta a definir</text>}
+        {period === "m" && <><line x1={X(last[0])} x2={X(last[0])} y1={T - 4} y2={Y(0)} stroke="#a8a29e" strokeDasharray="2 3" /><text x={X(last[0])} y={T - 9} textAnchor="middle" fontSize="9.5" fill="#78716c">hoje</text></>}
+        {goal ? <><line x1={L} x2={W - 10} y1={Y(goal)} y2={Y(goal)} stroke="#d9a91a" strokeWidth="2" strokeDasharray="3 3" /><text x={L + 4} y={Y(goal) - 5} fontSize="10.5" fontWeight="800" fill="#92400e">meta {compact(goal)}</text></> : <text x={L + 6} y={T + 10} fontSize="10.5" fill="#8a908d">meta a definir</text>}
         <path d={`M${pts.map((p) => `${X(p[0])},${Y(p[1])}`).join(" L")} L${X(last[0])},${Y(0)} L${X(pts[0]![0])},${Y(0)} Z`} fill="#1f6b4f" opacity=".08" />
         <polyline points={pts.map((p) => `${X(p[0])},${Y(p[1])}`).join(" ")} fill="none" stroke="#1f6b4f" strokeWidth="2.2" />
-        <line x1={X(last[0])} y1={Y(last[1])} x2={X(xs[1])} y2={Y(projection)} stroke="#111413" strokeWidth="2" strokeDasharray="5 3" />
-        <circle cx={X(xs[1])} cy={Y(projection)} r="3.5" fill="#111413" />
+        {simple !== null && simple > projection + 1 && <><line x1={X(last[0])} y1={Y(last[1])} x2={X(xs[1])} y2={Y(simple)} stroke="#a8a29e" strokeWidth="1.3" strokeDasharray="2 4" /><text x={X(xs[1]) - 2} y={Y(simple) - 6} textAnchor="end" fontSize="9.5" fill="#78716c">conta simples {compact(simple)}</text></>}
+        <line x1={X(last[0])} y1={Y(last[1])} x2={X(xs[1])} y2={Y(projection)} stroke={VIOLET} strokeWidth="2.2" strokeDasharray="6 4" />
+        <circle cx={X(xs[1])} cy={Y(projection)} r="4" fill={VIOLET} />
+        <text x={X(xs[1]) - 6} y={Y(projection) - 9} textAnchor="end" fontSize="10.5" fontWeight="800" fill={VIOLET}>previsão {compact(projection)}</text>
       </svg>
       <div className="flex flex-wrap gap-x-3.5 text-[12px] text-stone-600">
         <span><i className="mr-1.5 inline-block h-[3px] w-4 rounded align-middle" style={{ background: "#1f6b4f" }} />realizado</span>
-        <span><i className="mr-1.5 inline-block h-[3px] w-4 rounded align-middle" style={{ background: "repeating-linear-gradient(90deg,#111413 0 5px,transparent 5px 8px)" }} />tendência</span>
+        <span><i className="mr-1.5 inline-block h-[3px] w-4 rounded align-middle" style={{ background: `repeating-linear-gradient(90deg,${VIOLET} 0 5px,transparent 5px 8px)` }} />previsão{period === "m" ? " (pedidos normais)" : ""}</span>
+        {period === "m" && <span><i className="mr-1.5 inline-block h-[3px] w-4 rounded align-middle" style={{ background: "repeating-linear-gradient(90deg,#a8a29e 0 2px,transparent 2px 5px)" }} />conta simples</span>}
         <span><i className="mr-1.5 inline-block h-[3px] w-4 rounded align-middle" style={{ background: "repeating-linear-gradient(90deg,#d9a91a 0 3px,transparent 3px 5px)" }} />meta</span>
       </div>
     </div>
