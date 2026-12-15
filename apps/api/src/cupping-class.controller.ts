@@ -6,7 +6,7 @@ import * as QRCode from "qrcode";
 import { AuthService } from "./auth.service";
 import { Public } from "./auth.guard";
 import { requireSession } from "./auth-context";
-import { CLASS_FORMAT, CLASS_STAGES, FINAL, LOBBY, NOTE_KEYS, aggregateAny, clampLive, cityCounts, cleanAnswers, cleanCoffees, isClassProfile, personalSummary, stageKeyOf, type ClassAnswers, type ClassProfile } from "./cupping-class";
+import { CLASS_FORMAT, CLASS_STAGES, FINAL, LOBBY, NOTE_KEYS, aggregateAny, clampLive, classProfileResult, personalProfileResult, cityCounts, cleanAnswers, cleanCoffees, isClassProfile, personalSummary, stageKeyOf, type ClassAnswers, type ClassProfile } from "./cupping-class";
 
 const hashToken = (token: string) => createHash("sha256").update(token).digest("hex");
 const fail = (error: unknown): never => {
@@ -87,6 +87,8 @@ export class CuppingClassController {
       publicUrl, qrCodeDataUrl, participants, answeredByStage,
       cities: cityCounts(cities),
       result: key ? aggregateAny(answers, key, codes) : null,
+      // Encerramento: quanto a turma encontrou do perfil oficial de cada café.
+      profileResult: profile.live.stage >= FINAL ? classProfileResult(answers, profile.coffees) : null,
     };
   }
 
@@ -147,7 +149,7 @@ export class CuppingClassController {
       title: profile.title,
       open: session.status === CuppingPublicStatus.OPEN,
       live: { stage: profile.live.stage, reveal: profile.live.reveal, revealCoffees: profile.live.revealCoffees, stageStartedAt: profile.live.stageStartedAt },
-      coffees: profile.coffees.map((c) => (profile.live.revealCoffees ? { code: c.code, name: c.name, origin: c.origin, process: c.process, notes: c.notes } : { code: c.code, name: c.name })),
+      coffees: profile.coffees.map((c) => (profile.live.revealCoffees ? { code: c.code, name: c.name, origin: c.origin, process: c.process, notes: c.notes, score: c.score, profile: c.profile } : { code: c.code, name: c.name })),
       participants,
     };
   }
@@ -222,8 +224,10 @@ export class CuppingClassController {
       summary: personalSummary(mine, answers, profile.coffees),
       // Média da turma por etapa, para o relatório mostrar "você × turma".
       classByStage: Object.fromEntries(CLASS_STAGES.map((stage) => [stage.key, aggregateAny(answers, stage.key, codes)])),
-      coffees: profile.coffees.map((c) => (revealed ? { code: c.code, name: c.name, origin: c.origin, process: c.process, notes: c.notes } : { code: c.code, name: c.name })),
+      coffees: profile.coffees.map((c) => (revealed ? { code: c.code, name: c.name, origin: c.origin, process: c.process, notes: c.notes, score: c.score, profile: c.profile } : { code: c.code, name: c.name })),
       revealed,
+      // "Você acertou": só depois que a ficha dos cafés é revelada.
+      match: revealed ? personalProfileResult(mine, answers, profile.coffees) : null,
     };
   }
 
@@ -237,7 +241,7 @@ export class CuppingClassController {
     const { answers } = await this.answersOf(session.id);
     const codes = profile.coffees.map((c) => c.code);
     if (profile.live.stage >= FINAL) {
-      return { kind: "final", summary: personalSummary(mine, answers, profile.coffees), coffees: profile.live.revealCoffees ? profile.coffees.map((c) => ({ code: c.code, name: c.name, origin: c.origin, process: c.process, notes: c.notes })) : profile.coffees.map((c) => ({ code: c.code, name: c.name })), revealed: profile.live.revealCoffees };
+      return { kind: "final", summary: personalSummary(mine, answers, profile.coffees), coffees: profile.live.revealCoffees ? profile.coffees.map((c) => ({ code: c.code, name: c.name, origin: c.origin, process: c.process, notes: c.notes, score: c.score, profile: c.profile })) : profile.coffees.map((c) => ({ code: c.code, name: c.name })), revealed: profile.live.revealCoffees, match: profile.live.revealCoffees ? personalProfileResult(mine, answers, profile.coffees) : null };
     }
     const key = stageKeyOf(profile.live.stage);
     if (!key || !profile.live.reveal) return { kind: "hidden" };

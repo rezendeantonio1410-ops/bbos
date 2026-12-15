@@ -62,7 +62,10 @@ export const HOWTO_OPTIONS = {
 export type HowtoKey = keyof typeof HOWTO_OPTIONS;
 
 /** reference: legado (aulas antigas); a aula nova não usa mais referência do instrutor. */
-export type ClassCoffee = { code: string; name?: string; origin?: string; process?: string; notes?: string; reference?: Record<string, unknown> };
+export type NoteKey = (typeof NOTE_KEYS)[number];
+/** Perfil oficial do café (cadastrado antes da aula, escondido até a revelação): mesmas opções do celular. */
+export type CoffeeProfile = Partial<Record<NoteKey, string[]>>;
+export type ClassCoffee = { code: string; name?: string; origin?: string; process?: string; notes?: string; score?: number; profile?: CoffeeProfile; reference?: Record<string, unknown> };
 export type ClassLive = { stage: number; reveal: boolean; revealCoffees: boolean; stageStartedAt?: string };
 export type ClassProfile = { format: typeof CLASS_FORMAT; title: string; coffees: ClassCoffee[]; live: ClassLive; hostToken?: string };
 
@@ -98,7 +101,24 @@ export function cleanCoffees(input: unknown): ClassCoffee[] {
   const text = (value: unknown, max = 160) => (typeof value === "string" && value.trim() ? value.trim().slice(0, max) : undefined);
   return input.map((raw, index) => {
     const item = (raw ?? {}) as Record<string, unknown>;
-    return { code: String.fromCharCode(65 + index), name: text(item.name, 80), origin: text(item.origin), process: text(item.process, 80), notes: text(item.notes, 400) };
+    const out: ClassCoffee = { code: String.fromCharCode(65 + index), name: text(item.name, 80), origin: text(item.origin), process: text(item.process, 80), notes: text(item.notes, 400) };
+    if (item.score !== undefined && item.score !== null && item.score !== "") {
+      const score = Number(item.score);
+      if (!Number.isFinite(score) || score < 60 || score > 100) throw new Error("A pontuação vai de 60 a 100.");
+      out.score = Math.round(score * 4) / 4;
+    }
+    if (item.profile && typeof item.profile === "object") {
+      const raw = item.profile as Record<string, unknown>;
+      const profile: CoffeeProfile = {};
+      for (const key of NOTE_KEYS) {
+        const list = raw[key];
+        if (list === undefined || list === null) continue;
+        if (!Array.isArray(list) || list.length > 6 || list.some((d) => typeof d !== "string" || !DESCRIPTOR.test(d) || d === "nao-senti")) throw new Error("Perfil do café: até 6 notas por grupo.");
+        if (list.length) profile[key] = [...new Set(list as string[])];
+      }
+      if (Object.keys(profile).length) out.profile = profile;
+    }
+    return out;
   });
 }
 
@@ -458,4 +478,78 @@ export function badgesOf(mine: ClassAnswers, ctx: { myFavorite: string | null; c
   if (texts >= 3) out.push({ key: "escritor", count: texts });
   if (SENSORY_KEYS.every((s) => mine[s] && Object.keys(mine[s]!).length) && mine.liking && Object.keys(mine.liking).length && mine.favorite?.length) out.push({ key: "maratona" });
   return out;
+}
+
+/* ---------- Resultado: o que a turma e cada pessoa encontraram do perfil oficial ---------- */
+
+const profileNotes = (coffee: ClassCoffee) => NOTE_KEYS.flatMap((group) => (coffee.profile?.[group] ?? []).map((key) => ({ group, key })));
+const marked = (a: ClassAnswers, code: string, group: NoteKey) => a[group]?.[code]?.descriptors ?? [];
+const answeredCoffee = (a: ClassAnswers, code: string) => NOTE_KEYS.some((g) => marked(a, code, g).filter((d) => d !== "nao-senti").length);
+/** Fração das notas do perfil que a pessoa marcou neste café (null se não anotou ou o café não tem perfil). */
+function hitRate(a: ClassAnswers, coffee: ClassCoffee) {
+  const notes = profileNotes(coffee);
+  if (!notes.length || !answeredCoffee(a, coffee.code)) return null;
+  return notes.filter((n) => marked(a, coffee.code, n.group).includes(n.key)).length / notes.length;
+}
+const mean = (values: number[]) => (values.length ? values.reduce((t, v) => t + v, 0) / values.length : null);
+const pctOf = (value: number | null) => (value === null ? null : Math.round(value * 100));
+
+/** Telão: para cada café, quanto da turma achou cada nota do perfil e o que sentiu fora dele. */
+export function classProfileResult(all: ClassAnswers[], coffees: ClassCoffee[]) {
+  const withProfile = coffees.filter((c) => profileNotes(c).length);
+  const result = withProfile.map((coffee) => {
+    const tasters = all.filter((a) => answeredCoffee(a, coffee.code));
+    const share = (group: NoteKey, key: string) => pct(tasters.filter((a) => marked(a, coffee.code, group).includes(key)).length, tasters.length);
+    const notes = profileNotes(coffee).map((n) => ({ ...n, pct: share(n.group, n.key) }));
+    // Fora do perfil: só o que pelo menos 10% sentiu, até 2 por grupo.
+    const extras = NOTE_KEYS.flatMap((group) => {
+      const counts = new Map<string, number>();
+      for (const a of tasters) for (const d of marked(a, coffee.code, group)) if (d !== "nao-senti" && !(coffee.profile?.[group] ?? []).includes(d)) counts.set(d, (counts.get(d) ?? 0) + 1);
+      return [...counts].map(([key, count]) => ({ group, key, pct: pct(count, tasters.length) })).filter((e) => e.pct >= 10).sort((x, y) => y.pct - x.pct || x.key.localeCompare(y.key)).slice(0, 2);
+    });
+    return { code: coffee.code, tasters: tasters.length, notes, extras, hitPct: pctOf(mean(tasters.map((a) => hitRate(a, coffee)!))) };
+  });
+  const people = all.map((a) => personalRate(a, withProfile)).filter((r): r is number => r !== null);
+  return { tasters: people.length, hitPct: pctOf(mean(people)), coffees: result };
+}
+
+/** Acertos da pessoa somando os cafés que ela anotou. */
+function personalRate(a: ClassAnswers, coffees: ClassCoffee[]) {
+  let found = 0;
+  let total = 0;
+  for (const coffee of coffees) {
+    if (!answeredCoffee(a, coffee.code)) continue;
+    const notes = profileNotes(coffee);
+    total += notes.length;
+    found += notes.filter((n) => marked(a, coffee.code, n.group).includes(n.key)).length;
+  }
+  return total ? found / total : null;
+}
+
+const STRENGTH_LABEL: Record<string, string> = {
+  frutas: "sabores de frutas e acidez", flores: "notas florais e de chá", chocolate: "chocolate e nozes",
+  doces: "doces, como caramelo e mel", especiarias: "especiarias", fermentados: "notas fermentadas",
+};
+
+/** Relatório: o que você acertou de cada café, comparado com a turma. */
+export function personalProfileResult(mine: ClassAnswers, all: ClassAnswers[], coffees: ClassCoffee[]) {
+  const classResult = classProfileResult(all, coffees);
+  const families = new Map<string, number>();
+  let found = 0;
+  let total = 0;
+  const result = classResult.coffees.map((agg) => {
+    const coffee = coffees.find((c) => c.code === agg.code)!;
+    const answered = answeredCoffee(mine, coffee.code);
+    const rows = agg.notes.map((n) => {
+      const hit = marked(mine, coffee.code, n.group).includes(n.key);
+      if (hit && DESCRIPTOR_FAMILY[n.key]) families.set(DESCRIPTOR_FAMILY[n.key]!, (families.get(DESCRIPTOR_FAMILY[n.key]!) ?? 0) + 1);
+      return { group: n.group, key: n.key, status: hit ? ("hit" as const) : ("missed" as const), classPct: n.pct };
+    });
+    const extras = NOTE_KEYS.flatMap((group) => marked(mine, coffee.code, group).filter((d) => d !== "nao-senti" && !(coffee.profile?.[group] ?? []).includes(d)).map((key) => ({ group, key, status: "extra" as const, classPct: null })));
+    const hits = rows.filter((r) => r.status === "hit").length;
+    if (answered) { found += hits; total += rows.length; }
+    return { code: coffee.code, answered, found: hits, total: rows.length, pct: answered ? Math.round((hits / rows.length) * 100) : null, classPct: agg.hitPct, rows: [...rows.filter((r) => r.status === "hit"), ...rows.filter((r) => r.status === "missed"), ...extras] };
+  });
+  const strength = [...families].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0]?.[0];
+  return { found, total, pct: total ? Math.round((found / total) * 100) : null, classPct: classResult.hitPct, strength: strength ? STRENGTH_LABEL[strength] ?? null : null, coffees: result };
 }
