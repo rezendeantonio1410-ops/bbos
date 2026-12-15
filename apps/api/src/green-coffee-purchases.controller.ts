@@ -882,14 +882,31 @@ export class GreenCoffeePurchasesController {
           "Há NF-e vinculada com valor ou situação incompatível. A correção não pode alterar o documento fiscal.",
         );
       }
-      const contractedKg = Number(purchase.contractedWeightKg);
+      const previousKg = Number(purchase.contractedWeightKg);
+      let contractedKg = previousKg;
+      if (correction.volumeQuantity !== undefined) {
+        if (purchase.volumeQuantity !== correction.expectedVolumeQuantity) {
+          throw new BadRequestException("A quantidade da compra mudou. Atualize a ficha antes de corrigir.");
+        }
+        const unitKg = Number(purchase.nominalUnitWeightKg);
+        if (!Number.isFinite(unitKg) || unitKg <= 0) {
+          throw new BadRequestException("Peso por volume inválido nesta compra.");
+        }
+        contractedKg = Math.round(correction.volumeQuantity * unitKg * 1000) / 1000;
+      }
       if (!Number.isFinite(contractedKg) || contractedKg <= 0) {
         throw new BadRequestException("Quantidade contratada inválida.");
       }
       const pricePerKg = Math.round(correction.totalValue / contractedKg * 10000) / 10000;
       await tx.greenCoffeePurchase.update({
         where: { id },
-        data: { totalValue: correction.totalValue, pricePerKg },
+        data: {
+          totalValue: correction.totalValue,
+          pricePerKg,
+          ...(correction.volumeQuantity !== undefined
+            ? { volumeQuantity: correction.volumeQuantity, contractedWeightKg: contractedKg }
+            : {}),
+        },
       });
       await tx.greenCoffeePurchaseInstallment.update({
         where: { id: installment.id },
@@ -914,6 +931,9 @@ export class GreenCoffeePurchasesController {
             previousPricePerKg: purchase.pricePerKg == null ? null : Number(purchase.pricePerKg),
             correctedPricePerKg: pricePerKg,
             contractedWeightKg: contractedKg,
+            previousContractedWeightKg: previousKg,
+            previousVolumeQuantity: purchase.volumeQuantity,
+            correctedVolumeQuantity: correction.volumeQuantity ?? purchase.volumeQuantity,
             reason: correction.reason,
             installmentId: installment.id,
             accountsPayableId: linkedPayable?.id ?? null,
@@ -928,6 +948,8 @@ export class GreenCoffeePurchasesController {
         previousTotal: previous,
         totalValue: correction.totalValue,
         pricePerKg,
+        volumeQuantity: correction.volumeQuantity ?? purchase.volumeQuantity,
+        contractedWeightKg: contractedKg,
         correctedBy: actor.userName,
       };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });

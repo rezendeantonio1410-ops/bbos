@@ -66,7 +66,7 @@ export type UnitEconomics = { kg: number; pricePerKg: number; costPerKg: number;
 /** Números por kg (padrão Tesla): quanto cada kg vende, custa e deixa. */
 export function unitEconomics(u: UnitEconomics) {
   const r2 = (n: number) => Math.round(n * 100) / 100;
-  const loss = u.lossPercent !== null && u.lossPercent > 0 && u.lossPercent < 60 ? u.lossPercent : 15;
+  const loss = u.lossPercent !== null && u.lossPercent > 0 && u.lossPercent < 60 ? u.lossPercent : 13;
   const material = u.greenCostPerKg > 0 ? u.greenCostPerKg / (1 - loss / 100) : 0;
   const other = Math.max(0, u.costPerKg - material);
   return { kg: u.kg, pricePerKg: r2(u.pricePerKg), materialPerKg: r2(material), otherPerKg: r2(other), marginPerKg: r2(u.pricePerKg - material - other), greenCostPerKg: r2(u.greenCostPerKg), lossPercent: loss, profit: Math.round(u.profit) };
