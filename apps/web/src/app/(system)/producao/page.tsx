@@ -957,6 +957,16 @@ function RoastRegistration({
   const [roastedOutputKg, setRoastedOutputKg] = useState(
     Number((suggestedGreenInputKg * 0.87).toFixed(3)),
   );
+  // Enquanto ninguém digitar o torrado, ele acompanha a carga (13% de quebra).
+  const [roastedTouched, setRoastedTouched] = useState(false);
+  const changeGreenLoad = (kg: number) => {
+    setGreenInputKg(kg);
+    if (!roastedTouched && Number.isFinite(kg) && kg > 0)
+      setRoastedOutputKg(Number((kg * 0.87).toFixed(3)));
+  };
+  const loadOptions = [14, 15, 16, 17].filter(
+    (kg) => kg <= Math.min(remainingKg, ROASTER_OPERATIONAL_GREEN_LOAD_KG),
+  );
   const [startedAt, setStartedAt] = useState(
     localDateTimeValue(new Date(now.getTime() - 60 * 60_000)),
   );
@@ -1071,9 +1081,25 @@ function RoastRegistration({
             max={Math.min(remainingKg, ROASTER_OPERATIONAL_GREEN_LOAD_KG)}
             step="0.001"
             value={greenInputKg}
-            onChange={(e) => setGreenInputKg(Number(e.target.value))}
+            onChange={(e) => changeGreenLoad(Number(e.target.value))}
             className={field}
           />
+          {loadOptions.length > 0 && (
+            <span className="mt-1.5 flex flex-wrap gap-1.5" role="group" aria-label="Carga rápida">
+              {loadOptions.map((kg) => (
+                <button
+                  key={kg}
+                  type="button"
+                  onClick={() => changeGreenLoad(kg)}
+                  aria-pressed={greenInputKg === kg}
+                  className="min-h-9 rounded-lg border px-3 text-xs font-bold"
+                  style={greenInputKg === kg ? { background: "#0e191d", color: "#ffffff", borderColor: "#0e191d" } : { background: "#ffffff", color: "#0e191d" }}
+                >
+                  {kg} kg
+                </button>
+              ))}
+            </span>
+          )}
         </label>
         <label className="text-xs font-semibold">
           Café torrado obtido (kg)
@@ -1083,7 +1109,10 @@ function RoastRegistration({
             max={greenInputKg}
             step="0.001"
             value={roastedOutputKg}
-            onChange={(e) => setRoastedOutputKg(Number(e.target.value))}
+            onChange={(e) => {
+              setRoastedTouched(true);
+              setRoastedOutputKg(Number(e.target.value));
+            }}
             className={field}
           />
         </label>
