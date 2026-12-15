@@ -1858,7 +1858,7 @@ export class StorefrontOrdersController
       const grind = preparationFor(id);
       const line = new Set(["essencial", "intenso"]).has(id)
         ? "Cotidiano"
-        : id === "raros"
+        : id === "raros" || id === "geisha"
           ? "Raros"
           : "Memórias";
       return [
