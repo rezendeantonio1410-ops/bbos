@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import { createPortal } from "react-dom";
 import { LotLinesPicker } from "@/components/lot-lines-picker";
 import { getApiBaseUrl } from "@/lib/api-url";
 
@@ -62,8 +63,13 @@ export function GiftReceiptForm({
       />
     </label>
   );
-  return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-black/40 p-4">
+  return createPortal(
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Receber café de presente"
+      className="fixed inset-0 z-[200] overflow-y-auto bg-black/40 p-4"
+    >
       <form
         aria-label="Entrada de café recebido de presente"
         className="mx-auto max-w-2xl space-y-5 rounded-xl bg-white p-6"
@@ -209,6 +215,7 @@ export function GiftReceiptForm({
           {busy ? "Registrando…" : "Confirmar entrada de presente"}
         </button>
       </form>
-    </div>
+    </div>,
+    document.body,
   );
 }
