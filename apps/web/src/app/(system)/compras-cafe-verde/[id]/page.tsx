@@ -49,6 +49,7 @@ type Purchase = {
   maxMoisturePercent?: number | null;
   minimumScore?: number | null;
   volumeQuantity: number;
+  nominalUnitWeightKg?: number | string | null;
   contractedWeightKg: number;
   receivedKg: number;
   balanceKg: number;
@@ -91,6 +92,7 @@ export default function PurchaseDetailPage({ params }: { params: Promise<{ id: s
   const [correctionRequest, setCorrectionRequest] = useState("");
   const [approvedCorrectionOpen, setApprovedCorrectionOpen] = useState(false);
   const [approvedCorrectionTotal, setApprovedCorrectionTotal] = useState("");
+  const [approvedCorrectionVolumes, setApprovedCorrectionVolumes] = useState("");
   const [approvedCorrectionReason, setApprovedCorrectionReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [acceptanceUrl, setAcceptanceUrl] = useState("");
@@ -204,6 +206,11 @@ export default function PurchaseDetailPage({ params }: { params: Promise<{ id: s
   const correctApprovedValue = async () => {
     if (!actor || !purchase || busy) return;
     const corrected = Number(approvedCorrectionTotal);
+    const volumes = Number(approvedCorrectionVolumes);
+    if (!Number.isInteger(volumes) || volumes < 1) {
+      setError("Informe a quantidade de sacas (número inteiro).");
+      return;
+    }
     if (!Number.isFinite(corrected) || corrected <= 0 ||
         Math.abs(corrected * 100 - Math.round(corrected * 100)) > 0.000001 ||
         approvedCorrectionReason.trim().length < 10) {
@@ -221,6 +228,7 @@ export default function PurchaseDetailPage({ params }: { params: Promise<{ id: s
           expectedTotalValue: purchase.totalValue,
           totalValue: corrected,
           reason: approvedCorrectionReason.trim(),
+          ...(volumes !== purchase.volumeQuantity ? { expectedVolumeQuantity: purchase.volumeQuantity, volumeQuantity: volumes } : {}),
         }),
       });
       const result = await response.json().catch(() => ({}));
@@ -229,7 +237,9 @@ export default function PurchaseDetailPage({ params }: { params: Promise<{ id: s
       setApprovedCorrectionOpen(false);
       setApprovedCorrectionTotal("");
       setApprovedCorrectionReason("");
-      setNotice("Valor da compra e parcela corrigidos com registro de auditoria.");
+      setNotice(volumes !== purchase.volumeQuantity
+        ? "Quantidade, valor e parcela corrigidos com registro de auditoria."
+        : "Valor da compra e parcela corrigidos com registro de auditoria.");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Não foi possível corrigir a compra.");
     } finally {
@@ -364,10 +374,11 @@ export default function PurchaseDetailPage({ params }: { params: Promise<{ id: s
       {purchase.approvalStatus === "APPROVED" && actor && !businessConfirmed && purchase.receivedKg === 0 && purchase.financial.paid === 0 && (
          <button type="button" disabled={busy} onClick={() => {
            setApprovedCorrectionTotal(purchase.totalValue.toFixed(2));
+           setApprovedCorrectionVolumes(String(purchase.volumeQuantity));
            setApprovedCorrectionReason("");
            setApprovedCorrectionOpen(true);
          }} className="inline-flex min-h-11 items-center rounded-xl border border-amber-300 bg-amber-50 px-4 text-sm font-bold text-amber-950">
-           Corrigir valor aprovado
+           Corrigir quantidade ou valor
          </button>
        )}
        {purchase.approvalStatus === "APPROVED" && !businessConfirmed && <>{(purchase.supplier.contacts?.length ?? 0) > 1 && <select aria-label="Enviar confirmação para" className="min-h-11 rounded-xl border px-3 py-2.5 text-sm" value={selectedContactId} onChange={(event) => setSelectedContactId(event.target.value)}><option value="">Enviar confirmação para</option>{purchase.supplier.contacts?.map((contact) => <option key={contact.id} value={contact.id}>{contact.name}{contact.role ? ` · ${contact.role}` : ""}{contact.whatsapp ? ` · ${contact.whatsapp}` : contact.email ? ` · ${contact.email}` : ""}</option>)}</select>}<Button disabled={busy} onClick={() => void sendAcceptance()}><Send size={15} />{purchase.supplier.whatsapp ? "Enviar por WhatsApp" : "Gerar link de confirmação"}</Button><button className="min-h-11 rounded-xl border px-4 py-2.5 text-sm font-semibold" onClick={() => setContractOpen((value) => !value)}>{contractOpen ? "Fechar contrato" : "Visualizar contrato"}</button></>}
@@ -383,18 +394,42 @@ export default function PurchaseDetailPage({ params }: { params: Promise<{ id: s
     {returnOpen && <Card className="mt-4 border-amber-200 bg-amber-50 p-5"><h2 className="text-sm font-bold text-amber-900">Devolver para ajuste</h2><p className="mt-1 text-sm text-amber-800">Os dois campos são obrigatórios e ficarão preservados no histórico.</p><label className="mt-4 block text-sm font-semibold text-stone-700">Motivo da devolução<textarea required className="mt-2 min-h-20 w-full rounded-xl border p-3 text-sm" value={returnReason} onChange={(event) => setReturnReason(event.target.value)} /></label><label className="mt-3 block text-sm font-semibold text-stone-700">Correção solicitada<textarea required className="mt-2 min-h-20 w-full rounded-xl border p-3 text-sm" value={correctionRequest} onChange={(event) => setCorrectionRequest(event.target.value)} /></label><div className="mt-3 flex justify-end gap-2"><button className="min-h-11 rounded-xl border bg-white px-4 text-sm font-semibold" onClick={() => setReturnOpen(false)}>Cancelar</button><button className="min-h-11 rounded-xl bg-amber-700 px-4 text-sm font-semibold text-white" disabled={busy || !returnReason.trim() || !correctionRequest.trim()} onClick={() => void returnForAdjustment()}>Confirmar devolução</button></div></Card>}
     {approvedCorrectionOpen && actor && (
        <Card className="mt-4 border-amber-200 bg-amber-50 p-5">
-         <h2 className="text-base font-bold text-amber-950">Corrigir valor de compra aprovada</h2>
+         <h2 className="text-base font-bold text-amber-950">Corrigir quantidade ou valor da compra aprovada</h2>
          <p className="mt-2 text-sm text-amber-900">
-           Compra {purchase.purchaseNumber} · {purchase.contractedWeightKg.toLocaleString("pt-BR")} kg · valor atual {money(purchase.totalValue)}.
-           A correção altera apenas o total e a parcela ainda não paga; a justificativa fica na auditoria.
+           Compra {purchase.purchaseNumber} · {purchase.volumeQuantity} {purchase.volumeQuantity === 1 ? "volume" : "volumes"} · {purchase.contractedWeightKg.toLocaleString("pt-BR")} kg · valor atual {money(purchase.totalValue)}.
+           A correção altera a quantidade, o total e a parcela ainda não paga; a justificativa fica na auditoria.
          </p>
          <div className="mt-4 grid gap-3 sm:grid-cols-2">
+           <label className="grid gap-1 text-sm font-semibold text-stone-800">
+             Sacas / volumes
+             <input type="number" min="1" step="1" required value={approvedCorrectionVolumes}
+               onChange={event => {
+                 const next = event.target.value;
+                 const unitPrice = purchase.volumeQuantity > 0 ? purchase.totalValue / purchase.volumeQuantity : 0;
+                 // Mantém o preço por saca ao mudar a quantidade (o valor pode ser ajustado em seguida).
+                 if (Number.isInteger(Number(next)) && Number(next) > 0 && unitPrice > 0) setApprovedCorrectionTotal((unitPrice * Number(next)).toFixed(2));
+                 setApprovedCorrectionVolumes(next);
+               }}
+               className="min-h-11 rounded-xl border border-amber-300 bg-white px-3 text-sm"/>
+           </label>
            <label className="grid gap-1 text-sm font-semibold text-stone-800">
              Valor correto (R$)
              <input type="number" min="0.01" step="0.01" required value={approvedCorrectionTotal}
                onChange={event => setApprovedCorrectionTotal(event.target.value)}
                className="min-h-11 rounded-xl border border-amber-300 bg-white px-3 text-sm"/>
            </label>
+           {(() => {
+             const volumes = Number(approvedCorrectionVolumes);
+             const unitKg = Number(purchase.nominalUnitWeightKg ?? 0) || (purchase.volumeQuantity > 0 ? purchase.contractedWeightKg / purchase.volumeQuantity : 0);
+             const total = Number(approvedCorrectionTotal);
+             if (!Number.isInteger(volumes) || volumes < 1 || !unitKg || !(total > 0)) return null;
+             const kgTotal = volumes * unitKg;
+             return (
+               <p className="text-sm text-amber-950 sm:col-span-2">
+                 Fica: <b>{volumes} × {unitKg.toLocaleString("pt-BR")} kg = {kgTotal.toLocaleString("pt-BR")} kg</b> · {money(total / volumes)} por volume · {money(total / kgTotal)}/kg
+               </p>
+             );
+           })()}
            <label className="grid gap-1 text-sm font-semibold text-stone-800 sm:col-span-2">
              Justificativa obrigatória
              <textarea rows={2} maxLength={500} required value={approvedCorrectionReason}
