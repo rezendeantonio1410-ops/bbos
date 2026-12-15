@@ -9,6 +9,7 @@ import { NotesResult, SlideView, type NotesAgg } from "@/components/cupping-clas
 import { ClickableSlide } from "@/components/cupping-class-slide";
 import { GuidedRound } from "@/components/cupping-class-round";
 import { CameraBubble } from "@/components/cupping-class-camera";
+import { HostChatPanel, TelaoFeed, type Feed } from "@/components/cupping-class-feed";
 import { SLIDE_SPOTS } from "@/lib/cupping-class-slide-spots";
 import { ProfileEditor, ResultReveal, type ProfileResult, type ResultCoffee } from "@/components/cupping-class-result";
 import { CityBoard, CoffeeDot } from "@/components/cupping-class-ui";
@@ -23,6 +24,7 @@ type Live = {
   cities: Array<{ label: string; count: number }>;
   result: { stage: string; answered: number } | null;
   profileResult: ProfileResult | null;
+  feed?: Feed;
 };
 
 const FINAL = STAGES.length;
@@ -148,6 +150,7 @@ export default function ConduzirAulaPage() {
           </div>
         )}
         <CameraBubble host={content?.host} />
+        <TelaoFeed feed={data.feed} onHide={(m) => void fetch(`/api/cupping-class/sessions/${id}/chat`, { method: "PATCH", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ hide: m }) }).then(load)} />
       </>,
       document.body,
     );
@@ -186,6 +189,7 @@ export default function ConduzirAulaPage() {
           </div>
           {body(false)}
           <div className="mt-5 border-t border-stone-100 pt-4">{controls}</div>
+          {open && <HostChatPanel sessionId={id} feed={data.feed} onChange={() => void load()} />}
         </section>
       </div>
     </main>

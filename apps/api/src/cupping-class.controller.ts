@@ -4,6 +4,7 @@ import { CuppingParticipantStatus, CuppingPublicKind, CuppingPublicStatus, Prism
 import { createHash, randomBytes } from "node:crypto";
 import * as QRCode from "qrcode";
 import { AuthService } from "./auth.service";
+import { ClassFeed } from "./cupping-class-feed";
 import { Public } from "./auth.guard";
 import { requireSession } from "./auth-context";
 import { CLASS_FORMAT, CLASS_STAGES, FINAL, LOBBY, NOTE_KEYS, aggregateAny, clampLive, classProfileResult, personalProfileResult, cityCounts, cleanAnswers, cleanCoffees, isClassProfile, personalSummary, stageKeyOf, type ClassAnswers, type ClassProfile } from "./cupping-class";
@@ -22,7 +23,20 @@ const fail = (error: unknown): never => {
 export class CuppingClassController {
   private readonly db = prisma;
   private readonly cache = new Map<string, { at: number; answers: ClassAnswers[]; participants: number; cities: Array<string | null> }>();
+  /** Reações e chat ao vivo (só memória). */
+  private readonly feed = new ClassFeed();
+  /** Nome de quem já mandou algo, para não ir ao banco a cada reação. */
+  private readonly names = new Map<string, { sessionId: string; name: string }>();
   constructor(private readonly auth: AuthService) {}
+
+  private async nameOf(sessionId: string, participantId: string) {
+    const hit = this.names.get(participantId);
+    if (hit?.sessionId === sessionId) return hit.name;
+    const participant = await this.participantOf(sessionId, participantId);
+    if (this.names.size > 5000) this.names.clear();
+    this.names.set(participantId, { sessionId, name: participant.name });
+    return participant.name;
+  }
 
   private async answersOf(sessionId: string, maxAgeMs = 2000) {
     const hit = this.cache.get(sessionId);
@@ -89,6 +103,7 @@ export class CuppingClassController {
       result: key ? aggregateAny(answers, key, codes) : null,
       // Encerramento: quanto a turma encontrou do perfil oficial de cada café.
       profileResult: profile.live.stage >= FINAL ? classProfileResult(answers, profile.coffees) : null,
+      feed: this.feed.snapshot(session.id),
     };
   }
 
@@ -117,6 +132,13 @@ export class CuppingClassController {
     const next = { ...profile, title: body.title?.trim().slice(0, 120) || profile.title, coffees };
     await this.db.cuppingPublicSession.update({ where: { id: session.id }, data: { referenceProfile: next as unknown as Prisma.InputJsonValue } });
     return { title: next.title, coffees };
+  }
+
+  /** Instrutor: esconder uma mensagem do telão ou pausar o chat. */
+  @Patch("sessions/:id/chat")
+  async moderate(@Param("id") id: string, @Body() body: { hide?: number; paused?: boolean }, @Req() request: Request) {
+    const { session } = await this.hostSession(id, request);
+    return this.feed.moderate(session.id, body ?? {});
   }
 
   @Post("sessions/:id/close")
@@ -151,7 +173,28 @@ export class CuppingClassController {
       live: { stage: profile.live.stage, reveal: profile.live.reveal, revealCoffees: profile.live.revealCoffees, stageStartedAt: profile.live.stageStartedAt },
       coffees: profile.coffees.map((c) => (profile.live.revealCoffees ? { code: c.code, name: c.name, origin: c.origin, process: c.process, notes: c.notes, score: c.score, profile: c.profile } : { code: c.code, name: c.name })),
       participants,
+      chatPaused: this.feed.paused(session.id),
     };
+  }
+
+  /** Reação do celular: sobe no telão. Acima de 1 por segundo é ignorada sem erro. */
+  @Public()
+  @Post("public/:token/react")
+  async react(@Param("token") token: string, @Body() body: { participantId?: string; emoji?: string }) {
+    const { session } = await this.publicSession(token);
+    if (session.status !== CuppingPublicStatus.OPEN) throw new BadRequestException("Esta aula já foi encerrada.");
+    await this.nameOf(session.id, body?.participantId ?? "");
+    try { return this.feed.react(session.id, body.participantId!, body.emoji); } catch (error) { return fail(error); }
+  }
+
+  /** Mensagem curta para o telão (pode ser pergunta para o instrutor). */
+  @Public()
+  @Post("public/:token/chat")
+  async chat(@Param("token") token: string, @Body() body: { participantId?: string; text?: string; question?: boolean }) {
+    const { session } = await this.publicSession(token);
+    if (session.status !== CuppingPublicStatus.OPEN) throw new BadRequestException("Esta aula já foi encerrada.");
+    const name = await this.nameOf(session.id, body?.participantId ?? "");
+    try { const message = this.feed.chat(session.id, body.participantId!, name, body.text, body.question); return { ok: true, text: message.text }; } catch (error) { return fail(error); }
   }
 
   @Public()
