@@ -6,7 +6,17 @@ export type ApprovedPurchaseValueCorrection = {
   expectedTotalValue: number;
   totalValue: number;
   reason: string;
+  /** Quantidade de volumes (sacas) corrigida; ausente quando só o valor muda. */
+  expectedVolumeQuantity?: number;
+  volumeQuantity?: number;
 };
+
+function volumes(input: unknown, label: string): number {
+  if (typeof input !== "number" || !Number.isInteger(input) || input < 1 || input > 100_000) {
+    throw new Error(`${label} deve ser um número inteiro de volumes (1 ou mais).`);
+  }
+  return input;
+}
 
 function exactCents(input: unknown, label: string): number {
   if (typeof input !== "number" || !Number.isFinite(input) || input <= 0 ||
@@ -19,16 +29,25 @@ function exactCents(input: unknown, label: string): number {
 export function parseApprovedPurchaseValueCorrection(body: unknown): ApprovedPurchaseValueCorrection {
   if (!body || typeof body !== "object" || Array.isArray(body)) throw new Error("Correção inválida.");
   const data = body as Record<string, unknown>;
-  if (Object.keys(data).some(key => !["expectedTotalValue", "totalValue", "reason"].includes(key))) {
+  if (Object.keys(data).some(key => !["expectedTotalValue", "totalValue", "reason", "expectedVolumeQuantity", "volumeQuantity"].includes(key))) {
     throw new Error("Campos não permitidos na correção.");
   }
   const oldCents = exactCents(data.expectedTotalValue, "Valor anterior");
   const newCents = exactCents(data.totalValue, "Novo valor");
-  if (oldCents === newCents) throw new Error("O valor corrigido deve ser diferente do anterior.");
+  const hasVolumes = data.volumeQuantity !== undefined || data.expectedVolumeQuantity !== undefined;
+  const oldVolumes = hasVolumes ? volumes(data.expectedVolumeQuantity, "Quantidade anterior") : undefined;
+  const newVolumes = hasVolumes ? volumes(data.volumeQuantity, "Nova quantidade") : undefined;
+  const volumesChanged = hasVolumes && oldVolumes !== newVolumes;
+  if (oldCents === newCents && !volumesChanged) throw new Error("A quantidade ou o valor corrigido deve ser diferente do anterior.");
   if (typeof data.reason !== "string" || data.reason.trim().length < 10 || data.reason.trim().length > 500) {
     throw new Error("Informe uma justificativa de 10 a 500 caracteres.");
   }
-  return { expectedTotalValue: oldCents / 100, totalValue: newCents / 100, reason: data.reason.trim() };
+  return {
+    expectedTotalValue: oldCents / 100,
+    totalValue: newCents / 100,
+    reason: data.reason.trim(),
+    ...(volumesChanged ? { expectedVolumeQuantity: oldVolumes, volumeQuantity: newVolumes } : {}),
+  };
 }
 
 export function approvedPurchaseCorrectionEligible(purchase: {
@@ -45,7 +64,8 @@ export function approvedPurchaseCorrectionEligible(purchase: {
     purchase.status === "CONFIRMED" &&
     purchase.externalAcceptanceStatus === "NOT_SENT" &&
     purchase.operationalStatus === "AWAITING_DELIVERY" &&
-    purchase.paymentTermType === "CASH" &&
+    // Pagamento único (à vista ou data fixa); a parcela única é conferida na correção.
+    (purchase.paymentTermType === "CASH" || purchase.paymentTermType === "FIXED_DATE") &&
     purchase.currency === "BRL" &&
     purchase.brokerCommissionAmount == null &&
     purchase.pricePerBag == null;
