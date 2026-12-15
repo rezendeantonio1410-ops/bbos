@@ -18,3 +18,18 @@ export function validContractShareToken(contractId: string, supplied: string, en
   const b = Buffer.from(String(supplied || ""));
   return a.length === b.length && timingSafeEqual(a, b);
 }
+
+/** Link da commercial invoice (assinado, um por invoice). */
+export function invoiceShareToken(invoiceId: string, env: Record<string, string | undefined> = process.env) {
+  const key = secret(env);
+  if (!key) return "";
+  return createHmac("sha256", key).update(`export-invoice:${invoiceId}`).digest("base64url");
+}
+
+export function validInvoiceShareToken(invoiceId: string, supplied: string, env: Record<string, string | undefined> = process.env) {
+  const expected = invoiceShareToken(invoiceId, env);
+  if (!expected) return false;
+  const a = Buffer.from(expected);
+  const b = Buffer.from(String(supplied || ""));
+  return a.length === b.length && timingSafeEqual(a, b);
+}

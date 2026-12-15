@@ -88,7 +88,7 @@ function shipmentWindow(from: string | null, to: string | null): Bilingual {
   return longDate(from ?? to);
 }
 
-function money(value: number, currency: string): Bilingual {
+export function money(value: number, currency: string): Bilingual {
   const code = currency || "BRL";
   const fmt = (locale: string) => {
     try {
