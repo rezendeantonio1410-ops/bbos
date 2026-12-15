@@ -27,9 +27,7 @@ import {
 } from "lucide-react";
 import { Badge, Button, Card } from "@bbos/ui";
 import {
-  applyInventoryMovement,
   calculateInventorySummary,
-  InventoryRuleError,
   type InventoryAlert,
   type InventoryLot,
   type InventoryMovement,
@@ -38,6 +36,7 @@ import {
 } from "@bbos/shared";
 import { getApiBaseUrl } from "@/lib/api-url";
 import { LotLinesEditor } from "@/components/lot-lines-picker";
+import { GreenLotCountDialog } from "@/components/green-lot-count-dialog";
 
 const currency = new Intl.NumberFormat("pt-BR", {
   style: "currency",
@@ -465,181 +464,6 @@ function AlertDrawer({
   );
 }
 
-function MovementModal({
-  lots,
-  onClose,
-  onSubmit,
-}: {
-  lots: InventoryLot[];
-  onClose: () => void;
-  onSubmit: (movement: InventoryMovement) => void;
-}) {
-  const [lotId, setLotId] = useState(lots[0]?.id ?? "");
-  const [type, setType] = useState<InventoryMovementType>("internal-transfer");
-  const [quantity, setQuantity] = useState(100);
-  const [origin, setOrigin] = useState(lots[0]?.location ?? "");
-  const [destination, setDestination] = useState("ACV • Rua B-01");
-  const [reason, setReason] = useState("Organização operacional do armazém");
-  const [direction, setDirection] = useState<"increase" | "decrease">(
-    "decrease",
-  );
-  const [error, setError] = useState<string | null>(null);
-  const selected = lots.find((item) => item.id === lotId);
-  const submit = () => {
-    if (!selected) return;
-    try {
-      onSubmit({
-        id: `mov-${Date.now()}`,
-        type,
-        occurredAt: new Date().toISOString(),
-        userId: "",
-        userName: "",
-        lotId: selected.id,
-        lotCode: selected.code,
-        origin,
-        destination,
-        quantityKg: quantity,
-        reason,
-        adjustmentDirection:
-          type === "inventory-adjustment" ? direction : undefined,
-      });
-    } catch (caught) {
-      setError(
-        caught instanceof Error
-          ? caught.message
-          : "Movimentação não permitida.",
-      );
-    }
-  };
-  return (
-    <div className="fixed inset-0 z-50 grid place-items-center bg-forest-950/30 p-4 backdrop-blur-[2px]">
-      <div className="w-full max-w-xl rounded-3xl bg-white p-6 shadow-2xl">
-        <div className="flex items-start justify-between">
-          <div>
-            <p className="text-xs font-bold uppercase tracking-[.14em] text-forest-700">
-              Inventory Engine V1
-            </p>
-            <h2 className="mt-1 text-xl font-bold">Nova movimentação</h2>
-          </div>
-          <button onClick={onClose} className="rounded-xl border p-2">
-            <X size={18} />
-          </button>
-        </div>
-        <div className="mt-6 grid gap-4 sm:grid-cols-2">
-          <label className="text-xs font-semibold">
-            Lote
-            <select
-              value={lotId}
-              onChange={(event) => {
-                setLotId(event.target.value);
-                const lot = lots.find((item) => item.id === event.target.value);
-                setOrigin(lot?.location ?? "");
-              }}
-              className={`mt-2 ${inputClass}`}
-            >
-              {lots.map((lot) => (
-                <option key={lot.id} value={lot.id}>
-                  {lot.code} • {integer.format(lot.availableQuantityKg)} kg
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="text-xs font-semibold">
-            Tipo
-            <select
-              value={type}
-              onChange={(event) =>
-                setType(event.target.value as InventoryMovementType)
-              }
-              className={`mt-2 ${inputClass}`}
-            >
-              {Object.entries(movementLabels).map(([value, label]) => (
-                <option key={value} value={value}>
-                  {label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="text-xs font-semibold">
-            Quantidade (kg)
-            <input
-              type="number"
-              min="0.01"
-              value={quantity}
-              onChange={(event) => setQuantity(Number(event.target.value))}
-              className={`mt-2 ${inputClass}`}
-            />
-          </label>
-          {type === "inventory-adjustment" && (
-            <label className="text-xs font-semibold">
-              Direção
-              <select
-                value={direction}
-                onChange={(event) =>
-                  setDirection(event.target.value as "increase" | "decrease")
-                }
-                className={`mt-2 ${inputClass}`}
-              >
-                <option value="decrease">Reduzir saldo</option>
-                <option value="increase">Aumentar saldo</option>
-              </select>
-            </label>
-          )}
-          <label className="text-xs font-semibold">
-            Origem
-            <input
-              value={origin}
-              onChange={(event) => setOrigin(event.target.value)}
-              className={`mt-2 ${inputClass}`}
-            />
-          </label>
-          <label className="text-xs font-semibold">
-            Destino
-            <input
-              value={destination}
-              onChange={(event) => setDestination(event.target.value)}
-              className={`mt-2 ${inputClass}`}
-            />
-          </label>
-          <label className="text-xs font-semibold sm:col-span-2">
-            Motivo
-            <input
-              value={reason}
-              onChange={(event) => setReason(event.target.value)}
-              className={`mt-2 ${inputClass}`}
-            />
-          </label>
-        </div>
-        {selected && (
-          <div className="mt-5 flex gap-4 rounded-xl bg-stone-50 p-4 text-xs">
-            <span>
-              Disponível:{" "}
-              <strong>{integer.format(selected.availableQuantityKg)} kg</strong>
-            </span>
-            <span>
-              Reservado:{" "}
-              <strong>{integer.format(selected.reservedQuantityKg)} kg</strong>
-            </span>
-          </div>
-        )}
-        {error && (
-          <p className="mt-4 rounded-xl bg-red-50 p-3 text-xs font-semibold text-red-700">
-            {error}
-          </p>
-        )}
-        <div className="mt-6 flex justify-end gap-3">
-          <button
-            onClick={onClose}
-            className="rounded-xl px-4 py-2.5 text-sm font-semibold text-stone-500"
-          >
-            Cancelar
-          </button>
-          <Button onClick={submit}>Registrar movimentação</Button>
-        </div>
-      </div>
-    </div>
-  );
-}
 
 export default function InventoryPage() {
   const [lots, setLots] = useState<InventoryLot[]>([]);
@@ -653,6 +477,7 @@ export default function InventoryPage() {
     null,
   );
   const [movementOpen, setMovementOpen] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
   const [result, setResult] = useState<string | null>(null);
   const [finishedGoods, setFinishedGoods] = useState<FinishedGoodsStock[]>([]);
   const [roastedStock, setRoastedStock] = useState<RoastedStockLine[]>([]);
@@ -825,7 +650,7 @@ export default function InventoryPage() {
         setMovements([]);
         setFinishedGoodsOptions([]);
       });
-  }, []);
+  }, [reloadKey]);
 
   const stockInFinishedGoods = async () => {
     const quantity = Number(stockQuantity);
@@ -917,22 +742,7 @@ export default function InventoryPage() {
   const awaitingQualityKg = lots
     .filter((lot) => lot.status === "awaiting-lab")
     .reduce((sum, lot) => sum + lot.initialQuantityKg, 0);
-  const registerMovement = (movement: InventoryMovement) => {
-    const lot = lots.find((item) => item.id === movement.lotId);
-    if (!lot) throw new InventoryRuleError("Lote não encontrado.");
-    const updated = applyInventoryMovement(lot, movement);
-    setLots((current) =>
-      current.map((item) => (item.id === updated.id ? updated : item)),
-    );
-    setMovements((current) => [movement, ...current]);
-    setMovementOpen(false);
-    setResult(
-      `${movementLabels[movement.type]} de ${integer.format(movement.quantityKg)} kg registrada em ${movement.lotCode}`,
-    );
-    setSelectedLot((current) =>
-      current?.id === updated.id ? updated : current,
-    );
-  };
+
   const cards = [
     {
       label: "Café verde total",
@@ -1004,7 +814,7 @@ export default function InventoryPage() {
             className="flex items-center justify-center gap-2 px-5 py-3"
           >
             <Plus size={16} />
-            Nova movimentação
+            Ajustar pela contagem
           </Button>
         </div>
       </div>
@@ -1527,10 +1337,17 @@ export default function InventoryPage() {
         />
       )}
       {movementOpen && (
-        <MovementModal
-          lots={lots}
+        <GreenLotCountDialog
+          lots={lots
+            .filter((lot) => lot.status === "approved")
+            .map((lot) => ({ id: lot.id, code: lot.code, detail: [lot.origin, lot.variety].filter((v) => v && v !== "—").join(" · "), currentKg: lot.availableQuantityKg }))}
+          initialLotId={selectedLot?.status === "approved" ? selectedLot.id : undefined}
           onClose={() => setMovementOpen(false)}
-          onSubmit={registerMovement}
+          onSaved={(message) => {
+            setMovementOpen(false);
+            setResult(message);
+            setReloadKey((key) => key + 1);
+          }}
         />
       )}
     </div>

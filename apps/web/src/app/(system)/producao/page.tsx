@@ -953,8 +953,9 @@ function RoastRegistration({
   const [machine, setMachine] = useState("Torrador 01");
   const [operator, setOperator] = useState(order.responsible);
   const [greenInputKg, setGreenInputKg] = useState(suggestedGreenInputKg);
+  // Quebra real da Bispo fica perto de 13%: o peso torrado sugerido parte daí (pese e corrija).
   const [roastedOutputKg, setRoastedOutputKg] = useState(
-    Number((suggestedGreenInputKg * 0.85).toFixed(3)),
+    Number((suggestedGreenInputKg * 0.87).toFixed(3)),
   );
   const [startedAt, setStartedAt] = useState(
     localDateTimeValue(new Date(now.getTime() - 60 * 60_000)),

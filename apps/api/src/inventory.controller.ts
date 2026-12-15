@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   Body,
+  ForbiddenException,
   Controller,
   Get,
   NotFoundException,
@@ -25,6 +26,7 @@ import {
 import { AuthService } from "./auth.service";
 import { requireSession } from "./auth-context";
 import { parseIntendedLines } from "./business-intelligence";
+import { LOT_COUNT_ROLES, parseLotCount } from "./green-lot-count";
 import {
   isGreenCoffeeProductionAvailable,
   productionAvailableWeight,
@@ -467,6 +469,52 @@ export class InventoryController implements OnModuleDestroy {
     });
     if (!updated.count) throw new NotFoundException("Lote não encontrado.");
     return { ok: true, id, intendedLines: lines };
+  }
+
+  /** Contagem física: o saldo livre do lote passa a ser o peso contado (fica registrado quem, quando e por quê). */
+  @Post("lots/:id/count")
+  async countLot(
+    @Param("id") id: string,
+    @Body() body: { countedKg?: unknown; reason?: unknown },
+    @Req() req: Request,
+  ) {
+    const actor = await requireSession(req, this.auth);
+    if (!LOT_COUNT_ROLES.includes(String(actor.role)))
+      throw new ForbiddenException("Só a diretoria ou a produção pode ajustar o estoque de café verde.");
+    return this.database.$transaction(
+      async (transaction) => {
+        const lot = await transaction.coffeeLot.findFirst({ where: { id, companyId: actor.companyId } });
+        if (!lot) throw new NotFoundException("Lote não encontrado.");
+        const count = parseLotCount(body, Number(lot.currentWeightKg));
+        await transaction.coffeeLot.update({
+          where: { id },
+          data: { currentWeightKg: new Prisma.Decimal(count.countedKg) },
+        });
+        const event = await transaction.industrialEvent.create({
+          data: {
+            companyId: lot.companyId,
+            coffeeLotId: lot.id,
+            warehouseId: lot.warehouseId,
+            type: EventType.ADJUSTMENT,
+            quantityKg: Math.abs(count.diffKg),
+            metadata: {
+              movementType: "inventory-count",
+              userId: actor.id,
+              userName: actor.name,
+              reason: count.reason,
+              adjustmentDirection: count.diffKg > 0 ? "increase" : "decrease",
+              previousKg: count.previousKg,
+              countedKg: count.countedKg,
+              diffKg: count.diffKg,
+              availableAfterKg: count.countedKg,
+              reservedAfterKg: Number(lot.reservedWeightKg),
+            },
+          },
+        });
+        return { eventId: event.id, lotId: lot.id, code: lot.code, ...count };
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+    );
   }
 
   @Post("lots/:id/movements")

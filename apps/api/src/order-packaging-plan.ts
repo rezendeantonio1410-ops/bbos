@@ -60,7 +60,7 @@ export type PackagingPlanItem = {
 };
 
 /** Perda média de torra usada só para sugerir quanto café verde torrar. */
-export const DEFAULT_ROAST_LOSS = 0.16;
+export const DEFAULT_ROAST_LOSS = 0.13;
 
 const kg = (value: number) => Math.round(value * 1000) / 1000;
 
