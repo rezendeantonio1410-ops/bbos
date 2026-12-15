@@ -51,6 +51,7 @@ export default async function GeishaPage() {
           <p>Nas montanhas de Boquete, a Hacienda La Esmeralda se tornou protagonista dessa trajetória. Em 2004, o Geisha da família Peterson venceu o Best of Panama, um marco para a variedade e para os cafés especiais.</p>
           <p>O Geisha desta edição tem seu próprio caminho. Em 2022, saiu da Finca Esmeralda, no Panamá, e chegou à Fazenda Santa Mônica, em Ibiraci, Minas Gerais. Ali, sua história ganhou um capítulo brasileiro.</p>
           <p>Em dezembro de 2026, chegou a Londrina e à Bispo como uma raridade — uma edição especial que agora integra a nossa linha Raros.</p>
+          <p>Torra desenvolvida em nossa unidade em Londrina, com cuidado para preservar as melhores características deste café.</p>
           <ol className={styles.route} aria-label="Trajetória do Geisha desta edição">
             <li><span>2022</span><strong>Panamá</strong><p>Finca Esmeralda</p></li>
             <li><span>O capítulo brasileiro</span><strong>Ibiraci · MG</strong><p>Fazenda Santa Mônica</p></li>
