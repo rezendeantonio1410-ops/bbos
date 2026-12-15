@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   AlertTriangle,
   Boxes,
@@ -630,21 +631,21 @@ function NewOrderWizard({
       setCreating(false);
     }
   };
-  return (
-    <div className="fixed inset-0 z-50 grid place-items-center bg-forest-950/30 p-4 backdrop-blur-sm">
-      <div className="w-full max-w-3xl rounded-3xl bg-white p-6 shadow-2xl">
-        <div className="flex items-start justify-between">
+  return createPortal(
+    <div role="dialog" aria-modal="true" aria-labelledby="new-roast-order-title" className="fixed inset-0 z-[200] grid place-items-center bg-forest-950/30 p-4 backdrop-blur-sm">
+      <div className="flex max-h-[calc(100dvh-2rem)] w-full max-w-3xl flex-col overflow-hidden rounded-3xl bg-white p-6 shadow-2xl">
+        <div className="flex shrink-0 items-start justify-between">
           <div>
             <p className="text-xs font-bold uppercase tracking-[.14em] text-forest-700">
               Nova ordem de produção
             </p>
-            <h2 className="mt-1 text-xl font-bold">{stages[step]}</h2>
+            <h2 id="new-roast-order-title" className="mt-1 text-xl font-bold">{stages[step]}</h2>
           </div>
-          <button onClick={onClose} className="rounded-xl border p-2">
+          <button type="button" aria-label="Fechar nova ordem de produção" onClick={onClose} className="rounded-xl border p-2">
             <X size={18} />
           </button>
         </div>
-        <div className="mt-6 flex gap-2">
+        <div className="mt-6 flex shrink-0 gap-2">
           {stages.map((label, index) => (
             <div key={label} className="min-w-0 flex-1">
               <div
@@ -656,7 +657,7 @@ function NewOrderWizard({
             </div>
           ))}
         </div>
-        <div className="min-h-72 py-8">
+        <div role="region" aria-label="Dados da ordem de produção" tabIndex={0} className="min-h-0 flex-auto overflow-y-auto overscroll-contain py-5">
           {step === 0 && (
             <div className="grid gap-4 sm:grid-cols-2">
               <label className="text-xs font-semibold">
@@ -897,7 +898,7 @@ function NewOrderWizard({
             </p>
           )}
         </div>
-        <div className="flex justify-between">
+        <div className="flex shrink-0 justify-between border-t bg-white pt-4">
           <button
             onClick={() => (step ? setStep(step - 1) : onClose())}
             className="px-4 py-2 text-sm font-semibold text-stone-500"
@@ -918,7 +919,8 @@ function NewOrderWizard({
           </Button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 
