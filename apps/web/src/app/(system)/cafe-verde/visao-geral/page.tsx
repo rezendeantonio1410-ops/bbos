@@ -85,7 +85,7 @@ export default function GreenOverviewPage() {
           const priced = lc.lines.filter((l) => l.roastedCostPerKg !== null);
           const shared = lc.lines.reduce((t, l) => t + l.shared, 0);
           return (
-            <OverviewCard title="Custo da matéria-prima por linha" sub={`café verde por kg torrado · perda de ${data.lossPercent == null ? "15% (estimada)" : `${data.lossPercent.toLocaleString("pt-BR")}%`}`}
+            <OverviewCard title="Custo da matéria-prima por linha" sub={`café verde por kg torrado · perda de ${data.lossPercent == null ? "13% (estimada)" : `${data.lossPercent.toLocaleString("pt-BR")}%`}`}
               kpi={priced.length ? `${brl2.format(Math.min(...priced.map((l) => l.roastedCostPerKg!)))}–${brl2.format(Math.max(...priced.map((l) => l.roastedCostPerKg!)))}` : "—"} note={<>por kg torrado<br />Gourmet → Raros</>}
               foot={{ label: "Abrir lotes no estoque", href: "/estoque" }}>
               {(() => {

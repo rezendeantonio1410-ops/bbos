@@ -16,7 +16,7 @@ test("sem torra do mesmo café: pede torra com sugestão de café verde", () => 
   const [plan] = buildPackagingPlan([item], [op({ id: "x", coffeeProductId: "singular", wipKg: 40 })]);
   assert.equal(plan!.state, "NEEDS_ROAST");
   assert.equal(plan!.requiredKg, 25);
-  assert.equal(plan!.suggestedGreenKg, 30);
+  assert.equal(plan!.suggestedGreenKg, 29); // 25 kg torrado ÷ (1 − 13% de quebra) = 28,7 → 29 kg de verde
   assert.equal(plan!.coffeeName, "Frutado");
 });
 
