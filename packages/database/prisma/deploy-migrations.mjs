@@ -16,6 +16,29 @@ function runPrisma(args) {
     throw new Error(`prisma ${args.join(" ")} exited with ${result.status}`);
 }
 
+// One-time recovery of the Geisha insert rejected by the existing gross-weight
+// constraint. The INSERT-only script is idempotent; no existing product is edited.
+async function recoverGeishaGrossWeightMigration() {
+  const name = "20261215003000_bispo_raros_geisha_250";
+  const rows = await prisma.$queryRawUnsafe(
+    `SELECT finished_at, rolled_back_at, applied_steps_count, logs
+       FROM "_prisma_migrations" WHERE migration_name=$1
+       ORDER BY started_at DESC LIMIT 1`, name,
+  );
+  const failed = rows[0];
+  if (!failed || failed.finished_at || failed.rolled_back_at) return;
+  if (Number(failed.applied_steps_count) !== 0 ||
+      !String(failed.logs).includes("ProductVariant_gross_weight_check"))
+    throw new Error("Geisha migration requires manual review: unexpected failure state.");
+  const variants = await prisma.$queryRawUnsafe(
+    `SELECT id FROM "ProductVariant" WHERE sku='RAR-GEI-250'`,
+  );
+  if (variants.length) throw new Error("Geisha migration requires manual review: variant already exists.");
+  console.log("Recovering Geisha insert rejected before variant creation.");
+  await prisma.$disconnect();
+  runPrisma(["migrate", "resolve", "--rolled-back", name, "--schema=prisma/schema.prisma"]);
+}
+
 async function recoverKnownRolledBackMigration() {
   const rows = await prisma.$queryRawUnsafe(
     `SELECT migration_name, finished_at, rolled_back_at, applied_steps_count
@@ -81,6 +104,7 @@ try {
     await bootstrapEmptyDatabase();
     process.exit(0);
   }
+  await recoverGeishaGrossWeightMigration();
   await recoverKnownRolledBackMigration();
   await prisma.$disconnect();
   runPrisma(["migrate", "deploy", "--schema=prisma/schema.prisma"]);
