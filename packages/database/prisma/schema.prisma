@@ -953,6 +953,8 @@ model CoffeeLot {
 }
 
 model GreenCoffeeReceipt {
+  receiptType         String                       @default("PURCHASE")
+  receivedOn          DateTime?                    @db.Date
   id                  String                       @id @default(cuid())
   companyId           String
   company             Company                      @relation(fields: [companyId], references: [id], onDelete: Cascade)
