@@ -1,5 +1,6 @@
 "use client";
 
+import { PhoneReactBar } from "@/components/cupping-class-feed";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams } from "next/navigation";
 import { getApiBaseUrl } from "@/lib/api-url";
@@ -13,7 +14,7 @@ import { KitChecklist, Welcome, MixesInput, MixesResult, TastesInput, TastesResu
 type CoffeeAnswer = { intensity?: number; descriptors?: string[]; text?: string };
 type Answers = { [stage: string]: unknown; tastes?: TastesAnswer; mixes?: MixesAnswer };
 type Coffee = ResultCoffee;
-type State = { title: string; open: boolean; live: { stage: number; reveal: boolean; revealCoffees: boolean }; coffees: Coffee[]; participants: number };
+type State = { title: string; open: boolean; live: { stage: number; reveal: boolean; revealCoffees: boolean }; coffees: Coffee[]; participants: number; chatPaused?: boolean };
 type Result =
   | { kind: "hidden" }
   | { kind: "stage"; stage: string; result: { answered: number }; mine: unknown }
@@ -144,11 +145,14 @@ export default function AulaPage() {
         </>
       )}
       {stage >= FINAL && <Final token={token} participantId={participantId} result={result?.kind === "final" ? result : null} />}
+      <div className="sticky bottom-0 z-20 mt-auto pt-4">
       {stage >= 0 && stage < FINAL && (
-        <div className="sticky bottom-0 mt-4 border-t border-stone-100 bg-white/95 px-4 py-3 text-center text-[13px] backdrop-blur">
+        <div className="border-t border-stone-100 bg-white/95 px-4 py-2.5 text-center text-[13px] backdrop-blur">
           {reveal ? <span className="font-semibold text-[#e76500]">O instrutor revelou o resultado da turma ↑</span> : saved === "saving" ? <span className="text-stone-500">Salvando...</span> : saved === "error" ? <span className="text-red-700">Sem conexão, vamos tentar de novo</span> : saved === "saved" ? <span className="text-[#256f3a]">✓ Respostas salvas · aguarde a turma</span> : <span className="text-stone-500">Responda no seu ritmo; o instrutor avança.</span>}
         </div>
       )}
+      {state.open && <PhoneReactBar api={API} participantId={participantId} paused={!!state.chatPaused} />}
+      </div>
     </Shell>
   );
 }
@@ -167,7 +171,7 @@ function ResultBox({ answered, children }: { answered: number; children: React.R
 }
 
 function Shell({ children }: { children: React.ReactNode }) {
-  return <main className="mx-auto min-h-screen max-w-md text-[#1d2d3e] md:max-w-4xl" style={{ background: "#ffffff" }}>{children}</main>;
+  return <main className="mx-auto flex min-h-screen max-w-md flex-col text-[#1d2d3e] md:max-w-4xl" style={{ background: "#ffffff" }}>{children}</main>;
 }
 
 function TopBar({ left, live }: { left: string; live: boolean }) {
