@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
-import { ArrowLeft, Check, Copy, MessageCircle, Printer } from "lucide-react";
+import { ArrowLeft, Check, Copy, MessageCircle, Printer, Receipt } from "lucide-react";
 import { ExportContractDocument } from "@/components/export-contract-document";
 import type { ContractDocumentData } from "@/lib/export-contract-document";
 import { exportsApi } from "@/lib/exports";
@@ -59,6 +59,11 @@ export default function ExportContractDocumentPage() {
             <button type="button" disabled={!data.shareUrl} onClick={() => void copy()} className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-stone-300 bg-white px-4 text-sm font-bold text-stone-800 hover:bg-stone-50 disabled:opacity-50">
               {copied ? <Check size={15} /> : <Copy size={15} />} {copied ? "Link copiado" : "Copiar link"}
             </button>
+            {data.unitPrice !== null && (
+              <Link href={`/exportacoes/contratos/${encodeURIComponent(id)}/invoice`} className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-stone-300 bg-white px-4 text-sm font-bold text-stone-800 hover:bg-stone-50">
+                <Receipt size={15} /> Commercial invoice
+              </Link>
+            )}
             <button type="button" disabled={!data.shareUrl} onClick={sendWhats} className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-[#1f6b45] px-4 text-sm font-bold text-white hover:bg-[#185a3a] disabled:opacity-50">
               <MessageCircle size={15} /> Enviar por WhatsApp
             </button>

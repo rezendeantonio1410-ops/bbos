@@ -14,7 +14,8 @@ import {
   Req,
   UnauthorizedException,
 } from "@nestjs/common";
-import { contractShareToken, validContractShareToken } from "./contract-share-token";
+import { contractShareToken, invoiceShareToken, validContractShareToken, validInvoiceShareToken } from "./contract-share-token";
+import { buildInvoiceSnapshot, contractFingerprint, fetchPtax, invoiceCurrencies, parseInvoiceInput, suggestedHsCode, type InvoiceContract } from "./export-invoice";
 import { publicAppUrl } from "./public-app-url";
 import { prisma } from "@bbos/database";
 import { AuthService } from "./auth.service";
@@ -371,6 +372,87 @@ export class ExportsController {
       id, companyId);
     if (!rows[0]) throw new NotFoundException("Contrato não encontrado.");
     return rows[0] as Record<string, unknown>;
+  }
+
+  // ── Commercial invoice ──────────────────────────────────────────
+  /** Invoices do contrato (a ativa primeiro) e o que a tela precisa para gerar uma nova. */
+  @Get("contracts/:id/invoices")
+  async contractInvoices(@Param("id") id: string, @Req() request: any) {
+    const actor = await this.actor(request);
+    const contract = (await this.loadContractDocument(id, actor.companyId)) as unknown as InvoiceContract & { updatedAt: Date };
+    const invoices = await this.db.$queryRawUnsafe(
+      `SELECT id,code,status,currency,total::float AS total,"createdAt",snapshot->>'source' AS source FROM "ExportInvoice"
+        WHERE "contractId"=$1 AND "companyId"=$2 ORDER BY "createdAt" DESC LIMIT 50`, id, actor.companyId);
+    // Último preenchimento da empresa: endereço, banco e FDA se repetem de uma invoice para outra.
+    const last = await this.db.$queryRawUnsafe(
+      `SELECT snapshot->'exporter'->>'address' AS "exporterAddress",snapshot->>'bankDetails' AS "bankDetails",
+              snapshot->>'fdaRegistration' AS "fdaRegistration"
+         FROM "ExportInvoice" WHERE "companyId"=$1 ORDER BY "createdAt" DESC LIMIT 1`, actor.companyId);
+    const active = invoices.find((i: any) => i.status === "ACTIVE");
+    const goods = contract.unitPrice != null;
+    return {
+      contract: { code: contract.code, product: contract.product, quantityKg: contract.quantityKg, currency: contract.currency, hasPrice: goods, buyerName: contract.buyerName },
+      currencies: invoiceCurrencies(contract.currency),
+      suggestion: { hsCode: suggestedHsCode(contract.product), netKg: contract.quantityKg, ...(last[0] ?? {}) },
+      contractChanged: Boolean(active && active.source !== contractFingerprint(contract)),
+      invoices: invoices.map((invoice: any) => ({ ...invoice, source: undefined })),
+    };
+  }
+
+  /** Cotação PTAX de venda do dólar (Banco Central). Sem resposta: a pessoa digita. */
+  @Get("exchange-rate/usd")
+  async usdRate(@Req() request: any) {
+    await this.actor(request);
+    return { rate: await fetchPtax() };
+  }
+
+  /** Gera a invoice: congela o documento e marca a anterior do contrato como substituída. */
+  @Post("contracts/:id/invoices")
+  async createInvoice(@Param("id") id: string, @Req() request: any, @Body() body: Record<string, unknown>) {
+    const actor = await this.actor(request);
+    const contract = (await this.loadContractDocument(id, actor.companyId)) as unknown as InvoiceContract & { status: string; updatedAt: Date };
+    if (contract.status === "CANCELLED") throw new BadRequestException("Contrato cancelado não gera invoice.");
+    const input = this.parse(() => parseInvoiceInput(body ?? {}));
+    const today = new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10);
+    const year = today.slice(0, 4);
+    const invoiceId = randomUUID();
+    await this.db.$transaction(async (tx: any) => {
+      await tx.$executeRawUnsafe(`SELECT pg_advisory_xact_lock(hashtext($1))`, `export-invoice:${actor.companyId}`);
+      const [{ n }] = await tx.$queryRawUnsafe(
+        `SELECT COALESCE(MAX(NULLIF(split_part(code,'-',3),'')::int),0) + 1 AS n FROM "ExportInvoice" WHERE "companyId"=$1 AND code LIKE $2`,
+        actor.companyId, `CI-${year}-%`);
+      const code = `CI-${year}-${String(n).padStart(3, "0")}`;
+      const snapshot = this.parse(() => buildInvoiceSnapshot(contract, input, { code, issuedOn: today }));
+      await tx.$executeRawUnsafe(
+        `UPDATE "ExportInvoice" SET status='SUPERSEDED' WHERE "contractId"=$1 AND "companyId"=$2 AND status='ACTIVE'`, id, actor.companyId);
+      await tx.$executeRawUnsafe(
+        `INSERT INTO "ExportInvoice" (id,"companyId","contractId",code,status,currency,total,snapshot,"contractUpdatedAt","createdByUserId")
+         VALUES ($1,$2,$3,$4,'ACTIVE',$5,$6,$7::jsonb,$8,$9)`,
+        invoiceId, actor.companyId, id, code, snapshot.currency, snapshot.total, JSON.stringify(snapshot), new Date(contract.updatedAt), actor.id ?? null);
+    });
+    return this.invoiceDocument(invoiceId, request);
+  }
+
+  /** A invoice pronta para imprimir, copiar o link ou mandar pelo WhatsApp. */
+  @Get("invoices/:id/document")
+  async invoiceDocument(@Param("id") id: string, @Req() request: any) {
+    const actor = await this.actor(request);
+    const rows = await this.db.$queryRawUnsafe(
+      `SELECT i.id,i.status,i.snapshot,i."contractId",b.phone AS "buyerPhone"
+         FROM "ExportInvoice" i JOIN "ExportContract" c ON c.id=i."contractId" JOIN "ExportBuyer" b ON b.id=c."buyerId"
+        WHERE i.id=$1 AND i."companyId"=$2`, id, actor.companyId);
+    if (!rows[0]) throw new NotFoundException("Invoice não encontrada.");
+    const token = invoiceShareToken(id);
+    return { ...rows[0], shareUrl: token ? `${publicAppUrl()}/invoice/${id}?token=${encodeURIComponent(token)}` : null };
+  }
+
+  /** O cliente ou o despachante abre a invoice pelo link, sem login. */
+  @Get("public/invoices/:id")
+  async publicInvoice(@Param("id") id: string, @Query("token") token: string) {
+    if (!validInvoiceShareToken(id, String(token ?? ""))) throw new UnauthorizedException("Link da invoice inválido.");
+    const rows = await this.db.$queryRawUnsafe(`SELECT id,status,snapshot FROM "ExportInvoice" WHERE id=$1`, id);
+    if (!rows[0]) throw new NotFoundException("Invoice não encontrada.");
+    return rows[0];
   }
 
   /** Editar o contrato (café, quantidade, preço, Incoterm, embarque e observações). */

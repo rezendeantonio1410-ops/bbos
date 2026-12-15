@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { useSearchParams } from "next/navigation";
-import { FileText, Pencil, Plus } from "lucide-react";
+import { FileText, Pencil, Plus, Receipt } from "lucide-react";
 import { CONTRACT_STATUS_LABEL, CURRENCIES, INCOTERMS, PRICE_UNIT_LABEL, SEA_ONLY_INCOTERMS, exportsApi, flag, freightClause, type FreightTerms } from "@/lib/exports";
 import { ErrorNote, Field, Sheet, buttonClass, cardClass, inputClass, primaryClass } from "@/components/exports-ui";
 
@@ -115,6 +115,11 @@ function ContractsInner() {
             {c.status !== "CANCELLED" && (
               <a href={`/exportacoes/contratos/${encodeURIComponent(c.id)}/documento`} aria-label={`Contrato ${c.code} para enviar`} title="Contrato para imprimir ou enviar" className={buttonClass}>
                 <FileText size={14} /> Contrato
+              </a>
+            )}
+            {c.status !== "CANCELLED" && c.unitPrice !== null && (
+              <a href={`/exportacoes/contratos/${encodeURIComponent(c.id)}/invoice`} aria-label={`Commercial invoice do contrato ${c.code}`} title="Gerar ou abrir a commercial invoice" className={buttonClass}>
+                <Receipt size={14} /> Invoice
               </a>
             )}
             {c.status !== "CANCELLED" && (
