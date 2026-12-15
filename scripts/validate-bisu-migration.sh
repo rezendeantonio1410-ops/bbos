@@ -6,10 +6,11 @@ cd packages/database
 bisu=20261213190000_bisu_relationships
 pnpm exec prisma db push --schema "$baseline" --skip-generate
 pnpm exec prisma db execute --schema prisma/schema.prisma --file "prisma/migrations/$bisu/migration.sql"
-# Migrações criadas depois da BISU também entram, para o esquema final bater.
+# Migrações de estrutura criadas depois da BISU também entram, para o esquema
+# final bater. As só de dados (INSERT/UPDATE) não mudam o esquema e ficam de fora.
 for dir in prisma/migrations/*/; do
   name=$(basename "$dir")
-  if [[ "$name" > "$bisu" && -f "$dir/migration.sql" ]]; then
+  if [[ "$name" > "$bisu" && -f "$dir/migration.sql" ]] && grep -qiE '^[[:space:]]*(ALTER|CREATE|DROP)[[:space:]]+(TABLE|TYPE|INDEX|UNIQUE)' "$dir/migration.sql"; then
     pnpm exec prisma db execute --schema prisma/schema.prisma --file "$dir/migration.sql"
   fi
 done
