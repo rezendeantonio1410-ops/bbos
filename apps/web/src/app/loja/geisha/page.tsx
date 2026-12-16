@@ -83,11 +83,11 @@ export default function GeishaPage() {
                   width={1200}
                   height={1800}
                   sizes="(max-width: 600px) 196px, 260px"
-                  alt="Embalagem da linha Bispo Raros"
+                  alt="Embalagem do Café Geisha Bispo, 250 g"
                   priority
                 />
               ) : null}
-              <p>Linha Raros · embalagem de 250 g.</p>
+              <p>Café Geisha · torra clara · 250 g.</p>
             </div>
           </div>
           <div className={styles.heroCopy}>
