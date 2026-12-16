@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  Body,
   Controller,
   Get,
   Param,
@@ -16,6 +17,7 @@ import {
 import type { Request } from "express";
 import { AuthService } from "./auth.service";
 import { releaseSalesCommission } from "./sales-commission";
+import { belongsToBankLine, reopenReceivable, settleReceivable } from "./group-payer-settlement";
 
 const normalize = (value: unknown) =>
   String(value ?? "")
@@ -314,6 +316,248 @@ export class FinanceAssistedReconciliationController {
           paymentId: payment.id,
           financialTransactionId: transaction.id,
           status: "MATCHED",
+        };
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+    );
+  }
+
+  /** Linha de entrada do extrato com o que ela já quitou (para trocar o pedido). */
+  private async groupContext(id: string, companyId: string, tx: Prisma.TransactionClient = this.db) {
+    const item = await tx.reconciliationItem.findFirst({
+      where: { id, companyId },
+      include: { bankTransaction: true, financialTransaction: true },
+    });
+    if (!item) throw new BadRequestException("Item de conciliação não encontrado.");
+    const bank = item.bankTransaction;
+    if (!bank || item.direction !== "IN" || bank.direction !== "CREDIT")
+      throw new BadRequestException("Escolha uma entrada do extrato do banco.");
+    const candidates = await tx.payment.findMany({
+      where: {
+        companyId,
+        OR: [
+          { idempotencyKey: `BANK_RECEIPT:${bank.id}` },
+          { idempotencyKey: { startsWith: `GROUP_PAYER:${bank.id}:` } },
+          ...(bank.externalId
+            ? [{ idempotencyKey: { startsWith: `stmt:${bank.financialAccountId}:${bank.externalId}:` } }]
+            : []),
+          ...(item.financialTransaction?.paymentId ? [{ id: item.financialTransaction.paymentId }] : []),
+        ],
+      },
+      include: { accountsReceivable: { include: { salesOrder: true, customer: true } }, transaction: true },
+    });
+    const payments = candidates.filter(
+      (payment) =>
+        payment.id === item.financialTransaction?.paymentId ||
+        belongsToBankLine(payment.idempotencyKey, bank),
+    );
+    if (payments.some((payment) => !payment.accountsReceivableId))
+      throw new BadRequestException(
+        "Esta entrada já foi usada para pagar uma conta a pagar. Corrija pelo Contas a pagar.",
+      );
+    // Entrada avulsa (sem pedido) que será trocada pela baixa do pedido certo.
+    const loose =
+      item.financialTransaction && !item.financialTransaction.paymentId
+        ? item.financialTransaction
+        : null;
+    if (loose && loose.type !== FinancialTransactionType.RECEIPT && loose.type !== FinancialTransactionType.TRANSFER_IN)
+      throw new BadRequestException("Esta entrada está lançada de outro jeito; desfaça antes.");
+    return { item, bank, payments, loose };
+  }
+
+  /** Pedidos em aberto (de qualquer cliente) que este Pix pode pagar. */
+  @Get(":id/group-payer")
+  async groupPayerOptions(@Param("id") id: string, @Req() req: Request) {
+    const actor = await this.actor(req);
+    const { item, payments } = await this.groupContext(id, actor.companyId);
+    const amount = Number(item.amount);
+    const current = payments.map((payment) => ({
+      receivableId: payment.accountsReceivableId,
+      orderNumber:
+        payment.accountsReceivable?.salesOrder?.code ??
+        payment.accountsReceivable?.salesOrder?.orderNumber ??
+        null,
+      customer: payment.accountsReceivable?.customer?.name ?? null,
+      amount: Number(payment.amount),
+    }));
+    const currentIds = new Set(current.map((entry) => entry.receivableId));
+    const rows = await this.db.accountsReceivable.findMany({
+      where: {
+        companyId: actor.companyId,
+        status: { notIn: [ReceivableStatus.PAID, ReceivableStatus.CANCELLED] },
+        openAmount: { gte: amount },
+      },
+      include: { customer: true, salesOrder: true },
+      orderBy: { dueDate: "asc" },
+      take: 200,
+    });
+    const options = rows
+      .filter((row) => !currentIds.has(row.id))
+      .map((row) => ({
+        receivableId: row.id,
+        orderNumber: row.salesOrder?.code ?? row.salesOrder?.orderNumber ?? null,
+        customer: row.customer.name,
+        dueDate: row.dueDate,
+        openAmount: Number(row.openAmount),
+        exact: Number(row.openAmount) === amount,
+      }))
+      .sort((a, b) => Number(b.exact) - Number(a.exact));
+    return {
+      item: {
+        id: item.id,
+        amount,
+        occurredAt: item.occurredAt,
+        description: item.description,
+        counterparty: item.counterpartyName,
+      },
+      current,
+      options,
+    };
+  }
+
+  /**
+   * Pago por empresa do grupo: o Pix quita o pedido escolhido. Se ele já tinha
+   * quitado outro pedido, essa baixa é desfeita e o título volta a ficar em aberto.
+   */
+  @Post(":id/group-payer")
+  async groupPayerSettle(
+    @Param("id") id: string,
+    @Body() body: { receivableId?: string },
+    @Req() req: Request,
+  ) {
+    const actor = await this.actor(req);
+    const receivableId = String(body?.receivableId ?? "").trim();
+    if (!receivableId) throw new BadRequestException("Escolha o pedido que este Pix pagou.");
+    return this.db.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT id FROM "ReconciliationItem" WHERE id=${id} AND "companyId"=${actor.companyId} FOR UPDATE`;
+        const { item, bank, payments, loose } = await this.groupContext(id, actor.companyId, tx);
+        const amount = Number(item.amount);
+        if (payments.some((payment) => payment.accountsReceivableId === receivableId))
+          throw new BadRequestException("Este Pix já está no pedido escolhido.");
+        const paidBefore = payments.reduce((sum, payment) => sum + Number(payment.amount), 0);
+        if (payments.length && Math.round(paidBefore * 100) !== Math.round(amount * 100))
+          throw new BadRequestException(
+            "Este Pix foi dividido entre mais de um pedido. Corrija pelo Contas a receber.",
+          );
+
+        // 1. Desfaz a baixa anterior (o título volta a ficar em aberto).
+        const undone: string[] = [];
+        for (const payment of payments) {
+          await tx.$queryRaw`SELECT id FROM "AccountsReceivable" WHERE id=${payment.accountsReceivableId} FOR UPDATE`;
+          const old = await tx.accountsReceivable.findUnique({
+            where: { id: payment.accountsReceivableId! },
+            include: { salesOrder: true },
+          });
+          if (!old) continue;
+          if (old.status === ReceivableStatus.PAID && old.salesOrder?.brokerId)
+            throw new BadRequestException(
+              `O pedido ${old.salesOrder.code} já liberou comissão de representante. Corrija pelo Contas a receber.`,
+            );
+          await tx.financialTransaction.deleteMany({ where: { paymentId: payment.id } });
+          await tx.payment.delete({ where: { id: payment.id } });
+          const reopened = reopenReceivable(
+            { amount: Number(old.amount), openAmount: Number(old.openAmount) },
+            Number(payment.amount),
+          );
+          await tx.accountsReceivable.update({
+            where: { id: old.id },
+            data: {
+              openAmount: reopened.openAmount,
+              status: reopened.status as ReceivableStatus,
+              paymentDate: null,
+            },
+          });
+          undone.push(old.salesOrder?.code ?? old.salesOrder?.orderNumber ?? old.id);
+        }
+        if (loose) await tx.financialTransaction.delete({ where: { id: loose.id } });
+
+        // 2. Baixa no pedido escolhido.
+        await tx.$queryRaw`SELECT id FROM "AccountsReceivable" WHERE id=${receivableId} FOR UPDATE`;
+        const target = await tx.accountsReceivable.findFirst({
+          where: { id: receivableId, companyId: actor.companyId },
+          include: { salesOrder: true },
+        });
+        if (!target) throw new BadRequestException("Pedido não encontrado.");
+        if (target.status === ReceivableStatus.PAID || target.status === ReceivableStatus.CANCELLED)
+          throw new BadRequestException("Este pedido não está mais em aberto.");
+        const settled = settleReceivable({ openAmount: Number(target.openAmount) }, amount);
+        if (!settled)
+          throw new BadRequestException("O Pix é maior que o valor em aberto do pedido.");
+        const orderLabel = target.salesOrder?.code ?? target.salesOrder?.orderNumber ?? target.id;
+        const payer = item.counterpartyName ?? bank.counterparty ?? "empresa do grupo";
+        const payment = await tx.payment.create({
+          data: {
+            companyId: actor.companyId,
+            accountsReceivableId: target.id,
+            financialAccountId: bank.financialAccountId,
+            amount,
+            paidAt: item.occurredAt,
+            method: /PIX/i.test(bank.description) ? "PIX" : "BANK_TRANSFER",
+            notes: `Pago por ${payer} (empresa do grupo), conferido por ${actor.name} na conciliação`.slice(0, 500),
+            source: "BANK_RECONCILIATION",
+            recordedByName: actor.name,
+            idempotencyKey: `GROUP_PAYER:${bank.id}:${target.id}`,
+          },
+        });
+        const transaction = await tx.financialTransaction.create({
+          data: {
+            companyId: actor.companyId,
+            financialAccountId: bank.financialAccountId,
+            paymentId: payment.id,
+            type: FinancialTransactionType.RECEIPT,
+            amount,
+            category: "RECEBIMENTO",
+            description: `Recebimento ${orderLabel} pago por ${payer}`.slice(0, 250),
+            occurredAt: item.occurredAt,
+          },
+        });
+        await tx.accountsReceivable.update({
+          where: { id: target.id },
+          data: {
+            openAmount: settled.openAmount,
+            status: settled.status as ReceivableStatus,
+            paymentDate: settled.status === "PAID" ? item.occurredAt : undefined,
+          },
+        });
+        if (settled.status === "PAID" && target.salesOrderId)
+          await releaseSalesCommission(tx, { salesOrderId: target.salesOrderId, paidAt: item.occurredAt });
+
+        const notes = `Baixa: ${orderLabel} · pago por ${payer} (empresa do grupo)${undone.length ? ` · antes estava em ${undone.join(", ")}` : ""}`;
+        await tx.reconciliationItem.update({
+          where: { id: item.id },
+          data: {
+            financialTransactionId: transaction.id,
+            matchedAmount: amount,
+            difference: 0,
+            status: "MATCHED",
+            matchedAt: new Date(),
+            customerId: target.customerId,
+            notes: notes.slice(0, 500),
+          },
+        });
+        await tx.bankTransaction.update({
+          where: { id: bank.id },
+          data: { reconciliationStatus: "MATCHED" },
+        });
+        await tx.reconciliationEvent.create({
+          data: {
+            companyId: actor.companyId,
+            reconciliationItemId: item.id,
+            financialTransactionId: transaction.id,
+            statusFrom: item.status,
+            statusTo: "MATCHED",
+            matchedAmount: amount,
+            difference: 0,
+            action: "GROUP_PAYER_SETTLEMENT",
+            actor: actor.name,
+          },
+        });
+        return {
+          orderNumber: orderLabel,
+          status: settled.status,
+          openAmount: settled.openAmount,
+          undone,
         };
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
