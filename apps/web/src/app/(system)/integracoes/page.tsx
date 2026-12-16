@@ -846,14 +846,14 @@ export default function IntegrationsPage() {
               <button
                 type="button"
                 onClick={() => {
-                  // Café torrado pela própria Bispo, saída aérea por Guarulhos.
+                  // Café torrado pela própria Bispo, saída aérea por Viracopos (Campinas), confirmada.
                   const nature = operationNatures.find((item) =>
                     /export|exterior/i.test(item.name),
                   );
                   updateCompany({
                     exportCfop: "7101",
                     exportDepartureState: "SP",
-                    exportDepartureLocation: "Aeroporto Internacional de Guarulhos",
+                    exportDepartureLocation: "Aeroporto Internacional de Viracopos, Campinas",
                     ...(nature && !profiles.companyProfile.exportNatureOperationId
                       ? {
                           exportNatureOperationId: nature.id,
@@ -865,12 +865,12 @@ export default function IntegrationsPage() {
                 }}
                 className="mt-3 rounded-lg border border-blue-300 bg-white px-3 py-2 text-xs font-bold text-blue-900 hover:bg-blue-100"
               >
-                Preencher a rota sugerida (CFOP 7101 · SP · Guarulhos)
+                Preencher a rota sugerida (CFOP 7101 · SP · Viracopos, Campinas)
               </button>
               <p className="mt-1 text-[10px] leading-4 text-blue-800">
                 Para café torrado pela Bispo (produção própria). Confira a
                 natureza, salve o perfil e marque a validação depois do ok do
-                contador. Se sair por Viracopos, troque o local.
+                contador. Saída confirmada por Viracopos (Campinas).
               </p>
             </div>
             <div className="mt-4 grid gap-3 md:grid-cols-2 lg:grid-cols-4">
