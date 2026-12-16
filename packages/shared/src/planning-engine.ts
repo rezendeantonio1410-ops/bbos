@@ -209,6 +209,12 @@ export type PlanningActuals = {
   /** Mês corrente (1–12) quando o ano é o atual; 0 = ano futuro; 13 = ano passado. */
   currentMonth: number;
   months: PlanningActualMonth[];
+  /**
+   * Previsão do que falta vender no mês corrente (pedidos normais no ritmo do
+   * mês, pedidos grandes uma vez só — a mesma conta da Central). Quando vem,
+   * o mês corrente vale o realizado + esta previsão.
+   */
+  currentRemaining?: number | null;
 };
 
 /**
@@ -216,8 +222,9 @@ export type PlanningActuals = {
  * corrente usa o maior entre o já vendido e o projetado; meses antes do sistema
  * ficam sem dados (fora da conta). Despesas: o maior entre o lançado e o previsto.
  */
-export function applyActuals(plan: PlanningResult, actuals: PlanningActuals | null | undefined): PlanningResult & { statuses: PlanningMonthStatus[] } {
-  if (!actuals || actuals.currentMonth === 0) return { ...plan, statuses: plan.months.map(() => "plan") };
+export function applyActuals(plan: PlanningResult, actuals: PlanningActuals | null | undefined): PlanningResult & { statuses: PlanningMonthStatus[]; realizedRevenue: number; forecastRevenue: number } {
+  if (!actuals || actuals.currentMonth === 0) return { ...plan, statuses: plan.months.map(() => "plan"), realizedRevenue: 0, forecastRevenue: plan.totals.revenue };
+  let realizedRevenue = 0;
   const marginRate = plan.marginPercent / 100;
   const months = plan.months.map((m): PlanningMonth => {
     const status = statusOf(m.month, actuals);
@@ -225,7 +232,11 @@ export function applyActuals(plan: PlanningResult, actuals: PlanningActuals | nu
     if (status === "nodata") return { ...m, revenue: 0, byChannel: Object.fromEntries(Object.keys(m.byChannel).map((k) => [k, 0])), byLine: Object.fromEntries(Object.keys(m.byLine).map((k) => [k, 0])), kg: 0, contribution: 0, people: 0, proLabore: 0, expenses: 0, marketing: 0, result: 0 };
     const real = actuals.months.find((x) => x.month === m.month);
     const actualRevenue = Math.max(0, Number(real?.revenue ?? 0));
-    const revenue = status === "actual" ? actualRevenue : Math.max(actualRevenue, m.revenue);
+    const remaining = actuals.currentRemaining;
+    const revenue = status === "actual" ? actualRevenue
+      : remaining !== undefined && remaining !== null ? actualRevenue + Math.max(0, remaining)
+      : Math.max(actualRevenue, m.revenue);
+    realizedRevenue += actualRevenue;
     const scale = m.revenue > 0 ? revenue / m.revenue : 0;
     const scaleMap = (map: Record<string, number>) => Object.fromEntries(Object.entries(map).map(([k, v]) => [k, round(v * scale)]));
     const contribution = revenue * marginRate;
@@ -240,11 +251,21 @@ export function applyActuals(plan: PlanningResult, actuals: PlanningActuals | nu
   const warnings = plan.warnings.filter((w) => !w.startsWith("Resultado negativo"));
   const losing = months.filter((x, i) => statuses[i] !== "nodata" && x.result < 0).map((x) => x.month);
   if (losing.length) warnings.push(`Resultado negativo em ${losing.length} mês(es): ${losing.join(", ")}.`);
-  return { ...plan, months, totals, warnings, statuses };
+  return { ...plan, months, totals, warnings, statuses, realizedRevenue: round(realizedRevenue), forecastRevenue: round(totals.revenue - realizedRevenue) };
 }
 
 function statusOf(month: number, a: PlanningActuals): PlanningMonthStatus {
   if (month < a.currentMonth) return month < a.firstDataMonth ? "nodata" : "actual";
   if (month === a.currentMonth) return "current";
   return "plan";
+}
+
+/**
+ * O que falta vender no mês corrente pela mesma conta da Central: os pedidos
+ * normais seguem o ritmo do mês até hoje e os pedidos grandes não se repetem.
+ */
+export function currentMonthRemaining(monthToDate: number, largeOrders: number, dayOfMonth: number, daysInMonth: number) {
+  if (dayOfMonth <= 0 || daysInMonth <= dayOfMonth) return 0;
+  const normal = Math.max(0, monthToDate - Math.max(0, largeOrders));
+  return round((normal / dayOfMonth) * (daysInMonth - dayOfMonth));
 }

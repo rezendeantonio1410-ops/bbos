@@ -1,6 +1,6 @@
 import { BadRequestException, Body, Controller, Get, Header, NotFoundException, Post, Put, Query, Req, UnauthorizedException } from "@nestjs/common";
 import { randomUUID } from "node:crypto";
-import { computePlan, sanitizeAssumptions, seasonalityFromHistory } from "@bbos/shared";
+import { computePlan, currentMonthRemaining, sanitizeAssumptions, seasonalityFromHistory } from "@bbos/shared";
 import { prisma } from "@bbos/database";
 import type { Request } from "express";
 import { AuthService } from "./auth.service";
@@ -29,6 +29,9 @@ import {
   threeSentences,
   windowMetrics,
 } from "./bi-reading";
+
+/** Pedido a partir deste valor é "pedido grande" na previsão do mês (o mesmo da Central). */
+const LARGE_ORDER_BRL = 5000;
 
 const DAY = 86_400_000;
 const WEEKDAYS = ["Domingo", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"];
@@ -477,6 +480,22 @@ export class BiReadingController {
         marketing: Math.round(rows.filter((p) => isMarketing(p.category)).reduce((t, p) => t + p.total, 0)),
       };
     });
+    // Mês corrente: o realizado + o que falta pelo ritmo dos pedidos normais (pedidos grandes uma vez só), como na Central.
+    let currentRemaining: number | null = null;
+    let currentLarge: { count: number; total: number } | null = null;
+    if (currentMonth >= 1 && currentMonth <= 12) {
+      const monthStart = new Date(Date.UTC(base.year, currentMonth - 1, 1, 3));
+      const daysInMonth = new Date(Date.UTC(base.year, currentMonth, 0)).getUTCDate();
+      const [large] = await this.database.$queryRawUnsafe<Array<{ count: number; total: number }>>(
+        `SELECT COUNT(*)::int AS count,COALESCE(SUM(o."totalAmount"),0)::float AS total FROM "SalesOrder" o JOIN "Customer" c ON c.id=o."customerId"
+          WHERE o."companyId"=$1 AND o."orderType"='COMMERCIAL' AND o.status::text NOT IN ('CANCELLED','DRAFT')
+            AND o."orderedAt">=$2 AND o."totalAmount">=$3 AND ${NOT_INTERNAL}`,
+        companyId, monthStart, LARGE_ORDER_BRL,
+      ).catch(() => []);
+      currentLarge = { count: Number(large?.count ?? 0), total: Math.round(Number(large?.total ?? 0) * 100) / 100 };
+      const monthToDate = Number(base.months[currentMonth - 1]?.executedRevenue ?? 0);
+      currentRemaining = currentMonthRemaining(monthToDate, currentLarge.total, local.getUTCDate(), daysInMonth);
+    }
     return {
       year: base.year,
       history: {
@@ -497,7 +516,8 @@ export class BiReadingController {
       },
       fiscalBasis,
       expenseEntries: payables,
-      actuals: { firstDataMonth: fiscalBasis.available ? fiscalBasis.firstDataMonth : firstDataMonth, currentMonth, months: actualMonths },
+      actuals: { firstDataMonth: fiscalBasis.available ? fiscalBasis.firstDataMonth : firstDataMonth, currentMonth, months: actualMonths, currentRemaining },
+      currentMonthBasis: currentLarge ? { day: local.getUTCDate(), large: currentLarge, threshold: LARGE_ORDER_BRL } : null,
       scenarios: scenarios.map((x) => ({ ...x, assumptions: sanitizeAssumptions(x.assumptions), appliedAt: x.appliedAt ? new Date(x.appliedAt).toISOString() : null, updatedAt: new Date(x.updatedAt).toISOString() })),
     };
   }
