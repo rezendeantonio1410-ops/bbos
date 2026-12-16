@@ -47,6 +47,12 @@ export const STOREFRONT_PRODUCT_CATALOG = {
     unitPriceCents: 5400,
     weightGrams: 250,
   },
+  geisha: {
+    id: "geisha",
+    name: "Geisha",
+    unitPriceCents: 8000,
+    weightGrams: 250,
+  },
 } as const;
 
 export type StorefrontProductId = keyof typeof STOREFRONT_PRODUCT_CATALOG;

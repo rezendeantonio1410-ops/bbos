@@ -19,6 +19,7 @@ import CoffeeLineExplorer from "./CoffeeLineExplorer";
 import MobileStoreMenu from "./MobileStoreMenu";
 import ProductDetails, { type ProductStory } from "./ProductDetails";
 import { alexandreMicrolot } from "./microlots";
+import { geishaProduct } from "./geisha-story";
 import { realProductImages } from "./real-product-images";
 import { storefrontCommerce } from "./storefront-catalog";
 import { loadStorefrontImages } from "@/lib/storefront-images";
@@ -206,6 +207,7 @@ const products = [
     } satisfies ProductStory,
   },
   alexandreMicrolot.product,
+  geishaProduct,
 ];
 const collections = [
   {
@@ -658,12 +660,16 @@ export default async function LojaPage() {
                                   detailHref={
                                     p.name === "Raro"
                                       ? `/loja/cafes/${alexandreMicrolot.slug}`
-                                      : undefined
+                                      : p.name === "Geisha"
+                                        ? "/loja/geisha"
+                                        : undefined
                                   }
                                   detailLabel={
                                     p.name === "Raro"
                                       ? "Conhecer este lote →"
-                                      : "Ver detalhes →"
+                                      : p.name === "Geisha"
+                                        ? "Conhecer a história →"
+                                        : "Ver detalhes →"
                                   }
                                 />
                                 {preparationProof(p) ? (
