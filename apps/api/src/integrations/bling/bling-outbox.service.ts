@@ -18,6 +18,7 @@ import {
   type SampleFiscalRoute,
 } from "../../sample-fiscal-route";
 import type { ExportFiscalRoute } from "../../export-fiscal-route";
+import { exportInvoiceValues } from "../../export-invoice-values";
 import { internationalSampleFiscalValues } from "../../international-sample-policy";
 import { ensureSalesOrderReceivable } from "../../sales-order-receivable";
 import { MobileNotificationService } from "../../mobile-notification.service";
@@ -582,6 +583,7 @@ export class BlingOutboxService {
     fiscalDraft: any,
     order: any,
     route: ExportFiscalRoute,
+    sourceItems: any[],
   ) {
     const items = Array.isArray(fiscalDraft?.itens)
       ? fiscalDraft.itens.map((item: any) =>
@@ -599,6 +601,8 @@ export class BlingOutboxService {
         "Emissão de exportação bloqueada: identificação fiscal estrangeira ausente.",
       );
     }
+    const monetary = order.orderType === "SAMPLE" ? null : exportInvoiceValues(order, sourceItems, fiscalDraft);
+    if (monetary) items.forEach((item: any, i: number) => { item.valor = monetary.itens[i].valor; });
     const payload = {
       tipo: 1,
       numero: String(fiscalDraft?.numero ?? "").trim(),
@@ -631,25 +635,19 @@ export class BlingOutboxService {
         ? { loja: { id: Number(fiscalDraft.loja.id) } }
         : {}),
       finalidade: Number(fiscalDraft?.finalidade ?? 1),
-      seguro:
-        fiscalDraft?.seguro == null ? undefined : Number(fiscalDraft.seguro),
-      despesas:
-        fiscalDraft?.despesas == null
-          ? undefined
-          : Number(fiscalDraft.despesas),
-      desconto:
-        fiscalDraft?.desconto == null
-          ? undefined
-          : Number(fiscalDraft.desconto),
+      seguro: monetary ? monetary.seguro : (fiscalDraft?.seguro == null ? undefined : Number(fiscalDraft.seguro)),
+      despesas: monetary ? monetary.despesas : (fiscalDraft?.despesas == null ? undefined : Number(fiscalDraft.despesas)),
+      desconto: monetary ? monetary.desconto : (fiscalDraft?.desconto == null ? undefined : Number(fiscalDraft.desconto)),
       observacoes: [
-        String(fiscalDraft?.observacoes ?? "").trim(),
+        String(fiscalDraft?.observacoes ?? "").replace(/EXPORTAÇÃO[\s\S]*?BBOS:\s*B-\d{4}-\d+/g, "").trim(),
         `EXPORTAÇÃO | ${order.currency} 1 = BRL ${Number(order.exchangeRateToBrl).toFixed(6)} | Câmbio: ${toBlingDate(order.exchangeRateDate)} | ${order.incoterm} ${order.incotermLocation} | BBOS: ${order.code}`,
       ]
         .filter(Boolean)
         .join(" | "),
       itens: items,
+      ...(monetary ? { transporte: monetary.transporte } : { transporte: { fretePorConta: Number(fiscalDraft?.transporte?.fretePorConta ?? 0), frete: Number(fiscalDraft?.valorFrete ?? 0) } }),
       parcelas: Array.isArray(fiscalDraft?.parcelas)
-        ? fiscalDraft.parcelas.map((installment: any) => ({
+        ? (monetary?.parcelas ?? fiscalDraft.parcelas).map((installment: any) => ({
             data: installment?.data,
             valor: Number(installment?.valor ?? 0),
             observacoes: installment?.observacoes || undefined,
@@ -676,6 +674,9 @@ export class BlingOutboxService {
       throw new Error(
         `Emissão de exportação bloqueada antes da SEFAZ: o rascunho não recebeu o CFOP ${route.cfop}. Revise a natureza de exportação no Bling.`,
       );
+    }
+    if (monetary && (!Number.isFinite(Number(updatedDraft.valorNota)) || Math.abs(Number(updatedDraft.valorNota) - monetary.total) > 0.02)) {
+      throw new Error("Emissão bloqueada: o total da NF-e no Bling difere do pedido em reais. Nenhuma nota foi transmitida.");
     }
     return updatedDraft;
   }
@@ -1017,6 +1018,15 @@ export class BlingOutboxService {
         "Emissão fiscal bloqueada: cliente estrangeiro e tabela de exportação precisam estar alinhados.",
       );
     }
+    if (isExport && order.customerReference) {
+      const contracts = await this.database.$queryRawUnsafe<Array<{ currency: string }>>(
+        `SELECT currency FROM "ExportContract" WHERE "companyId"=$1 AND code=$2 AND status<>'CANCELLED' LIMIT 1`,
+        row.companyId, order.customerReference,
+      );
+      if (contracts[0] && contracts[0].currency !== order.currency) {
+        throw new Error("Emissão bloqueada: a moeda do pedido difere da moeda do contrato de exportação. Corrija o cadastro antes de emitir a NF-e.");
+      }
+    }
     const exportFiscalRoute = isExport
       ? await this.blingCatalogSync.exportFiscalRoute(
           row.companyId,
@@ -1030,7 +1040,7 @@ export class BlingOutboxService {
       .trim()
       .toUpperCase();
     const exchangeRateToBrl = isExport
-      ? Number(order.exchangeRateToBrl ?? (orderCurrency === "BRL" ? 1 : 0))
+      ? (orderCurrency === "BRL" ? 1 : Number(order.exchangeRateToBrl ?? 0))
       : 1;
     if (
       isExport &&
@@ -1517,6 +1527,7 @@ export class BlingOutboxService {
         fiscalDraft,
         order,
         exportFiscalRoute,
+        items,
       );
       invoiceDraftRepairApplied = true;
     }
