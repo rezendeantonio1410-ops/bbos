@@ -11,18 +11,23 @@ import {
   cashFreshness,
   cashScenario,
   cautiousProjection,
+  closedAverage,
+  dayReference,
   compact,
   founderPhotos,
   goalProgress,
   groupBars,
   journeyStations,
+  marginTrust,
   monthProjection,
-  periodChange,
+  pctChange,
   trendLine,
   type Bar,
   type DayGroups,
 } from "@/lib/central-clean";
 import { DayRing, Decisions, Journey, TodaySales, type CleanToday } from "./central-clean";
+
+const todayIsoSp = () => new Date(Date.now() - 3 * 3_600_000).toISOString().slice(0, 10);
 import type { CenterTask } from "./command-center-v4";
 import type { TodayTask } from "./command-center-today";
 
@@ -30,7 +35,7 @@ type MonthGroups = { key: string; total: number; groups: Array<{ name: string; r
 export type GroupsData = {
   since: string;
   days: DayGroups[];
-  month: { key: string; total: number; orders: number; previousTotal: number; groups: Array<{ name: string; revenue: number; orders: number }>; volumeKg?: number; volumeUnknownItems?: number; large?: { threshold: number; count: number; total: number; kg: number } };
+  month: { key: string; total: number; orders: number; previousTotal: number; groups: Array<{ name: string; revenue: number; orders: number }>; volumeKg?: number; volumeUnknownItems?: number; large?: { threshold: number; count: number; total: number; kg: number }; previousLarge?: { count: number; total: number } };
   months: MonthGroups[];
   year: { key: string; total: number; months: Array<{ key: string; total: number }>; volumeKg?: number; volumeMonths?: Array<{ key: string; kg: number; marketplaceKg: number; unknownItems: number }> };
   roast: Array<{ key: string; kg: number; green: number; batches: number }>;
@@ -41,9 +46,15 @@ type Level = "all" | "E" | "T" | "O";
 const brl = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
 const brl2 = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
 const kg = (v: number) => `${Math.round(v).toLocaleString("pt-BR")} kg`;
-const k = (v: number) => (Math.abs(v) >= 1000 ? `${(v / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 1 })}k` : String(Math.round(v)));
-const card = "rounded-[20px] border border-stone-200 bg-white";
-const label = "text-[12px] font-extrabold uppercase tracking-[.07em] text-stone-500";
+/** Valor em R$ mil para eixos e rótulos de gráfico (o título do eixo diz "R$ mil"). */
+const mil = (v: number) => (v / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 1 });
+const card = "rounded-[8px] border border-[#e6e6e3] bg-white";
+/** Direção "Torra": cores da torra nos gráficos (claro → escuro) e cobre nos links. */
+const ROAST = ["#2f1d13", "#5e3a24", "#9a6a45", "#cfab86", "#eadbc6"];
+const COPPER = "#9a4a22";
+const ESPRESSO = "#2f1d13";
+const PLEX = { fontFamily: '"IBM Plex Sans", Inter, ui-sans-serif, system-ui, sans-serif' };
+const label = "text-[12px] font-semibold uppercase tracking-[.07em] text-stone-500";
 const MONTH_SHORT = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
 const monthShort = (key: string) => MONTH_SHORT[Number(key.slice(5, 7)) - 1] ?? key;
 const ddmm = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
@@ -68,8 +79,8 @@ export function CentralLevels(props: {
     percent: number | null; coverage: number;
     full?: { contribution: number; missing: string[]; parts: Array<{ key: string; label: string; amount: number | null; note?: string }> } | null;
   };
-  cash: { balance: number | null; asOf: string | null; weeks: ForecastWeek[] | null; minimum: number };
-  week: { green: { days: number | null | undefined; freeKg: number }; receive7: { amount: number; count: number }; pay14: { amount: number; count: number }; overdue: { amount: number; count: number } };
+  cash: { balance: number | null; asOf: string | null; statementBalance?: number | null; weeks: ForecastWeek[] | null; minimum: number };
+  week: { green: { days: number | null | undefined; freeKg: number }; receive14: { amount: number; count: number }; pay14: { amount: number; count: number }; overdue: { amount: number; count: number; oldestDays?: number } };
   journey: { greenDays: number | null | undefined; roastBehindKg: number; late: number };
   canSeeBi: boolean;
   canSetGoal: boolean;
@@ -97,41 +108,41 @@ export function CentralLevels(props: {
   const levels: Array<[Level, string]> = canSeeBi ? [["all", "Tudo"], ["E", "Estratégico"], ["T", "Tático"], ["O", "Operacional"]] : [["all", "Tudo"], ["T", "Tático"], ["O", "Operacional"]];
 
   return (
-    <div className="-mx-1 pb-24 text-stone-900">
+    <div className="-mx-1 pb-24 text-[#1d1611] tabular-nums" style={PLEX}>
       {/* A foto fica numa camada própria (com o corte arredondado) para que o
           menu "+ Novo" possa abrir por cima da página sem ser cortado. */}
-      <header className="relative z-20 rounded-[22px] text-white">
-        <div aria-hidden className="absolute inset-0 overflow-hidden rounded-[22px] bg-[#2a3a2f] bg-cover bg-[center_62%]" style={{ backgroundImage: "url(/brand/story/parana-dia-amanhecer.webp)" }}>
-          <div className="absolute inset-0 bg-gradient-to-r from-black/70 via-black/35 to-black/10" />
+      <header className="relative z-20 rounded-[10px] text-white">
+        <div aria-hidden className="absolute inset-0 overflow-hidden rounded-[10px] bg-[#2a2219] bg-cover bg-[center_62%]" style={{ backgroundImage: "url(/brand/story/parana-dia-amanhecer.webp)" }}>
+          <div className="absolute inset-0 bg-gradient-to-r from-[#18100a]/85 via-[#18100a]/45 to-[#18100a]/20" />
         </div>
-        <div className="relative flex min-h-[124px] flex-wrap items-end justify-between gap-3 px-5 pb-4 pt-6 sm:px-7">
+        <div className="relative flex min-h-[104px] flex-wrap items-center justify-between gap-3 px-5 py-4 sm:px-6">
           <div className="flex items-center gap-3.5">
             {photos.me && <img src={photos.me.src} alt="" className="size-[52px] rounded-full border-2 border-white/80 object-cover object-[50%_25%]" />}
             <div>
-              <h1 className="text-[25px] font-bold tracking-tight">{props.greeting}{props.firstName ? `, ${props.firstName}` : ""}</h1>
+              <h1 className="text-[24px] font-semibold tracking-tight">{props.greeting}{props.firstName ? `, ${props.firstName}` : ""}</h1>
               <p className="text-[13.5px] text-white/85">Central de comando da Bispo · {props.dateLabel}</p>
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-3">
-            <div className="flex rounded-[14px] bg-white/15 p-1 backdrop-blur" role="tablist" aria-label="Nível da Central">
+            <div className="flex rounded-[7px] border border-white/25 bg-white/15 p-[3px] backdrop-blur" role="tablist" aria-label="Nível da Central">
               {levels.map(([key, text]) => (
-                <button key={key} type="button" role="tab" aria-selected={level === key} onClick={() => choose(key)} className={`rounded-[10px] px-3 py-1.5 text-[13.5px] font-bold ${level === key ? "bg-white text-stone-900" : "text-white/85 hover:text-white"}`}>{text}</button>
+                <button key={key} type="button" role="tab" aria-selected={level === key} onClick={() => choose(key)} className={`rounded-[5px] px-3 py-1.5 text-[13.5px] ${level === key ? "bg-white font-semibold text-[#1d1611]" : "font-medium text-white/85 hover:text-white"}`}>{text}</button>
               ))}
             </div>
-            <div className="hidden rounded-[14px] bg-white/95 px-2 py-1 text-stone-900 sm:block"><DayRing tasks={props.tasks} /></div>
+            <div className="hidden rounded-[7px] bg-white px-2 py-1 text-[#1d1611] sm:block"><DayRing tasks={props.tasks} /></div>
             {props.newMenu}
           </div>
         </div>
       </header>
 
       {canSeeBi && show("E") && (
-        <Band color="#1f6b4f" name="Estratégico" question="Como está a empresa no mês?" when="mês e ano">
+        <Band icon="E" color="#2d7a4c" name="Estratégico" question="Como está a empresa no mês?" when="mês e ano" live>
           <Strategic {...props} groups={groups} />
           <div className="mt-3"><PlanCard /></div>
         </Band>
       )}
       {show("T") && (
-        <Band color="#d9a91a" name="Tático" question="O que precisa da minha atenção?" when="esta semana">
+        <Band icon="T" color="#c7881b" name="Tático" question="O que precisa da minha atenção?" when="esta semana e os próximos 14 dias">
           <div className={`grid gap-3 ${canSeeBi && groups ? "xl:grid-cols-[1.55fr_1fr]" : ""}`}>
             {canSeeBi && groups && <Commercial data={groups} />}
             <ThisWeek week={props.week} />
@@ -139,10 +150,10 @@ export function CentralLevels(props: {
         </Band>
       )}
       {show("O") && (
-        <Band color="#c2410c" name="Operacional" question="O que preciso fazer agora?" when="hoje">
+        <Band icon="O" color={ESPRESSO} name="Operacional" question="O que preciso fazer agora?" when="hoje">
           <div className="grid items-stretch gap-3 lg:grid-cols-[1.2fr_1fr]">
             <Decisions tasks={props.tasks} onAct={props.onAct} />
-            <TodaySales today={props.today} partner={photos.partner} />
+            <TodaySales today={props.today} partner={photos.partner} reference={groups ? dayReference(groups.days, todayIsoSp()) : null} />
           </div>
           <OnlineShip />
           <Journey stations={stations} />
@@ -192,7 +203,7 @@ function OnlineShip() {
       </div>
       <div className="grid gap-3 px-4 pb-3 pt-2 sm:grid-cols-[150px_1fr]">
         <div>
-          <b className="text-[34px] font-extrabold leading-none tracking-tight">{ship.length}</b>
+          <b className="text-[34px] font-semibold leading-none tracking-tight">{ship.length}</b>
           <p className="mt-1 text-[12.5px] text-stone-500">{ship.length ? `${ml} do Mercado Livre · ${ship.length - ml} da loja` : "nada esperando envio"}</p>
           {late > 0 && <p className="mt-1 inline-block rounded-full bg-red-50 px-2 py-0.5 text-[12px] font-bold text-red-700">{late} atrasado(s)</p>}
         </div>
@@ -213,13 +224,26 @@ function OnlineShip() {
   );
 }
 
-function Band({ color, name, question, when, children }: { color: string; name: string; question: string; when: string; children: React.ReactNode }) {
+const BAND_ICON: Record<"E" | "T" | "O", React.ReactNode> = {
+  E: <path d="M4 19V11M10 19V5M16 19v-6M21 19H3" />,
+  T: <><circle cx="12" cy="12" r="8" /><path d="M12 8v4l3 2" /></>,
+  O: <path d="M5 12l4 4 10-10" />,
+};
+
+function Band({ icon, color, name, question, when, live, children }: { icon: "E" | "T" | "O"; color: string; name: string; question: string; when: string; live?: boolean; children: React.ReactNode }) {
   return (
-    <section className="mt-5">
-      <div className="mb-2.5 flex flex-wrap items-baseline gap-x-3 gap-y-1 px-1">
-        <p className="flex items-center gap-2 text-[18px] font-extrabold tracking-tight"><i className="size-2.5 rounded-[3px]" style={{ background: color }} />{name}</p>
+    <section className="mt-7">
+      <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1 px-1">
+        <p className="flex items-center gap-2.5 text-[19px] font-semibold tracking-tight">
+          <span className="grid size-7 place-items-center rounded-[7px]" style={{ background: color }} aria-hidden>
+            <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="#fff" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">{BAND_ICON[icon]}</svg>
+          </span>{name}
+        </p>
         <p className="text-[14px] text-stone-500">{question}</p>
-        <span className="rounded-full border border-stone-200 bg-white px-2 py-0.5 text-[11px] font-extrabold uppercase tracking-[.06em] text-stone-500">{when}</span>
+        <span className="ml-auto flex items-center gap-2 text-[12.5px] text-stone-400">
+          {live && <span className="flex items-center gap-1.5 font-semibold text-[#2d7a4c]"><i className="size-[7px] rounded-full bg-[#2d7a4c] shadow-[0_0_0_4px_rgba(45,122,76,.15)]" />ao vivo</span>}
+          {when}
+        </span>
       </div>
       <div className="min-w-0">{children}</div>
     </section>
@@ -228,58 +252,87 @@ function Band({ color, name, question, when, children }: { color: string; name: 
 
 type Trust = { tone: "ok" | "estimate" | "stale" | "missing"; label: string; text: string };
 const TRUST_STYLE: Record<Trust["tone"], string> = {
-  ok: "bg-[#e6f2ec] text-[#1f6b4f]",
-  estimate: "bg-amber-50 text-amber-800",
-  stale: "bg-amber-50 text-amber-800",
-  missing: "bg-stone-100 text-stone-600",
+  ok: "bg-[#e7f2ea] text-[#2d7a4c]",
+  estimate: "bg-[#fbf0dc] text-[#a86a0c]",
+  stale: "bg-[#fbf0dc] text-[#a86a0c]",
+  missing: "bg-[#f1f1ef] text-stone-600",
 };
 const VIOLET = "#6b4fbb";
 
-/**
- * Cartão analítico (padrão SAP Fiori / Oracle Redwood / Salesforce): nome,
- * período, valor, comparação com o mesmo período, como é calculado, selo de
- * confiança, a conta aberta, fonte e link para o detalhe.
- */
-function AnalyticKpi({ href, linkLabel, title, period, value, unit, change, rows, how, trust, calc, source }: {
-  href: string; linkLabel: string; title: string; period: string; value: string; unit?: string;
-  change?: { up: boolean; text: string } | null; rows: Array<[string, string]>; how: string; trust: Trust;
-  calc?: Array<[string, string, boolean?]>; source: string;
-}) {
+type Delta = { up: boolean; main: string; vs: string };
+type Bullet = { percent: number; mark: number; left: string; right: string; tone: "ok" | "att" };
+
+/** Minigráfico do cartão: linha (com degradê) ou barras; o último ponto em destaque. */
+function Spark({ values, kind, color, dashed, title }: { values: number[]; kind: "line" | "bars"; color: string; dashed?: boolean; title: string }) {
+  if (values.length < 2) return null;
+  const W = 84, H = 30, max = Math.max(...values, 1), min = kind === "bars" ? 0 : Math.min(...values, 0);
+  const y = (v: number) => H - 2 - ((v - min) / Math.max(1, max - min)) * (H - 6);
+  const x = (i: number) => (i / (values.length - 1)) * (W - 4) + 2;
+  const id = `sp-${title.replace(/\W/g, "")}`;
   return (
-    <article className={`${card} flex min-w-0 flex-col`}>
-      <div className="px-4 pt-3.5">
-        <h3 className="text-[14px] font-bold">{title}</h3>
-        <p className="text-[12.5px] text-stone-500">{period}</p>
-      </div>
-      <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1 px-4 pt-1.5">
-        <p className="text-[29px] font-extrabold leading-tight tracking-tight">{value}</p>
-        {unit && <span className="text-[13px] font-semibold text-stone-500">{unit}</span>}
-        {change && <span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-[12px] font-bold ${change.up ? "bg-[#e6f2ec] text-[#1f6b4f]" : "bg-amber-50 text-amber-800"}`}>{change.text} no período</span>}
-      </div>
+    <svg viewBox={`0 0 ${W} ${H}`} className="absolute right-4 top-4 h-[30px] w-[84px]" role="img" aria-label={title}>
+      {kind === "bars"
+        ? values.map((v, i) => { const bw = (W - 4) / values.length - 2; return <rect key={i} x={2 + i * (bw + 2)} y={y(v)} width={bw} height={H - y(v)} rx="1" fill={i === values.length - 1 ? color : "#cfab86"} />; })
+        : <>
+            <defs><linearGradient id={id} x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor={color} stopOpacity=".35" /><stop offset="1" stopColor={color} stopOpacity="0" /></linearGradient></defs>
+            {!dashed && <path d={`M${values.map((v, i) => `${x(i)},${y(v)}`).join(" L")} L${x(values.length - 1)},${H} L${x(0)},${H} Z`} fill={`url(#${id})`} />}
+            <polyline points={values.map((v, i) => `${x(i)},${y(v)}`).join(" ")} fill="none" stroke={color} strokeWidth="1.8" strokeDasharray={dashed ? "4 3" : undefined} strokeLinejoin="round" />
+            <circle cx={x(values.length - 1)} cy={y(values[values.length - 1]!)} r="2.6" fill={color} />
+          </>}
+    </svg>
+  );
+}
+
+/**
+ * Cartão analítico (padrão SAP Fiori / Oracle Redwood / Salesforce), direção
+ * "Torra": nome, período, valor, variação em reais e %, barra da meta, até 3
+ * linhas de detalhe, selo de confiança e um link. A conta, o "como é
+ * calculado" e a fonte ficam recolhidos em "Ver a conta".
+ */
+function AnalyticKpi({ href, linkLabel, title, period, value, unit, delta, bullet, spark, rows, how, trust, calc, source, dark }: {
+  href: string; linkLabel: string; title: string; period: string; value: string; unit?: string;
+  delta?: Delta | null; bullet?: Bullet | null; spark?: React.ReactNode; rows: Array<[string, string]>; how: string; trust: Trust;
+  calc?: Array<[string, string, boolean?]>; source: string; dark?: boolean;
+}) {
+  const mute = dark ? "text-[#c9b29a]" : "text-stone-500";
+  const strong = dark ? "text-white" : "text-[#1d1611]";
+  const up = dark ? "text-[#9ee0b4]" : "text-[#2d7a4c]";
+  return (
+    <article className={`relative flex min-w-0 flex-col px-[18px] pb-3 pt-4 ${dark ? "bg-[linear-gradient(160deg,#3a2416,#22150d_70%)] text-[#f6ecdf]" : "bg-white"}`}>
+      {spark}
+      <h3 className="pr-24 text-[13.5px] font-semibold">{title}</h3>
+      <p className={`text-[12px] ${mute}`}>{period}</p>
+      <p className="mt-2 flex flex-wrap items-baseline gap-x-2 text-[30px] font-semibold leading-tight tracking-tight">{value}{unit && <span className={`text-[13px] font-medium tracking-normal ${mute}`}>{unit}</span>}</p>
+      {delta && <p className={`mt-0.5 text-[12.5px] font-semibold ${delta.up ? up : "text-amber-700"}`}>{delta.main} <span className={`font-normal ${mute}`}>{delta.vs}</span></p>}
+      {bullet && (<>
+        <div className={`relative mt-3 h-2 rounded-[2px] ${dark ? "bg-white/15" : "bg-[#f1f1ef]"}`} role="img" aria-label={`${bullet.left}; ${bullet.right}`}>
+          <i className="absolute inset-y-0 left-0 rounded-[2px]" style={{ width: `${Math.min(100, Math.max(0, bullet.percent))}%`, background: dark ? "#f0b98c" : bullet.tone === "ok" ? "#2d7a4c" : "#c7881b" }} />
+          <u className={`absolute -bottom-1 -top-1 w-0.5 ${dark ? "bg-white" : "bg-[#1d1611]"}`} style={{ left: `${Math.min(100, Math.max(0, bullet.mark))}%` }} />
+        </div>
+        <p className={`mt-1 flex justify-between gap-2 text-[11px] ${dark ? "text-[#c9b29a]" : "text-stone-400"}`}><span>{bullet.left}</span><span>{bullet.right}</span></p>
+      </>)}
       {rows.length > 0 && (
-        <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 px-4 pb-1 pt-2 text-[13px] text-stone-500">
-          {rows.map(([k2, v]) => <React.Fragment key={k2}><dt>{k2}</dt><dd className="text-right font-semibold text-stone-800">{v}</dd></React.Fragment>)}
+        <dl className={`mt-2.5 grid grid-cols-[1fr_auto] gap-x-3 gap-y-0.5 border-t pt-2 text-[12.5px] ${dark ? "border-white/10" : "border-[#f1f1ef]"} ${mute}`}>
+          {rows.map(([k2, v]) => <React.Fragment key={k2}><dt>{k2}</dt><dd className={`whitespace-nowrap text-right font-medium ${strong}`}>{v}</dd></React.Fragment>)}
         </dl>
       )}
-      <p className="mx-4 mt-2 rounded-[10px] bg-stone-50 px-2.5 py-2 text-[12.5px] text-stone-600"><b className="text-stone-800">Como é calculado:</b> {how}</p>
-      <p className="mx-4 mt-2 flex flex-wrap items-center gap-1.5 text-[12.5px] text-stone-600">
-        <span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-[12px] font-bold ${TRUST_STYLE[trust.tone]}`}>{trust.tone === "ok" ? "✓ " : ""}{trust.label}</span>{trust.text}
-      </p>
-      {calc && calc.length > 0 && (
-        <details className="mx-4 mt-1 text-[12.5px]">
-          <summary className="flex min-h-9 cursor-pointer items-center font-bold text-[#1f6b4f]">Ver a conta</summary>
-          <table className="w-full border-collapse"><tbody>
+      <details className="mt-1 text-[12.5px]">
+        <summary className={`flex min-h-8 cursor-pointer items-center font-semibold ${dark ? "text-[#f0b98c]" : "text-[#9a4a22]"}`}>Ver a conta</summary>
+        <p className={`rounded-[6px] px-2.5 py-2 ${dark ? "bg-white/10 text-[#e9dccb]" : "bg-[#f7f7f6] text-stone-600"}`}><b className={strong}>Como é calculado:</b> {how}</p>
+        {calc && calc.length > 0 && (
+          <table className="mt-1 w-full border-collapse"><tbody>
             {calc.map(([k2, v, total]) => (
-              <tr key={k2} className={total ? "font-extrabold text-stone-900" : "border-b border-stone-100 text-stone-600"}>
-                <td className="py-1">{k2}</td><td className="whitespace-nowrap py-1 pl-2 text-right font-semibold text-stone-900">{v}</td>
+              <tr key={k2} className={total ? `font-semibold ${strong}` : `border-b ${dark ? "border-white/10 text-[#e9dccb]" : "border-stone-100 text-stone-600"}`}>
+                <td className="py-1">{k2}</td><td className={`whitespace-nowrap py-1 pl-2 text-right font-medium ${strong}`}>{v}</td>
               </tr>
             ))}
           </tbody></table>
-        </details>
-      )}
-      <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-stone-100 px-4 py-2.5 text-[12px] text-stone-400">
-        <span>Fonte: {source}</span>
-        <Link href={href} className="font-bold text-[#1f6b4f] hover:underline">{linkLabel} →</Link>
+        )}
+        <p className={`mt-1 ${mute}`}>Fonte: {source}</p>
+      </details>
+      <div className="mt-auto flex flex-wrap items-center justify-between gap-2 pt-1.5 text-[12px]">
+        <span className={`rounded-[3px] px-1.5 py-px text-[11.5px] font-semibold ${dark ? (trust.tone === "ok" ? "bg-[#9ee0b4]/15 text-[#9ee0b4]" : "bg-white/10 text-[#f6ecdf]") : TRUST_STYLE[trust.tone]}`} title={trust.text}>{trust.tone === "ok" ? "✓ " : ""}{trust.label} · {trust.text}</span>
+        <Link href={href} className={`font-semibold hover:underline ${dark ? "text-[#f0b98c]" : "text-[#9a4a22]"}`}>{linkLabel} →</Link>
       </div>
     </article>
   );
@@ -302,15 +355,37 @@ function Strategic(props: Parameters<typeof CentralLevels>[0] & { groups: Groups
   const todayIso = `${month.key}-${String(month.dayOfMonth).padStart(2, "0")}`;
   const fresh = cashFreshness(cash.asOf, todayIso);
   const marginParts = margin.full?.parts ?? [];
+  const vsPrev = `vs 1 a ${month.dayOfMonth} de ${prevName}`;
+  // Faturamento acumulado dia a dia no mês, para o minigráfico do cartão.
+  const dailyCum: number[] = [];
+  if (groups) {
+    let acc = 0;
+    for (let d = 1; d <= month.dayOfMonth; d++) {
+      const iso = `${month.key}-${String(d).padStart(2, "0")}`;
+      acc += Object.values(groups.days.find((x) => x.day === iso)?.groups ?? {}).reduce((a, b) => a + b, 0);
+      dailyCum.push(acc);
+    }
+  }
+  const goal = goalProgress(revenue, month.goal, month.dayOfMonth, month.daysInMonth);
+  const pay14 = props.week.pay14.amount;
+  const cover = cash.balance !== null && pay14 > 0 ? cash.balance / pay14 : null;
+  const roastMonths = (groups?.roast ?? []).filter((r) => r.key <= month.key).slice(-6).map((r) => r.kg);
+  const cashWeeks = (cash.weeks ?? []).map((w) => w.end);
   return (
     <>
       <p className="-mt-1 mb-2 px-1 text-right text-[12.5px] text-stone-400">{props.freshness} · dia {month.dayOfMonth} de {month.daysInMonth}</p>
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid grid-cols-1 gap-px overflow-hidden rounded-[8px] border border-[#e6e6e3] bg-[#e6e6e3] sm:grid-cols-2 xl:grid-cols-4">
         <AnalyticKpi href="/vendas/visao-geral" linkLabel="Ver vendas" title="Faturamento" period={period} value={compact(revenue)}
-          change={periodChange(revenue, previous)}
+          dark
+          spark={<Spark values={dailyCum} kind="line" color="#f0b98c" title="Faturamento acumulado no mês" />}
+          delta={moneyDelta(revenue, previous, vsPrev)}
+          bullet={goal ? { percent: goal.percent, mark: goal.expected, left: `${goal.percent}% da meta de ${compact(month.goal!)}`, right: `ritmo de hoje ${goal.expected}%`, tone: goal.percent >= goal.expected ? "ok" : "att" } : null}
           rows={[
             [`Mesmo período de ${prevName}`, previous > 0 ? compact(previous) : "sem dado"],
-            ...(large && large.count > 0 ? [[`${large.count} ${large.count === 1 ? "pedido grande" : "pedidos grandes"}`, `${compact(large.total)} (${pctOf(large.total, revenue)}%)`] as [string, string]] : []),
+            ...(large && large.count > 0 ? [
+              [`${large.count} ${large.count === 1 ? "pedido grande" : "pedidos grandes"} · ${pctOf(large.total, revenue)}%`, compact(large.total)] as [string, string],
+              ["Sem os pedidos grandes", withoutLarge(revenue, large.total, previous, groups?.month.previousLarge?.total ?? 0)] as [string, string],
+            ] : []),
           ]}
           how="pedidos do mês (sem cancelados e rascunhos) + Mercado Livre, do dia 1 até hoje."
           trust={groups ? { tone: "ok", label: "Confiável", text: `${orders ?? 0} pedidos somados, um a um` } : { tone: "missing", label: "Carregando", text: "buscando os pedidos do mês" }}
@@ -321,21 +396,25 @@ function Strategic(props: Parameters<typeof CentralLevels>[0] & { groups: Groups
           unit={margin.full ? compact(margin.full.contribution) : undefined}
           rows={margin.full ? [["Faturamento", compact(revenue)], ["Sobra depois dos custos", compact(margin.full.contribution)]] : []}
           how="faturamento menos café, embalagem, torra, frete, tarifas, comissão e imposto de cada venda, ÷ faturamento."
-          trust={margin.percent === null
-            ? { tone: "missing", label: "Sem dado", text: "sem torra com custo para estas vendas" }
-            : { tone: "estimate", label: "Estimada", text: margin.full?.missing.length ? `falta ${margin.full.missing.join(", ").toLowerCase()}` : `${margin.coverage}% das vendas com custo de torra; o resto usa custo médio` }}
+          trust={marginTrust(margin.percent, margin.coverage, margin.full?.missing ?? [])}
           calc={marginParts.length ? marginParts.map((p) => [p.label, p.amount === null ? (p.note ?? "sem dado") : brl.format(p.amount)] as [string, string, boolean?]).concat(margin.full ? [["Contribuição", `${compact(margin.full.contribution)} · ${Math.round(margin.percent ?? 0)}%`, true] as [string, string, boolean]] : []) : undefined}
           source="custos das torras e das vendas" />
         <AnalyticKpi href="/producao" linkLabel="Ver torras" title="Café torrado" period={period} value={roastNow ? kg(roastNow.kg) : "0 kg"}
-          change={roastNow && roastSame ? periodChange(roastNow.kg, roastSame.kg) : null}
+          spark={<Spark values={roastMonths} kind="bars" color="#5e3a24" title="Café torrado por mês" />}
+          delta={roastNow && roastSame && roastSame.kg > 0 ? kgDelta(roastNow.kg, roastSame.kg, vsPrev) : null}
           rows={[[`Mesmo período de ${prevName}`, roastSame ? kg(roastSame.kg) : "—"], ["Torras concluídas", String(roastNow?.batches ?? 0)]]}
           how="soma do café torrado nas torras concluídas no período."
           trust={roastNow ? { tone: "ok", label: "Confiável", text: `${roastNow.batches} torras registradas na Produção` } : { tone: "missing", label: "Sem torra", text: "nenhuma torra concluída no mês" }}
           calc={roastNow && roastSame ? [[`${Month}, 1 a ${month.dayOfMonth} · ${roastNow.batches} torras`, kg(roastNow.kg)], [`${prevName.charAt(0).toUpperCase()}${prevName.slice(1)}, 1 a ${Number(roastSame.until.slice(8, 10))} · ${roastSame.batches} torras`, kg(roastSame.kg)], ...(roastSame.kg > 0 ? [[`${Math.round(roastNow.kg)} ÷ ${Math.round(roastSame.kg)}`, `${(roastNow.kg / roastSame.kg).toLocaleString("pt-BR", { maximumFractionDigits: 1 })}×`, true] as [string, string, boolean]] : [])] : undefined}
           source="Produção · torras" />
-        <AnalyticKpi href="/financeiro/visao-geral" linkLabel="Ver fluxo de caixa" title="Caixa disponível" period={`Hoje · ${ddmm(todayIso)}`}
+        <AnalyticKpi href="/financeiro/visao-geral" linkLabel="Ver caixa" title="Caixa disponível" period={`Hoje · ${ddmm(todayIso)}`}
+          spark={<Spark values={cashWeeks} kind="line" color={VIOLET} dashed title="Saldo previsto nas próximas semanas" />}
+          delta={cover !== null ? { up: cover >= 1, main: `cobre ${cover.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}×`, vs: "as contas dos próximos 14 dias" } : null}
+          bullet={cover !== null && cash.balance !== null ? { percent: (cash.balance / Math.max(cash.balance, pay14)) * 100, mark: (pay14 / Math.max(cash.balance, pay14)) * 100, left: "caixa", right: `contas de 14 dias ${compact(pay14)}`, tone: cover >= 1 ? "ok" : "att" } : null}
           value={cash.balance === null ? "—" : compact(cash.balance)}
-          rows={cash.asOf ? [["Saldo do extrato Itaú", ddmm(cash.asOf)], ["+ lançamentos depois", "incluídos"]] : []}
+          rows={cash.asOf ? (cash.balance !== null && cash.statementBalance !== null && cash.statementBalance !== undefined
+            ? [[`Saldo do extrato Itaú ${ddmm(cash.asOf)}`, compact(cash.statementBalance)], ["Lançamentos depois do extrato", signedCompact(cash.balance - cash.statementBalance)]]
+            : [["Saldo do extrato Itaú", ddmm(cash.asOf)]]) : []}
           how="último extrato importado + entradas e saídas lançadas depois dele."
           trust={fresh.tone === "missing" ? { tone: "missing", label: "Sem extrato", text: "importe o extrato do Itaú" }
             : fresh.tone === "stale" ? { tone: "stale", label: "Desatualizado", text: `extrato de ${fresh.days} dias atrás; importe o de hoje` }
@@ -349,6 +428,26 @@ function Strategic(props: Parameters<typeof CentralLevels>[0] & { groups: Groups
       </div>
     </>
   );
+}
+
+/** "R$ 22,8 mil · +192%": o mês sem os pedidos grandes, comparado com o mesmo período também sem eles. */
+function withoutLarge(revenue: number, large: number, previous: number, previousLarge: number) {
+  const now = Math.max(0, revenue - large);
+  const change = pctChange(now, Math.max(0, previous - previousLarge));
+  return change ? `${compact(now)} · ${change}` : compact(now);
+}
+const signedCompact = (n: number) => (Math.abs(n) < 0.5 ? "R$ 0" : `${n > 0 ? "+" : "−"}${compact(Math.abs(n))}`);
+
+/** "▲ +R$ 34,9 mil · +447%": a diferença em reais primeiro, o % depois. */
+function moneyDelta(now: number, before: number, vs: string): Delta | null {
+  if (!(before > 0)) return null;
+  const diff = now - before;
+  return { up: diff >= 0, main: `${diff >= 0 ? "▲ +" : "▼ −"}${compact(Math.abs(diff))} · ${pctChange(now, before)}`, vs };
+}
+function kgDelta(now: number, before: number, vs: string): Delta | null {
+  if (!(before > 0)) return null;
+  const diff = now - before;
+  return { up: diff >= 0, main: `${diff >= 0 ? "▲ +" : "▼ −"}${kg(Math.abs(diff))} · ${pctChange(now, before)}`, vs };
 }
 
 const kgFmt = (n: number) => `${n.toLocaleString("pt-BR", { maximumFractionDigits: n < 100 ? 1 : 0 })} kg`;
@@ -374,7 +473,7 @@ function GoalTile({ name, done, target, projection, fmt, short, dayOfMonth, days
   };
   const row = (k2: string, v: string, color?: string) => <div className="flex justify-between gap-2 text-[13px] text-stone-500"><span>{k2}</span><span className="font-semibold" style={{ color: color ?? "#292524" }}>{v}</span></div>;
   return (
-    <div className={`flex min-h-[110px] flex-col gap-0.5 rounded-[14px] border p-3 ${goal ? "border-stone-200" : "border-dashed border-stone-300 bg-stone-50/60"}`}>
+    <div className={`flex min-h-[110px] flex-col gap-0.5 rounded-[8px] border p-3 ${goal ? "border-stone-200" : "border-dashed border-stone-300 bg-stone-50/60"}`}>
       <div className="flex items-center justify-between gap-2">
         <b className="text-[14px]">{name}</b>
         {goal && <span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-[12px] font-bold ${ahead ? "bg-[#e6f2ec] text-[#1f6b4f]" : "bg-amber-50 text-amber-800"}`}>{ahead ? "✓ acima do ritmo" : "abaixo do ritmo"}</span>}
@@ -389,8 +488,8 @@ function GoalTile({ name, done, target, projection, fmt, short, dayOfMonth, days
           <u className="absolute -bottom-1 -top-1 w-0.5 bg-stone-900" style={{ left: `${goal.expected}%` }} />
         </div>
         <div className="flex justify-between text-[11.5px] text-stone-400"><span>0</span><span>esperado hoje: {goal.expected}%</span><span>meta</span></div>
-        <span className="mt-1 flex justify-between text-[12.5px]"><b className={ahead ? "text-[#1f6b4f]" : "text-amber-700"}>{goal.percent}% da meta</b>{canEdit && !editing && <button type="button" onClick={() => { setValue(String(target)); setEditing(true); }} className="font-bold text-[#1f6b4f]">alterar meta</button>}</span>
-      </>) : canEdit && !editing && <button type="button" onClick={() => setEditing(true)} className="mt-auto self-start rounded-[9px] border border-stone-200 bg-white px-2.5 py-1 text-[12.5px] font-extrabold text-[#1f6b4f]">definir meta</button>}
+        <span className="mt-1 flex justify-between text-[12.5px]"><b className={ahead ? "text-[#1f6b4f]" : "text-amber-700"}>{goal.percent}% da meta</b>{canEdit && !editing && <button type="button" onClick={() => { setValue(String(target)); setEditing(true); }} className="font-semibold text-[#9a4a22]">alterar meta</button>}</span>
+      </>) : canEdit && !editing && <button type="button" onClick={() => setEditing(true)} className="mt-auto self-start rounded-[6px] border border-stone-200 bg-white px-2.5 py-1 text-[12.5px] font-semibold text-[#9a4a22]">definir meta</button>}
       {editing && (
         <form onSubmit={save} className="mt-2 flex flex-wrap gap-1.5">
           <input autoFocus inputMode="decimal" value={value} onChange={(e) => setValue(e.target.value)} placeholder={placeholder} aria-label={ariaLabel} className="h-8 w-24 rounded-lg border border-stone-300 px-2 text-sm" />
@@ -429,7 +528,7 @@ function Goals(props: Parameters<typeof CentralLevels>[0] & { groups: GroupsData
   const perDay = month.dayOfMonth > 0 ? normal / month.dayOfMonth : 0;
   const expectedPct = Math.round((month.dayOfMonth / month.daysInMonth) * 100);
   const yearTile = (name: string, total: number | null, proj: number | null, fmt: (n: number) => string) => (
-    <div className="flex min-h-[110px] flex-col gap-0.5 rounded-[14px] border border-dashed border-stone-300 bg-stone-50/60 p-3">
+    <div className="flex min-h-[110px] flex-col gap-0.5 rounded-[8px] border border-dashed border-stone-300 bg-stone-50/60 p-3">
       <b className="text-[14px]">{name}</b>
       <div className="flex justify-between text-[13px] text-stone-500"><span>Realizado no ano</span><span className="font-semibold text-stone-800">{total === null ? "—" : fmt(total)}</span></div>
       {proj !== null && <div className="flex justify-between text-[13px] text-stone-500"><span>Previsão do ano</span><span className="font-semibold" style={{ color: VIOLET }}>{fmt(proj)}</span></div>}
@@ -453,7 +552,7 @@ function Goals(props: Parameters<typeof CentralLevels>[0] & { groups: GroupsData
             {yearTile("Faturamento", yearTotal, yearProjection, compact)}
             {yearTile("Café vendido", kgYear, kgYearProjection, kgFmt)}
           </>)}
-          <div className="rounded-[14px] border border-dashed border-stone-300 p-3 text-[13px] text-stone-500 sm:col-span-2">
+          <div className="rounded-[8px] border border-dashed border-stone-300 p-3 text-[13px] text-stone-500 sm:col-span-2">
             <p><b className="text-stone-800">Acompanhar outra meta</b> · em breve</p>
             <div className="mt-1.5 flex flex-wrap gap-2">
               {NEXT_GOALS.map((g) => <span key={g} className="rounded-[10px] border border-stone-200 bg-stone-50 px-2.5 py-1.5 text-[12.5px] font-bold text-stone-400">+ {g}</span>)}
@@ -464,7 +563,7 @@ function Goals(props: Parameters<typeof CentralLevels>[0] & { groups: GroupsData
       </div>
       {period === "m" && groups && (
         <details className="mt-3 border-t border-stone-100 pt-2 text-[13px]">
-          <summary className="flex min-h-9 cursor-pointer items-center font-bold text-[#1f6b4f]">Como chegamos na previsão de {compact(projection)}</summary>
+          <summary className="flex min-h-9 cursor-pointer items-center font-semibold text-[#9a4a22]">Como chegamos na previsão de {compact(projection)}</summary>
           <table className="w-full max-w-[640px] border-collapse"><tbody>
             {([
               [`Realizado até hoje (dia ${month.dayOfMonth})`, compact(revenue)],
@@ -474,7 +573,7 @@ function Goals(props: Parameters<typeof CentralLevels>[0] & { groups: GroupsData
               ["Previsão do mês", compact(projection), "total"],
               [`Conta simples (${compact(revenue)} ÷ ${month.dayOfMonth} × ${month.daysInMonth}), só para comparar`, compact(simple)],
             ] as Array<[string, string, string?]>).map(([k2, v, t]) => (
-              <tr key={k2} className={t ? "font-extrabold" : "border-b border-stone-100 text-stone-600"}>
+              <tr key={k2} className={t ? "font-semibold" : "border-b border-stone-100 text-stone-600"}>
                 <td className="py-1">{k2}</td><td className="whitespace-nowrap py-1 pl-3 text-right font-semibold" style={{ color: t ? VIOLET : "#1c1917" }}>{v}</td>
               </tr>
             ))}
@@ -486,7 +585,7 @@ function Goals(props: Parameters<typeof CentralLevels>[0] & { groups: GroupsData
 }
 
 function GoalChart({ period, groups, month, goal, projection, simple }: { period: "m" | "y"; groups: GroupsData | null; month: { key: string; dayOfMonth: number; daysInMonth: number }; goal: number | null; projection: number | null; simple: number | null }) {
-  if (!groups || projection === null) return <div className="rounded-[14px] border border-stone-200 p-3 text-[13px] text-stone-400">carregando…</div>;
+  if (!groups || projection === null) return <div className="rounded-[8px] border border-stone-200 p-3 text-[13px] text-stone-400">carregando…</div>;
   let pts: Array<[number, number]> = [];
   let xs: [number, number];
   let labels: Array<[number, string]>;
@@ -520,26 +619,28 @@ function GoalChart({ period, groups, month, goal, projection, simple }: { period
     ? <>No ritmo dos pedidos normais, {monthWord} fecha em <b style={{ color: VIOLET }}>{compact(projection)}</b>{goal ? (projection >= goal ? `, acima da meta de ${compact(goal)}.` : ` · faltariam ${compact(goal - projection)} para a meta de ${compact(goal)}.`) : "."}</>
     : <>Pela tendência dos meses, o ano fecha em <b style={{ color: VIOLET }}>{compact(projection)}</b>.</>;
   return (
-    <div className="rounded-[14px] border border-stone-200 p-3">
+    <div className="rounded-[8px] border border-stone-200 p-3">
       <p className="text-[13.5px] text-stone-700"><b>Faturamento acumulado.</b> {text}</p>
       <svg viewBox={`0 0 ${W} ${H}`} className="mt-1 block h-auto w-full" role="img" aria-label="Faturamento acumulado, previsão e meta">
         <text x={L - 5} y={T - 10} textAnchor="end" fontSize="9.5" fill="#8a908d">R$ mil</text>
         {ticks.map((t) => <g key={t}><line x1={L} x2={W - 10} y1={Y(t)} y2={Y(t)} stroke="#eceeed" /><text x={L - 5} y={Y(t) + 4} textAnchor="end" fontSize="10" fill="#8a908d">{Math.round(t / 1000)}</text></g>)}
         {labels.map(([x, t]) => <text key={t} x={X(x)} y={H - 5} textAnchor="middle" fontSize="10" fill="#8a908d">{t}</text>)}
         {period === "m" && <><line x1={X(last[0])} x2={X(last[0])} y1={T - 4} y2={Y(0)} stroke="#a8a29e" strokeDasharray="2 3" /><text x={X(last[0])} y={T - 9} textAnchor="middle" fontSize="9.5" fill="#78716c">hoje</text></>}
-        {goal ? <><line x1={L} x2={W - 10} y1={Y(goal)} y2={Y(goal)} stroke="#d9a91a" strokeWidth="2" strokeDasharray="3 3" /><text x={L + 4} y={Y(goal) - 5} fontSize="10.5" fontWeight="800" fill="#92400e">meta {compact(goal)}</text></> : <text x={L + 6} y={T + 10} fontSize="10.5" fill="#8a908d">meta a definir</text>}
-        <path d={`M${pts.map((p) => `${X(p[0])},${Y(p[1])}`).join(" L")} L${X(last[0])},${Y(0)} L${X(pts[0]![0])},${Y(0)} Z`} fill="#1f6b4f" opacity=".08" />
-        <polyline points={pts.map((p) => `${X(p[0])},${Y(p[1])}`).join(" ")} fill="none" stroke="#1f6b4f" strokeWidth="2.2" />
+        {goal ? <><line x1={L} x2={W - 10} y1={Y(goal)} y2={Y(goal)} stroke={COPPER} strokeWidth="1.5" strokeDasharray="2 4" /><text x={L + 4} y={Y(goal) - 5} fontSize="10.5" fontWeight="600" fill={COPPER}>meta {compact(goal)}</text></> : <text x={L + 6} y={T + 10} fontSize="10.5" fill="#8a908d">meta a definir</text>}
+        <defs><linearGradient id="cc-acc" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#9a6a45" stopOpacity=".35" /><stop offset="1" stopColor="#9a6a45" stopOpacity="0" /></linearGradient></defs>
+        <path d={`M${pts.map((p) => `${X(p[0])},${Y(p[1])}`).join(" L")} L${X(last[0])},${Y(0)} L${X(pts[0]![0])},${Y(0)} Z`} fill="url(#cc-acc)" />
+        <polyline points={pts.map((p) => `${X(p[0])},${Y(p[1])}`).join(" ")} fill="none" stroke={ESPRESSO} strokeWidth="2.2" strokeLinejoin="round" />
+        <circle cx={X(last[0])} cy={Y(last[1])} r="4" fill={ESPRESSO} />
         {simple !== null && simple > projection + 1 && <><line x1={X(last[0])} y1={Y(last[1])} x2={X(xs[1])} y2={Y(simple)} stroke="#a8a29e" strokeWidth="1.3" strokeDasharray="2 4" /><text x={X(xs[1]) - 2} y={Y(simple) - 6} textAnchor="end" fontSize="9.5" fill="#78716c">conta simples {compact(simple)}</text></>}
         <line x1={X(last[0])} y1={Y(last[1])} x2={X(xs[1])} y2={Y(projection)} stroke={VIOLET} strokeWidth="2.2" strokeDasharray="6 4" />
         <circle cx={X(xs[1])} cy={Y(projection)} r="4" fill={VIOLET} />
         <text x={X(xs[1]) - 6} y={Y(projection) - 9} textAnchor="end" fontSize="10.5" fontWeight="800" fill={VIOLET}>previsão {compact(projection)}</text>
       </svg>
       <div className="flex flex-wrap gap-x-3.5 text-[12px] text-stone-600">
-        <span><i className="mr-1.5 inline-block h-[3px] w-4 rounded align-middle" style={{ background: "#1f6b4f" }} />realizado</span>
+        <span><i className="mr-1.5 inline-block h-[3px] w-4 rounded align-middle" style={{ background: ESPRESSO }} />realizado</span>
         <span><i className="mr-1.5 inline-block h-[3px] w-4 rounded align-middle" style={{ background: `repeating-linear-gradient(90deg,${VIOLET} 0 5px,transparent 5px 8px)` }} />previsão{period === "m" ? " (pedidos normais)" : ""}</span>
         {period === "m" && <span><i className="mr-1.5 inline-block h-[3px] w-4 rounded align-middle" style={{ background: "repeating-linear-gradient(90deg,#a8a29e 0 2px,transparent 2px 5px)" }} />conta simples</span>}
-        <span><i className="mr-1.5 inline-block h-[3px] w-4 rounded align-middle" style={{ background: "repeating-linear-gradient(90deg,#d9a91a 0 3px,transparent 3px 5px)" }} />meta</span>
+        <span><i className="mr-1.5 inline-block h-[3px] w-4 rounded align-middle" style={{ background: `repeating-linear-gradient(90deg,${COPPER} 0 2px,transparent 2px 5px)` }} />meta</span>
       </div>
     </div>
   );
@@ -550,7 +651,7 @@ function CashFlow({ cash, weeklySales, marginPercent }: { cash: Parameters<typeo
   const [hover, setHover] = React.useState<{ i: number; x: number; y: number } | null>(null);
   const box = React.useRef<HTMLDivElement>(null);
   if (!cash.weeks || cash.balance === null) {
-    return <Link href="/financeiro/conciliacao/importar" className={`${card} block p-4`}><h3 className="text-[16px] font-bold">Fluxo de caixa</h3><p className="mt-2 text-[13px] text-stone-500">Importe o extrato do Itaú para ver o saldo previsto semana a semana.</p></Link>;
+    return <Link href="/financeiro/conciliacao/importar" className={`${card} block p-4`}><h3 className="text-[15px] font-semibold">Fluxo de caixa</h3><p className="mt-2 text-[13px] text-stone-500">Importe o extrato do Itaú para ver o saldo previsto semana a semana.</p></Link>;
   }
   const S = cash.weeks.slice(0, n);
   const ends = S.map((w) => w.end);
@@ -571,7 +672,7 @@ function CashFlow({ cash, weeklySales, marginPercent }: { cash: Parameters<typeo
   return (
     <div ref={box} className={`${card} relative p-4`}>
       <div className="flex flex-wrap items-start justify-between gap-2">
-        <div><h3 className="text-[16px] font-bold">Fluxo de caixa</h3><p className="text-[13px] text-stone-500">saldo previsto semana a semana, com o que já está lançado e as despesas fixas</p></div>
+        <div><h3 className="text-[15px] font-semibold">Fluxo de caixa</h3><p className="text-[13px] text-stone-500">saldo previsto semana a semana, com o que já está lançado e as despesas fixas</p></div>
         <div className="inline-flex rounded-[10px] bg-stone-100 p-[3px]">{[8, 5].map((v) => <button key={v} type="button" onClick={() => setN(v)} className={`rounded-lg px-2.5 py-1 text-[12.5px] font-bold ${n === v ? "bg-white shadow-sm" : "text-stone-500"}`}>{v} semanas</button>)}</div>
       </div>
       <div className="mt-2 flex flex-wrap gap-x-3.5 gap-y-1 text-[12.5px] text-stone-700">
@@ -581,8 +682,9 @@ function CashFlow({ cash, weeklySales, marginPercent }: { cash: Parameters<typeo
         <span><i className="mr-1.5 inline-block h-[3px] w-4 rounded align-middle" style={{ background: "repeating-linear-gradient(90deg,#8a908d 0 4px,transparent 4px 7px)" }} />tendência do saldo</span>
         {sc && <span><i className="mr-1.5 inline-block h-[3px] w-4 rounded align-middle" style={{ background: "repeating-linear-gradient(90deg,#1f6b4f 0 6px,transparent 6px 9px)" }} />cenário: vendas no ritmo do mês</span>}
       </div>
-      <svg viewBox={`0 0 ${W} ${H}`} className="mt-1 block h-auto w-full" onMouseLeave={() => setHover(null)} role="img" aria-label="Fluxo de caixa semana a semana">
-        {ticks.map((t) => <g key={t}><line x1={L} x2={W} y1={yy(t)} y2={yy(t)} stroke={t === 0 ? "#9aa09d" : "#eceeed"} /><text x={L - 6} y={yy(t) + 4} textAnchor="end" fontSize="11" fill="#8a908d">{k(t)}</text></g>)}
+      <svg viewBox={`0 0 ${W} ${H}`} className="mt-1 block h-auto w-full" onMouseLeave={() => setHover(null)} role="img" aria-label="Fluxo de caixa semana a semana, em R$ mil">
+        <text x={L + 2} y={10} fontSize="10.5" fill="#8a908d">R$ mil</text>
+        {ticks.map((t) => <g key={t}><line x1={L} x2={W} y1={yy(t)} y2={yy(t)} stroke={t === 0 ? "#9aa09d" : "#eceeed"} /><text x={L - 6} y={yy(t) + 4} textAnchor="end" fontSize="11" fill="#8a908d">{mil(t)}</text></g>)}
         {S.map((w, i) => {
           const cx = xAt(i), bwid = bw * 0.26;
           return (
@@ -613,7 +715,7 @@ function CashFlow({ cash, weeklySales, marginPercent }: { cash: Parameters<typeo
           ? <><b>Atenção:</b> com o que está lançado, o saldo chega a <b>{brl.format(S[peak]!.end)}</b> na semana de {ddmm(S[peak]!.from)} e <b>fica negativo na semana de {ddmm(S[firstNeg]!.from)}</b> ({brl.format(S[firstNeg]!.end)}).</>
           : <>O saldo previsto fica positivo nas próximas {S.length} semanas; o menor é {brl.format(S[low]!.end)} na semana de {ddmm(S[low]!.from)}.</>}
         {sc && <> No <b className="text-[#1f6b4f]">cenário com vendas no ritmo do mês</b> ({brl.format(weeklySales)} por semana × margem de {Math.round(marginPercent!)}%), chega a <b>{brl.format(sc[sc.length - 1]!)}</b>.</>}
-        {" "}<Link href="/financeiro/fluxo-caixa" className="font-bold text-[#1f6b4f]">Abrir o fluxo de caixa ›</Link>
+        {" "}<Link href="/financeiro/fluxo-caixa" className="font-semibold text-[#9a4a22]">Abrir o fluxo de caixa ›</Link>
       </p>
     </div>
   );
@@ -629,15 +731,19 @@ function WhereFrom({ months }: { months: MonthGroups[] }) {
   const series = (name: string) => months.map((m) => m.groups.find((g) => g.name === name)?.revenue ?? 0);
   const delta = (name: string, now: number) => {
     const before = prev?.groups.find((g) => g.name === name)?.revenue ?? 0;
-    if (!(before > 0)) return <span className="rounded-full bg-[#e5f2eb] px-1.5 text-[11px] font-extrabold text-[#1f6b4f]">novo</span>;
+    if (!(before > 0)) return <span className="rounded-full bg-[#e5f2eb] px-1.5 text-[11px] font-semibold text-[#1f6b4f]">novo</span>;
     const r = now / before;
     return r >= 2 ? <b className="text-[#1f6b4f]">{r.toLocaleString("pt-BR", { maximumFractionDigits: r >= 10 ? 0 : 1 })}×</b> : <b className={r >= 1 ? "text-[#1f6b4f]" : "text-amber-700"}>{r >= 1 ? "▲" : "▼"} {Math.round(Math.abs(r - 1) * 100)}%</b>;
   };
   return (
     <div className={`${card} p-4`}>
-      <h3 className="text-[16px] font-bold">De onde vem o faturamento</h3>
+      <h3 className="text-[15px] font-semibold">De onde vem o faturamento</h3>
       <p className="text-[13px] text-stone-500">{new Date(`${current.key}-15T12:00:00Z`).toLocaleDateString("pt-BR", { month: "long" })} por grupo · a linha mostra {months.map((m) => monthShort(m.key)).join(" → ")}</p>
-      <div className="mt-2.5 grid grid-cols-[1fr_88px_52px_64px] gap-2.5 border-b border-stone-200 pb-1 text-[11px] font-extrabold uppercase tracking-[.06em] text-stone-500"><span>grupo</span><span className="text-right">valor</span><span className="text-right">{prev ? `vs ${monthShort(prev.key)}` : ""}</span><span className="text-right">tendência</span></div>
+      <div className="mt-3 flex h-3 gap-[2px] overflow-hidden rounded-[3px]" role="img" aria-label="Fatia de cada grupo no faturamento do mês">
+        {rows.map((g, i) => <i key={g.name} className="block h-full" style={{ width: `${(g.revenue / total) * 100}%`, background: ROAST[Math.min(i, ROAST.length - 1)] }} />)}
+      </div>
+      <p className="mt-1 flex justify-between text-[11.5px] text-stone-400"><span>{GROUP_SHORT[rows[0]?.name ?? ""] ?? rows[0]?.name} {Math.round(((rows[0]?.revenue ?? 0) / total) * 100)}%</span><span>{compact(current.total)} no mês</span></p>
+      <div className="mt-2 grid grid-cols-[1fr_88px_52px_64px] gap-2.5 border-b border-stone-200 pb-1 text-[11px] font-semibold uppercase tracking-[.06em] text-stone-500"><span>grupo</span><span className="text-right">valor</span><span className="text-right">{prev ? `vs ${monthShort(prev.key)}` : ""}</span><span className="text-right">tendência</span></div>
       {rows.map((g, i) => {
         const s = series(g.name);
         const mx = Math.max(...s, 1);
@@ -645,10 +751,10 @@ function WhereFrom({ months }: { months: MonthGroups[] }) {
         const pct = (g.revenue / total) * 100;
         return (
           <Link key={g.name} href={`/vendas/visao-geral?grupo=${encodeURIComponent(g.name)}`} className="grid grid-cols-[1fr_88px_52px_64px] items-center gap-2.5 border-b border-stone-100 py-2 hover:bg-stone-50">
-            <div><p className="text-[13.5px] font-semibold">{GROUP_SHORT[g.name] ?? g.name}</p><div className="mt-1 h-[5px] rounded-full bg-stone-100"><i className="block h-full rounded-full" style={{ width: `${(g.revenue / top) * 100}%`, background: i === 0 ? "#1f6b4f" : "#6b716e" }} /></div></div>
-            <div className="text-right text-[13.5px] font-extrabold">{brl.format(g.revenue)}<small className="block text-[11.5px] font-medium text-stone-500">{pct < 1 ? pct.toLocaleString("pt-BR", { maximumFractionDigits: 1 }) : Math.round(pct)}%</small></div>
+            <div><p className="flex items-center gap-2 text-[13.5px] font-medium"><i className="size-[9px] shrink-0 rounded-full" style={{ background: ROAST[Math.min(i, ROAST.length - 1)] }} />{GROUP_SHORT[g.name] ?? g.name}</p><div className="mt-1 h-[6px] rounded-[2px] bg-[#f1f1ef]"><i className="block h-full rounded-[2px]" style={{ width: `${(g.revenue / top) * 100}%`, background: ROAST[Math.min(i, ROAST.length - 1)] }} /></div></div>
+            <div className="text-right text-[13.5px] font-semibold">{brl.format(g.revenue)}<small className="block text-[11.5px] font-medium text-stone-500">{pct < 1 ? pct.toLocaleString("pt-BR", { maximumFractionDigits: 1 }) : Math.round(pct)}%</small></div>
             <div className="text-right text-[12.5px]">{delta(g.name, g.revenue)}</div>
-            <svg viewBox="0 0 64 22" className="h-[22px] w-16" aria-hidden><polyline points={s.map((v, j) => `${4 + j * (56 / Math.max(1, s.length - 1))},${y(v)}`).join(" ")} fill="none" stroke="#9aa09d" strokeWidth="1.6" /><circle cx="60" cy={y(s[s.length - 1]!)} r="2.8" fill="#1f6b4f" /></svg>
+            <svg viewBox="0 0 64 22" className="h-[22px] w-16" aria-hidden><polyline points={s.map((v, j) => `${4 + j * (56 / Math.max(1, s.length - 1))},${y(v)}`).join(" ")} fill="none" stroke="#cfab86" strokeWidth="1.6" /><circle cx="60" cy={y(s[s.length - 1]!)} r="2.8" fill={ROAST[Math.min(i, 2)]} /></svg>
           </Link>
         );
       })}
@@ -663,35 +769,44 @@ function Commercial({ data }: { data: GroupsData }) {
   const today = new Date(Date.now() - 3 * 3_600_000).toISOString().slice(0, 10);
   const bars: Bar[] = groupBars(data.days, mode, data.since, today);
   const tot = bars.map((b) => b.total);
-  const tr = trendLine(tot);
+  // Referência: média dos períodos fechados (o período em andamento fica de fora e aparece hachurado).
+  const ref = closedAverage(bars, mode === "weeks" ? 4 : 13);
+  const current = bars[bars.length - 1];
   const W = 720, H = 250, L = 36, B = 22, T = 18, n = bars.length, bw = (W - L - 8) / n;
-  const max = Math.max(1, ...tot, tr.at(n - 1)) * 1.1;
+  const max = Math.max(1, ...tot, ref?.average ?? 0) * 1.1;
   const yy = (v: number) => H - B - (Math.max(0, v) / max) * (H - B - T);
   const step = max > 12000 ? 5000 : max > 6000 ? 2000 : max > 2500 ? 1000 : 500;
   const ticks: number[] = [];
   for (let t = 0; t <= max; t += step) ticks.push(t);
-  const cx = (i: number) => L + i * bw + bw / 2;
+  const unit = mode === "weeks" ? "semana" : "dia";
   return (
     <div ref={box} className={`${card} relative p-4`}>
       <div className="flex flex-wrap items-start justify-between gap-2">
-        <div><h3 className="text-[16px] font-bold">Desempenho comercial</h3><p className="text-[13px] text-stone-500">{mode === "weeks" ? "as últimas 8 semanas" : "os últimos 14 dias"} · passe o mouse para ver por grupo</p></div>
+        <div><h3 className="text-[15px] font-semibold">Desempenho comercial</h3><p className="text-[13px] text-stone-500">{mode === "weeks" ? "as últimas 8 semanas" : "os últimos 14 dias"} · passe o mouse para ver por grupo</p></div>
         <div className="inline-flex rounded-[10px] bg-stone-100 p-[3px]">{(["weeks", "days"] as const).map((m) => <button key={m} type="button" onClick={() => setMode(m)} className={`rounded-lg px-2.5 py-1 text-[12.5px] font-bold ${mode === m ? "bg-white shadow-sm" : "text-stone-500"}`}>{m === "weeks" ? "8 semanas" : "14 dias"}</button>)}</div>
       </div>
-      <p className="mt-2 rounded-xl bg-stone-50 px-3 py-2 text-[13px] text-stone-700"><b>Tendência:</b> {tr.slope >= 0 ? "alta" : "queda"} média de <b>{brl.format(Math.abs(tr.slope))} por {mode === "weeks" ? "semana" : "dia"}</b> {mode === "weeks" ? "nas últimas 8 semanas" : "nos últimos 14 dias"}.</p>
-      <svg viewBox={`0 0 ${W} ${H}`} className="mt-1.5 block h-auto w-full" onMouseLeave={() => setHover(null)} role="img" aria-label="Vendas por período com tendência">
-        {ticks.map((t) => <g key={t}><line x1={L} x2={W} y1={yy(t)} y2={yy(t)} stroke="#eceeed" /><text x={L - 6} y={yy(t) + 4} textAnchor="end" fontSize="11" fill="#8a908d">{k(t)}</text></g>)}
+      {ref && (
+        <p className="mt-2 rounded-xl bg-stone-50 px-3 py-2 text-[13px] text-stone-700">
+          Média {mode === "weeks" ? `das últimas ${ref.count} semanas fechadas` : `dos últimos ${ref.count} dias`}: <b>{brl.format(ref.average)} por {unit}</b>.
+          {current?.partial && <> {mode === "weeks" ? "A semana atual" : "Hoje"} já tem <b>{brl.format(current.total)}</b>{mode === "weeks" ? ` em ${current.days} ${current.days === 1 ? "dia" : "dias"}` : " até agora"}{current.total >= ref.average ? ", acima da média" : ""}.</>}
+        </p>
+      )}
+      <svg viewBox={`0 0 ${W} ${H}`} className="mt-1.5 block h-auto w-full" onMouseLeave={() => setHover(null)} role="img" aria-label={`Vendas por ${unit}, em R$ mil, com a média dos períodos fechados`}>
+        <defs><linearGradient id="cc-bar" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#c39a72" /><stop offset="1" stopColor="#e3c9ac" /></linearGradient><pattern id="cc-partial" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="7" height="7" fill="#a98468" /><rect width="3.5" height="7" fill="#6b4226" /></pattern></defs>
+        <text x={L + 2} y={10} fontSize="10.5" fill="#8a908d">R$ mil</text>
+        {ticks.map((t) => <g key={t}><line x1={L} x2={W} y1={yy(t)} y2={yy(t)} stroke="#eceeed" /><text x={L - 6} y={yy(t) + 4} textAnchor="end" fontSize="11" fill="#8a908d">{mil(t)}</text></g>)}
         {bars.map((b, i) => {
           const x = L + i * bw + bw * 0.18, w = bw * 0.64, h = yy(0) - yy(b.total);
           return (
             <g key={b.label}>
-              {b.total > 0 && (h > 4 ? <path d={`M${x} ${yy(0)} V${yy(b.total) + 4} q0 -4 4 -4 H${x + w - 4} q4 0 4 4 V${yy(0)} Z`} fill={i === n - 1 ? "#6b4226" : "#c9b3a0"} /> : <rect x={x} y={yy(0) - Math.max(1, h)} width={w} height={Math.max(1, h)} fill="#c9b3a0" />)}
-              {b.total > 0 && <text x={x + w / 2} y={yy(b.total) - 5} textAnchor="middle" fontSize="11" fontWeight="700" fill="#3d4441">{k(b.total)}</text>}
+              {b.total > 0 && (h > 4 ? <path d={`M${x} ${yy(0)} V${yy(b.total) + 4} q0 -4 4 -4 H${x + w - 4} q4 0 4 4 V${yy(0)} Z`} fill={b.partial ? "url(#cc-partial)" : "url(#cc-bar)"} /> : <rect x={x} y={yy(0) - Math.max(1, h)} width={w} height={Math.max(1, h)} fill="#c9b3a0" />)}
+              {b.total > 0 && <text x={x + w / 2} y={yy(b.total) - 5} textAnchor="middle" fontSize="11" fontWeight="700" fill="#3d4441">{mil(b.total)}</text>}
               <text x={x + w / 2} y={H - 6} textAnchor="middle" fontSize="10.5" fill="#8a908d">{b.label}</text>
               <rect x={L + i * bw} y={T} width={bw} height={H - B - T} fill="transparent" onMouseMove={(e) => { const r = box.current!.getBoundingClientRect(); setHover({ i, x: e.clientX - r.left, y: e.clientY - r.top }); }} />
             </g>
           );
         })}
-        <line x1={cx(0)} y1={yy(tr.at(0))} x2={cx(n - 1)} y2={yy(tr.at(n - 1))} stroke="#111413" strokeWidth="2" strokeDasharray="6 4" opacity=".75" />
+        {ref && <line x1={L} y1={yy(ref.average)} x2={W} y2={yy(ref.average)} stroke="#111413" strokeWidth="1.5" strokeDasharray="6 4" opacity=".7" />}
       </svg>
       {hover && bars[hover.i] && (
         <div className="pointer-events-none absolute z-10 rounded-[10px] bg-stone-900 px-2.5 py-2 text-[12.5px] text-white" style={{ left: hover.x > (box.current?.clientWidth ?? 600) - 240 ? hover.x - 240 : hover.x + 14, top: hover.y - 20 }}>
@@ -701,10 +816,10 @@ function Commercial({ data }: { data: GroupsData }) {
         </div>
       )}
       <div className="mt-1 flex flex-wrap gap-x-3.5 text-[12.5px] text-stone-600">
-        <span><i className="mr-1.5 inline-block size-2.5 rounded-[3px] align-[-1px] bg-[#c9b3a0]" />vendas do período</span>
-        <span><i className="mr-1.5 inline-block size-2.5 rounded-[3px] align-[-1px] bg-[#6b4226]" />período atual</span>
-        <span><i className="mr-1.5 inline-block h-[3px] w-4 rounded align-middle" style={{ background: "repeating-linear-gradient(90deg,#111413 0 6px,transparent 6px 10px)" }} />tendência</span>
-        <Link href="/vendas/visao-geral" className="ml-auto font-bold text-[#1f6b4f]">Visão geral de vendas ›</Link>
+        <span><i className="mr-1.5 inline-block size-2.5 rounded-[3px] align-[-1px] bg-[#cfab86]" />{mode === "weeks" ? "semana fechada" : "dia fechado"}</span>
+        <span><i className="mr-1.5 inline-block size-2.5 rounded-[3px] align-[-1px]" style={{ background: "repeating-linear-gradient(135deg,#6b4226 0 2.5px,#a98468 2.5px 5px)" }} />{mode === "weeks" ? `semana atual · parcial (${current?.days ?? 0} de 7 dias)` : "hoje · até agora"}</span>
+        <span><i className="mr-1.5 inline-block h-[3px] w-4 rounded align-middle" style={{ background: "repeating-linear-gradient(90deg,#111413 0 6px,transparent 6px 10px)" }} />média dos fechados</span>
+        <Link href="/vendas/visao-geral" className="ml-auto font-semibold text-[#9a4a22]">Visão geral de vendas ›</Link>
       </div>
     </div>
   );
@@ -716,23 +831,53 @@ function ThisWeek({ week }: { week: Parameters<typeof CentralLevels>[0]["week"] 
     {
       href: "/cafe-verde/visao-geral", title: "Café verde",
       detail: `${kg(week.green.freeKg)} livres${g !== null && g !== undefined ? ` · dura cerca de ${g} dias no ritmo atual` : ""}`,
-      pill: g === null || g === undefined ? "—" : `~${g} dias`, tone: g === null || g === undefined ? "gray" : g < 15 ? "red" : g < 45 ? "amb" : "ok",
+      // Vermelho só quando trava a torra (acaba em até 3 dias); antes disso é atenção.
+      pill: g === null || g === undefined ? "—" : `~${g} dias`, tone: g === null || g === undefined ? "gray" : g <= 3 ? "red" : g < 45 ? "amb" : "ok",
     },
-    { href: "/financeiro/receber", title: "A receber nos próximos 7 dias", detail: `${week.receive7.count} ${week.receive7.count === 1 ? "título" : "títulos"}`, pill: brl.format(week.receive7.amount), tone: "gray" },
-    { href: "/financeiro/pagar", title: "A pagar nos próximos 14 dias", detail: `${week.pay14.count} ${week.pay14.count === 1 ? "conta" : "contas"}, com as despesas fixas`, pill: brl.format(week.pay14.amount), tone: week.pay14.amount > 0 ? "amb" : "ok" },
-    { href: "/financeiro/receber", title: "Vencidos a receber", detail: week.overdue.count ? `${week.overdue.count} ${week.overdue.count === 1 ? "título" : "títulos"} em atraso` : "nenhum título em atraso", pill: week.overdue.count ? brl.format(week.overdue.amount) : "nada", tone: week.overdue.count ? "red" : "ok" },
+    { href: "/financeiro/receber", title: "Entra: a receber em 14 dias", detail: `${week.receive14.count} ${week.receive14.count === 1 ? "título" : "títulos"}`, pill: brl.format(week.receive14.amount), tone: "gray" },
+    { href: "/financeiro/pagar", title: "Sai: a pagar em 14 dias", detail: `${week.pay14.count} ${week.pay14.count === 1 ? "conta" : "contas"}, com as despesas fixas`, pill: brl.format(week.pay14.amount), tone: "gray" },
+    {
+      href: "/financeiro/receber", title: "Vencidos a receber",
+      detail: week.overdue.count ? `${week.overdue.count} ${week.overdue.count === 1 ? "título" : "títulos"}${week.overdue.oldestDays ? ` · o mais antigo há ${week.overdue.oldestDays} ${week.overdue.oldestDays === 1 ? "dia" : "dias"}` : ""}` : "nenhum título em atraso",
+      pill: week.overdue.count ? brl.format(week.overdue.amount) : "nada", tone: week.overdue.count ? "amb" : "ok",
+    },
   ];
+  const net = week.receive14.amount - week.pay14.amount;
+  const flowMax = Math.max(1, week.receive14.amount, week.pay14.amount, week.overdue.amount);
+  const flows: Array<[string, number, string, string]> = [
+    ["Entra", week.receive14.amount, "#2d7a4c", `+${brl.format(week.receive14.amount)}`],
+    ["Sai", week.pay14.amount, COPPER, `−${brl.format(week.pay14.amount)}`],
+    ["Vencidos", week.overdue.amount, "#c7881b", brl.format(week.overdue.amount)],
+  ];
+  const gaugeOn = g === null || g === undefined ? 0 : Math.max(0, Math.min(12, Math.round(g / 5)));
   const TONE = { amb: "bg-amber-50 text-amber-800", ok: "bg-[#e5f2eb] text-[#1f6b4f]", gray: "bg-stone-100 text-stone-700", red: "bg-red-50 text-red-700" };
   return (
     <div className={`${card} px-4 py-1.5`}>
-      <p className={`${label} pb-1 pt-3`}>Na semana</p>
-      {items.map((it, i) => (
-        <Link key={it.title} href={it.href} className={`grid grid-cols-[1fr_auto_12px] items-center gap-3 py-3 hover:bg-stone-50 ${i ? "border-t border-stone-100" : ""}`}>
-          <div><b className="text-[14.5px]">{it.title}</b><p className="text-[12.5px] text-stone-500">{it.detail}</p></div>
-          <span className={`whitespace-nowrap rounded-full px-2.5 py-0.5 text-[12.5px] font-extrabold ${TONE[it.tone]}`}>{it.pill}</span>
-          <span className="text-stone-400" aria-hidden>›</span>
-        </Link>
-      ))}
+      <h3 className="pt-3 text-[15px] font-semibold">Próximos 14 dias</h3>
+      <p className="text-[12.5px] text-stone-500">entra, sai e o que está parado</p>
+      <Link href={items[0]!.href} className="mt-2 grid grid-cols-[1fr_auto_12px] items-center gap-3 py-2 hover:bg-stone-50">
+        <div><b className="text-[14px] font-semibold">{items[0]!.title}</b><p className="text-[12.5px] text-stone-500">{items[0]!.detail}</p>
+          <span className="mt-1.5 flex w-full max-w-[240px] gap-[3px]" role="img" aria-label="Café verde: cada quadrado são 5 dias, até 60 dias">
+            {Array.from({ length: 12 }, (_, i) => <i key={i} className="h-1.5 flex-1 rounded-[1px]" style={{ background: i < gaugeOn ? (items[0]!.tone === "ok" ? "#2d7a4c" : items[0]!.tone === "red" ? "#b42318" : "#c7881b") : "#f1f1ef" }} />)}
+          </span>
+        </div>
+        <span className={`whitespace-nowrap rounded-[3px] px-2 py-0.5 text-[12px] font-semibold ${TONE[items[0]!.tone]}`}>{items[0]!.pill}</span>
+        <span className="text-stone-400" aria-hidden>›</span>
+      </Link>
+      <div className="mt-2 border-t border-stone-100 pt-2.5">
+        {flows.map(([name, v, color, text], i) => (
+          <Link key={name} href={items[i + 1]!.href} className="grid grid-cols-[64px_1fr_96px] items-center gap-2 py-1 text-[12.5px] text-stone-500 hover:bg-stone-50">
+            <span>{name}</span>
+            <span className="h-2.5 rounded-[2px] bg-[#f1f1ef]"><i className="block h-full rounded-[2px]" style={{ width: `${(v / flowMax) * 100}%`, background: color }} /></span>
+            <b className="text-right text-[13px] font-semibold" style={{ color: name === "Sai" ? "#1d1611" : color === "#c7881b" ? "#a86a0c" : color }}>{text}</b>
+          </Link>
+        ))}
+        <p className="mt-1 text-[12px] text-stone-500">{items.slice(1).map((it) => `${it.title.split(":")[0]}: ${it.detail}`).join(" · ")}</p>
+      </div>
+      <p className="mb-3 mt-2.5 rounded-[6px] border border-[#e6e6e3] px-3 py-2 text-[13px] text-stone-700">
+        Saldo dos 14 dias (entra − sai): <b className={net < 0 ? "text-[#a86a0c]" : "text-[#2d7a4c]"}>{net < 0 ? "−" : "+"}{brl.format(Math.abs(net))}</b>.
+        {week.overdue.amount > 0 && <> Se os vencidos forem cobrados: <b>{net + week.overdue.amount < 0 ? "−" : "+"}{brl.format(Math.abs(net + week.overdue.amount))}</b>.</>}
+      </p>
     </div>
   );
 }

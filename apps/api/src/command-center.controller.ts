@@ -367,7 +367,7 @@ export class CommandCenterController {
     const prevSameEnd = new Date(Date.UTC(local.getUTCFullYear(), local.getUTCMonth() - 1, Math.min(local.getUTCDate(), new Date(Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), 0)).getUTCDate()) + 1, 3, 0, 0));
     // Pedidos grandes do mês (não se repetem todo dia): a previsão do mês soma uma vez só.
     // Café torrado no mesmo período do mês passado (1 até o dia de hoje), para comparar igual com igual.
-    const [largeRows, roastSameRows] = await Promise.all([
+    const [largeRows, roastSameRows, prevLargeRows] = await Promise.all([
       this.database.$queryRawUnsafe<Array<{ count: number; total: number; kg: number }>>(
         `SELECT COUNT(*)::int AS count,COALESCE(SUM(o."totalAmount"),0)::float AS total,
                 COALESCE(SUM((SELECT SUM(COALESCE(v."netWeightGrams",0)*i.quantity/1000.0) FROM "SalesOrderItem" i
@@ -381,6 +381,14 @@ export class CommandCenterController {
         `SELECT COALESCE(SUM(b."roastedOutputKg"),0)::float AS kg,COUNT(*)::int AS batches
            FROM "ProductionBatch" b WHERE b."companyId"=$1 AND b."completedAt">=$2 AND b."completedAt"<$3`,
         actor.companyId, previousStart, prevSameEnd,
+      ).catch(() => []),
+      // Pedidos grandes no mesmo período do mês passado: para comparar "sem os grandes" igual com igual.
+      this.database.$queryRawUnsafe<Array<{ count: number; total: number }>>(
+        `SELECT COUNT(*)::int AS count,COALESCE(SUM(o."totalAmount"),0)::float AS total
+           FROM "SalesOrder" o JOIN "Customer" c ON c.id=o."customerId"
+          WHERE o."companyId"=$1 AND o."orderType"='COMMERCIAL' AND o.status::text NOT IN ('CANCELLED','DRAFT')
+            AND o."orderedAt">=$2 AND o."orderedAt"<$3 AND o."totalAmount">=$4 AND ${NOT_INTERNAL}`,
+        actor.companyId, previousStart, prevSameEnd, LARGE_ORDER_BRL,
       ).catch(() => []),
     ]);
     const todayIso = iso(local);
@@ -407,6 +415,10 @@ export class CommandCenterController {
           count: Number(largeRows[0]?.count ?? 0),
           total: Math.round(Number(largeRows[0]?.total ?? 0) * 100) / 100,
           kg: round1(Number(largeRows[0]?.kg ?? 0)),
+        },
+        previousLarge: {
+          count: Number(prevLargeRows[0]?.count ?? 0),
+          total: Math.round(Number(prevLargeRows[0]?.total ?? 0) * 100) / 100,
         },
       },
       roastSamePeriod: { key: prevKey, until: prevUntil, kg: round1(Number(roastSameRows[0]?.kg ?? 0)), batches: Number(roastSameRows[0]?.batches ?? 0) },

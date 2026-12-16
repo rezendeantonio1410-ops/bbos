@@ -204,6 +204,7 @@ export function HomeCommandV3() {
           overdue: Number(summary?.delinquency ?? 0),
           cashStarted: Boolean(settings?.cashStartDate),
           cashStartDate: settings?.cashStartDate ?? null,
+          cashStartBalance: settings?.cashStartBalance === null || settings?.cashStartBalance === undefined ? null : Number(settings.cashStartBalance),
           minimum: Number(settings?.minimumCashBalance) || 5000,
           recurring,
           paid30,
@@ -347,7 +348,7 @@ export function areaOf(task: CenterTask): Area {
 type ExportSample = { id: string; buyerCountry?: string | null; buyerName?: string | null; carrier?: string | null; status: string; trackingProblem?: string | null; lastEventAt?: string | null };
 type FinanceSnapshot = {
   cash: number | null; overdue: number; cashStarted: boolean; lines: CashFlowLine[];
-  cashStartDate?: string | null; minimum?: number; recurring?: RecurringExpense[]; paid30?: number;
+  cashStartDate?: string | null; cashStartBalance?: number | null; minimum?: number; recurring?: RecurringExpense[]; paid30?: number;
 } | null;
 type Task = CenterTask;
 
@@ -450,6 +451,7 @@ function CommandCenter({
     ? buildForecast({ startBalance: finance.cashStarted ? finance.cash ?? 0 : 0, lines: finance.lines, recurring: finance.recurring ?? [], horizonDays: 30, minimum })
     : null;
   const known = Boolean(finance?.cashStarted && forecast);
+  const receivable = receivableSnapshot(finance?.lines ?? []);
   const worstCauseEvent = forecast ? [...forecast.worst.events].sort((a, b) => a.amount - b.amount)[0] : undefined;
   const worstCause = worstCauseEvent && worstCauseEvent.amount < 0
     ? (worstCauseEvent.kind === "previsto" ? CAUSE[worstCauseEvent.detail] : undefined) ?? `o pagamento a ${worstCauseEvent.label}`
@@ -468,16 +470,21 @@ function CommandCenter({
     previousRevenue: geo?.previousRevenue ?? 0,
     worst: known && forecast ? { date: forecast.worst.date, balance: forecast.worst.balance, cause: worstCause } : null,
     minimum,
-    overdue: forecast?.overdueReceivable ?? 0,
+    overdue: receivable.overdue,
     coverageDays: greenCoverageDays(green.free, home.productionPlannedKg),
   });
 
   // Decidir hoje: cada item diz por que importa; ordem por impacto.
-  const overdueTask: Task[] = forecast && forecast.overdueReceivable > 0 ? [{
+  // Vencidos a receber: a mesma conta da faixa Tático (só títulos a receber), do maior para o menor.
+  const overdueTop = receivable.overdueLines.slice(0, 3);
+  const overdueRest = receivable.overdueLines.slice(3);
+  // Vencidos pedem atenção (âmbar); vermelho fica para o que trava a operação.
+  const overdueTask: Task[] = forecast && receivable.overdue > 0 ? [{
     key: "overdue",
-    tone: "critical",
-    title: `Cobrar ${brlTaskShort(forecast.overdueReceivable)} vencidos`,
-    detail: forecast.overdueIn.slice(0, 3).map((line) => `${line.counterparty} ${brlTaskShort(line.amount)}`).join(" · "),
+    tone: "attention",
+    title: `Cobrar ${brlTaskShort(receivable.overdue)} vencidos`,
+    detail: overdueTop.map((line) => `${line.counterparty} ${brlTaskShort(line.amount)}`).join(" · ")
+      + (overdueRest.length ? ` · mais ${overdueRest.length} ${overdueRest.length === 1 ? "título" : "títulos"}: ${brlTaskShort(overdueRest.reduce((sum, line) => sum + line.amount, 0))}` : ""),
     why: known && forecast.worst.balance < minimum && forecast.worst.date > forecast.today
       ? `Evita o caixa abaixo do mínimo no dia ${dayMonth(forecast.worst.date)}`
       : undefined,
@@ -616,7 +623,6 @@ function CommandCenter({
     ...orderTasks(withoutSnoozed(biTasks(reading), snoozed)),
   ];
   // Sinais vitais: pequenos; cor só fora do normal (gestão por exceção).
-  const receivable = receivableSnapshot(finance?.lines ?? []);
   const localNow = new Date(Date.now() - 3 * 3_600_000);
   const dayOfMonth = localNow.getUTCDate();
   const daysInMonth = new Date(Date.UTC(localNow.getUTCFullYear(), localNow.getUTCMonth() + 1, 0)).getUTCDate();
@@ -660,7 +666,7 @@ function CommandCenter({
     ? buildForecast({ startBalance: finance.cash ?? 0, lines: finance.lines, recurring: finance.recurring ?? [], horizonDays: 56, minimum })
     : null;
   const receivables = (finance?.lines ?? []).filter((line) => line.kind === "RECEIVABLE");
-  const next7 = receivables.filter((line) => { const d = daysUntil(line.dueDate); return d >= 0 && d <= 7; });
+  const next14 = receivables.filter((line) => { const d = daysUntil(line.dueDate); return d >= 0 && d <= 14; });
   const out14 = (forecast8?.days ?? []).slice(0, 15).flatMap((day) => day.events).filter((e) => e.amount < 0);
   return (
     <CentralLevels
@@ -672,12 +678,12 @@ function CommandCenter({
       today={today}
       month={{ key: localNow.toISOString().slice(0, 7), revenue: salesMonthAll, previousRevenue: geo?.previousRevenue ?? 0, goal: insights?.goal.salesTarget ?? null, volumeGoalKg: insights?.goal.volumeTargetKg ?? null, dayOfMonth, daysInMonth }}
       margin={{ percent: insights?.margin.full?.percent ?? insights?.margin.marginPercent ?? null, coverage: insights?.margin.coveragePercent ?? 0, full: insights?.margin.full ?? null }}
-      cash={{ balance: finance?.cashStarted ? finance.cash ?? 0 : null, asOf: finance?.cashStartDate ?? null, weeks: forecast8?.weeks ?? null, minimum }}
+      cash={{ balance: finance?.cashStarted ? finance.cash ?? 0 : null, asOf: finance?.cashStartDate ?? null, statementBalance: finance?.cashStartBalance ?? null, weeks: forecast8?.weeks ?? null, minimum }}
       week={{
         green: { days: greenDays, freeKg: green.free },
-        receive7: { amount: next7.reduce((sum, line) => sum + line.amount, 0), count: next7.length },
+        receive14: { amount: next14.reduce((sum, line) => sum + line.amount, 0), count: next14.length },
         pay14: { amount: -out14.reduce((sum, e) => sum + e.amount, 0), count: out14.length },
-        overdue: { amount: receivable.overdue, count: receivable.overdueCount },
+        overdue: { amount: receivable.overdue, count: receivable.overdueCount, oldestDays: receivable.oldestOverdueDays },
       }}
       journey={{ greenDays, roastBehindKg: pace.behindKg, late: today?.shipping?.late ?? home.overdueOrders }}
       canSeeBi={canSeeBi}

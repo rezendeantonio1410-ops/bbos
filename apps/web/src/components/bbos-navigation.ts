@@ -584,27 +584,27 @@ export const toneClasses = {
     dot: "bg-[var(--bbos-coffee-green)]",
     soft: "bg-[var(--bbos-surface-subtle)]",
     active:
-      "bg-[var(--bbos-nav-active)] text-[var(--bbos-nav-active-text)] shadow-[inset_3px_0_0_var(--bbos-coffee-green)]",
+      "bg-[var(--bbos-nav-active)] text-[var(--bbos-nav-active-text)] shadow-[inset_3px_0_0_var(--bbos-nav-active-bar)]",
   },
   blue: {
     text: "text-[var(--bbos-coffee-green)]",
     dot: "bg-[var(--bbos-coffee-green)]",
     soft: "bg-[var(--bbos-surface-subtle)]",
     active:
-      "bg-[var(--bbos-nav-active)] text-[var(--bbos-nav-active-text)] shadow-[inset_3px_0_0_var(--bbos-coffee-green)]",
+      "bg-[var(--bbos-nav-active)] text-[var(--bbos-nav-active-text)] shadow-[inset_3px_0_0_var(--bbos-nav-active-bar)]",
   },
   amber: {
     text: "text-[var(--bbos-coffee-green)]",
     dot: "bg-[var(--bbos-coffee-green)]",
     soft: "bg-[var(--bbos-surface-subtle)]",
     active:
-      "bg-[var(--bbos-nav-active)] text-[var(--bbos-nav-active-text)] shadow-[inset_3px_0_0_var(--bbos-coffee-green)]",
+      "bg-[var(--bbos-nav-active)] text-[var(--bbos-nav-active-text)] shadow-[inset_3px_0_0_var(--bbos-nav-active-bar)]",
   },
   violet: {
     text: "text-[var(--bbos-coffee-green)]",
     dot: "bg-[var(--bbos-coffee-green)]",
     soft: "bg-[var(--bbos-surface-subtle)]",
     active:
-      "bg-[var(--bbos-nav-active)] text-[var(--bbos-nav-active-text)] shadow-[inset_3px_0_0_var(--bbos-coffee-green)]",
+      "bg-[var(--bbos-nav-active)] text-[var(--bbos-nav-active-text)] shadow-[inset_3px_0_0_var(--bbos-nav-active-bar)]",
   },
 } as const;
