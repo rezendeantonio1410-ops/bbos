@@ -42,11 +42,14 @@ type PlanningData = {
   };
   expenseEntries?: Array<{ month: number; category: string; total: number }>;
   actuals?: PlanningActuals;
+  currentMonthBasis?: { day: number; large: { count: number; total: number }; threshold: number } | null;
   scenarios: Scenario[];
 };
 
 const API = () => `${getApiBaseUrl()}/bi/planning`;
 const MONTHS = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"];
+const MONTHS_LONG = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
+const VIOLET = "#6b4fbb";
 const LINE_LABEL: Record<string, string> = { SUPERIOR: "Superior", GOURMET: "Gourmet", CLASSICOS: "Clássicos", EPICOS: "Épicos", RAROS: "Raros", GREEN_COFFEE: "Café verde" };
 /** Paleta categórica validada (ordem fixa). */
 const PALETTE = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#6a4ce2"];
@@ -90,7 +93,8 @@ function defaultsFrom(data: PlanningData): PlanningAssumptions {
 /** focus="result": aba só de leitura do resultado projetado (DRE), sem as abas de premissas. */
 export function PlanningAssistant({ focus }: { focus?: "result" } = {}) {
   const nowYear = new Date(Date.now() - 3 * 3_600_000).getUTCFullYear();
-  const [year, setYear] = React.useState(nowYear + 1);
+  // O resultado projetado abre no ano corrente; o assistente, no próximo ano a planejar.
+  const [year, setYear] = React.useState(focus === "result" ? nowYear : nowYear + 1);
   const [data, setData] = React.useState<PlanningData | null>(null);
   const [error, setError] = React.useState("");
   const [message, setMessage] = React.useState("");
@@ -163,10 +167,18 @@ export function PlanningAssistant({ focus }: { focus?: "result" } = {}) {
   const perMonth = counted < 12 ? `por mês (${counted} meses)` : "por mês";
   const peopleYear = result.totals.people + result.totals.proLabore;
   const costYear = result.totals.expenses + result.totals.marketing;
+  /** Folha e pró-labore sem cadastro não são custo zero: o resultado fica incompleto. */
+  const missingPeople = [
+    ...(a.proLaboreMonthly > 0 ? [] : ["pró-labore"]),
+    ...(a.people.length > 0 || a.payrollConfirmedZero ? [] : ["salários da equipe"]),
+  ];
+  const peopleMissing = missingPeople.length > 0;
+  const monthsWith = result.statuses.map((st, i) => (st !== "nodata" ? i : -1)).filter((i) => i >= 0);
+  const span = monthsWith.length ? `${MONTHS_LONG[monthsWith[0]!]} a ${MONTHS_LONG[monthsWith[monthsWith.length - 1]!]}` : "";
   const kpis = [
     { label: "Receita do cenário", value: brlK(result.totals.revenue), note: `${brlK(result.totals.revenue / counted)} ${perMonth} · ${Math.round(result.totals.kg).toLocaleString("pt-BR")} kg estimados` },
     { label: "Margem estimada", value: `${result.marginPercent.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%`, note: brlK(result.totals.contribution) },
-    { label: "Pessoas e pró-labore", value: brlK(peopleYear), note: `${result.headcount} pessoa(s) + pró-labore` },
+    { label: "Pessoas e pró-labore", value: peopleMissing ? "Não cadastrado" : brlK(peopleYear), note: peopleMissing ? "R$ 0 aqui não é custo zero" : `${result.headcount} pessoa(s) + pró-labore` },
     { label: "Despesas e marketing", value: brlK(costYear), note: "no ano" },
     { label: "Resultado estimado", value: brlK(result.totals.result), note: `${brlK(result.totals.result / counted)} ${perMonth}`, tone: result.totals.result >= 0 ? "good" : "bad" },
     { label: "Ponto de equilíbrio", value: brlK(result.breakEvenMonthly), note: "receita mínima por mês" },
@@ -184,7 +196,7 @@ export function PlanningAssistant({ focus }: { focus?: "result" } = {}) {
                 {[nowYear, nowYear + 1, nowYear + 2].map((y) => <option key={y}>{y}</option>)}
               </select>
             </h2>
-            <p className="text-[12px] text-[#556b82]">{focus === "result" ? `DRE do ano mês a mês, pela versão "${name}". Histórico: ${data.history.window}.` : `Muda um número e tudo recalcula na hora. Histórico: ${data.history.window}.`}</p>
+            <p className="text-[12px] text-[#556b82]">{focus === "result" ? `DRE do ano mês a mês, pela versão "${name}"${span ? ` · vendas de ${span} (${counted} ${counted === 1 ? "mês" : "meses"})` : ""}.` : `Muda um número e tudo recalcula na hora. Histórico: ${data.history.window}.`}</p>
           </div>
           {focus === "result" ? (
             <Link href="/bi?aba=assistente" className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[#d9e1e8] bg-white px-3 text-[12px] font-bold text-[#0a6ed1]"><SlidersHorizontal size={13} />Ajustar premissas</Link>
@@ -208,7 +220,7 @@ export function PlanningAssistant({ focus }: { focus?: "result" } = {}) {
           <button type="button" onClick={() => { if (window.confirm("Recomeçar esta versão a partir do histórico?")) { setA(defaultsFrom(data)); setDirty(true); } }} className="text-[12px] font-bold text-[#556b82] hover:underline">Recomeçar do histórico</button>
           </>}
         </div>
-        <dl className="grid grid-cols-2 border-t border-[#d9e1e8] sm:grid-cols-3 lg:grid-cols-6">
+        {!focus && <dl className="grid grid-cols-2 border-t border-[#d9e1e8] sm:grid-cols-3 lg:grid-cols-6">
           {kpis.map((k) => (
             <div key={k.label} className="border-b border-r border-[#d9e1e8] px-4 py-2.5 lg:border-b-0 lg:last:border-r-0 sm:px-5">
               <dt className="text-[10.5px] font-bold uppercase tracking-[.06em] text-[#556b82]">{k.label}</dt>
@@ -216,7 +228,7 @@ export function PlanningAssistant({ focus }: { focus?: "result" } = {}) {
               <dd className="text-[11.5px] text-[#556b82]">{k.note}</dd>
             </div>
           ))}
-        </dl>
+        </dl>}
         {!focus && <nav aria-label="Partes do planejamento" className="flex gap-1 overflow-x-auto border-t border-[#d9e1e8] px-2 sm:px-3">
           {([["dre", "DRE projetada"], ["receita", "Receita"], ["pessoas", "Pessoas"], ["despesas", "Despesas"], ["sazonalidade", "Sazonalidade"], ["cenarios", "Cenários"]] as const).map(([key, label]) => (
             <button key={key} type="button" onClick={() => setTab(key)} aria-pressed={tab === key} className={`whitespace-nowrap border-b-[3px] px-2.5 py-2 text-[12.5px] font-semibold ${tab === key ? "border-[#0a6ed1] text-[#0a6ed1]" : "border-transparent text-[#556b82] hover:text-[#1d2d3e]"}`}>{label}</button>
@@ -226,6 +238,8 @@ export function PlanningAssistant({ focus }: { focus?: "result" } = {}) {
 
       {message && <p className="rounded-lg border border-[#b9dcc3] bg-[#e7f4ea] px-3 py-2 text-[12.5px] text-[#256f3a]">{message}</p>}
       {error && <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[12.5px] text-red-700">{error}</p>}
+      {focus === "result" && <ResultCards result={result} data={data} missing={missingPeople} span={span} counted={counted} />}
+      {focus === "result" && <ResultBridge result={result} peopleMissing={peopleMissing} />}
       {data.fiscalBasis && <FiscalBasis data={data} />}
       {result.warnings.map((w) => <p key={w} className="rounded-lg border border-[#f5c48a] bg-[#fff8ef] px-3 py-2 text-[12.5px]"><b className="text-[#e76500]">Atenção: </b>{w}</p>)}
 
@@ -275,7 +289,7 @@ function CostBasis({ a, data, update, dirty, busy, onSave }: { a: PlanningAssump
     ...(a.people.length > 0 || a.payrollConfirmedZero ? [] : ["salários da equipe"]),
   ];
   return (
-    <Panel title="Custos fixos usados" sub="Do seu cadastro de despesas fixas; categorias sem cadastro entram pela média dos últimos 90 dias.">
+    <div id="custos" className="scroll-mt-24"><Panel title="Custos fixos usados" sub="Do seu cadastro de despesas fixas; categorias sem cadastro entram pela média dos últimos 90 dias.">
       {missing.length > 0 && <p className="mb-2 rounded-lg border border-[#f5c48a] bg-[#fff8ef] px-3 py-2 text-[12.5px]"><b className="text-[#e76500]">Falta informar: </b>{missing.join(" e ")}. Confirme se houve esse custo antes de tratar o resultado como apurado.</p>}
       {a.people.length === 0 && <label className="mb-3 flex items-center gap-2 text-[12.5px]"><input type="checkbox" checked={a.payrollConfirmedZero === true} onChange={(e) => update({ payrollConfirmedZero: e.target.checked })} />Confirmar que não houve salários em {data.year}</label>}
       <p className="mb-3 text-[12px] text-[#556b82]">A confirmação vale somente para o ano desta versão. Salários dos próximos anos devem ser cadastrados na versão correspondente.</p>
@@ -302,7 +316,7 @@ function CostBasis({ a, data, update, dirty, busy, onSave }: { a: PlanningAssump
           </table>
         </div>
       ) : <p className="text-[12.5px] text-[#556b82]">Nenhuma despesa fixa encontrada.</p>}
-    </Panel>
+    </Panel></div>
   );
 }
 
@@ -325,7 +339,7 @@ function DreTab({ a, result, data }: { a: PlanningAssumptions; result: PlanningR
   const maxRev = Math.max(1, ...result.months.map((m) => m.revenue), ...data.history.previousYear.map((v) => v ?? 0));
   const maxAbs = Math.max(1, ...result.months.map((m) => Math.abs(m.result)));
   return (
-    <div className="space-y-3">
+    <div id="dre" className="scroll-mt-24 space-y-3">
       <Panel title="Árvore de metas" sub="Clique em um card para conferir os valores que formam o resultado.">
         <div className="grid items-stretch gap-2 text-center text-[12px] md:grid-cols-[1fr_auto_1fr_auto_1fr]">
           <TreeBox onClick={() => setDetail("result")} selected={detail === "result"} title="Resultado do ano" value={brlK(result.totals.result)} tone={result.totals.result >= 0 ? "good" : "bad"} />
@@ -336,7 +350,7 @@ function DreTab({ a, result, data }: { a: PlanningAssumptions; result: PlanningR
           </div>
           <span className="self-center text-[18px] text-[#556b82]">−</span>
           <div className="grid gap-2">
-            <TreeBox onClick={() => setDetail("people")} selected={detail === "people"} title="Pessoas e pró-labore" value={brlK(result.totals.people + result.totals.proLabore)} note={`${result.headcount} pessoa(s)`} />
+            <TreeBox onClick={() => setDetail("people")} selected={detail === "people"} title="Pessoas e pró-labore" value={a.people.length === 0 && !(a.proLaboreMonthly > 0) ? "Não cadastrado" : brlK(result.totals.people + result.totals.proLabore)} note={a.people.length === 0 && !(a.proLaboreMonthly > 0) ? "cadastre na aba Pessoas" : `${result.headcount} pessoa(s)`} />
             <TreeBox onClick={() => setDetail("expenses")} selected={detail === "expenses"} title="Despesas e marketing" value={brlK(result.totals.expenses + result.totals.marketing)} />
           </div>
         </div>
@@ -668,7 +682,124 @@ function FiscalBasis({ data }: { data: PlanningData }) {
     <p className="mt-3 rounded-lg bg-[#fff8ef] p-3 text-[#7c4200]">O resultado acima é uma estimativa. A margem de referência usa custos médios, fretes, comissões e uma premissa de imposto de 5% sobre vendas a CNPJ; essa premissa não é apuração tributária. Salários e pró-labore sem cadastro não comprovam custo zero. O mês atual também inclui projeção.</p>
     {f.available && <details className="mt-3"><summary className="cursor-pointer font-bold text-[#0a6ed1]">Conferir receita mês a mês e diferenças de origem</summary>
       <div className="mt-2 overflow-x-auto"><table className="w-full min-w-[540px] text-right"><thead><tr><th className="p-2 text-left">Mês</th><th className="p-2">NF-e autorizadas</th><th className="p-2">Pedidos / marketplace</th><th className="p-2">Diferença</th></tr></thead><tbody>{f.monthly.map((m) => <tr key={m.month} className="border-t border-[#eef1f4]"><td className="p-2 text-left">{m.month}</td><td className="p-2">{money(m.confirmed)}</td><td className="p-2">{money(m.commercial)}</td><td className="p-2">{money(m.difference)}</td></tr>)}</tbody></table></div>
-      <p className="mt-2 text-[#556b82]">Diferenças incluem datas de pedido e emissão, frete, pedidos sem nota e notas históricas sem pedido. Não são somadas como receita adicional.</p>
+      <p className="mt-2 text-[#556b82]">A receita do cenário usa as NF-e nos meses fechados; no mês corrente soma a previsão do que falta vender (pedidos), por isso pode passar do faturamento fiscal. Diferenças incluem datas de pedido e emissão, frete, pedidos sem nota e notas históricas sem pedido. Não são somadas como receita adicional.</p>
     </details>}
   </section>;
+}
+
+type Trust = { tone: "ok" | "estimate" | "missing"; label: string; text: string };
+const TRUST: Record<Trust["tone"], string> = { ok: "bg-[#e6f2ec] text-[#1f6b4f]", estimate: "bg-amber-50 text-amber-800", missing: "bg-amber-50 text-amber-800" };
+
+/** Cartão analítico (mesmo padrão da Central): período, valor, comparação, cálculo, selo, fonte e link. */
+function ResultKpi({ title, period, value, valueTone, chip, rows, how, trust, source, href, linkLabel }: {
+  title: string; period: string; value: string; valueTone?: "warn"; chip?: { text: string; tone: "pred" | "warn" };
+  rows?: Array<[string, string, string?]>; how: string; trust: Trust; source: string; href: string; linkLabel: string;
+}) {
+  return (
+    <article className="flex min-w-0 flex-col rounded-xl border border-[#d9e1e8] bg-white">
+      <div className="px-4 pt-3.5"><h3 className="text-[14px] font-bold">{title}</h3><p className="text-[12.5px] text-[#556b82]">{period}</p></div>
+      <div className="flex flex-wrap items-baseline gap-2 px-4 pt-1.5">
+        <p className={`text-[26px] font-extrabold leading-tight tracking-tight ${valueTone === "warn" ? "text-amber-800" : ""}`}>{value}</p>
+        {chip && <span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-[12px] font-bold ${chip.tone === "pred" ? "bg-[#efeafb] text-[#6b4fbb]" : "bg-amber-50 text-amber-800"}`}>{chip.text}</span>}
+      </div>
+      {rows && rows.length > 0 && <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 px-4 pt-2 text-[13px] text-[#556b82]">
+        {rows.map(([k, v, color]) => <React.Fragment key={k}><dt>{k}</dt><dd className="text-right font-semibold" style={{ color: color ?? "#1d2d3e" }}>{v}</dd></React.Fragment>)}
+      </dl>}
+      <p className="mx-4 mt-2 rounded-[10px] bg-[#f5f6f7] px-2.5 py-2 text-[12.5px] text-[#556b82]"><b className="text-[#1d2d3e]">Como é calculado:</b> {how}</p>
+      <p className="mx-4 my-2 flex flex-wrap items-center gap-1.5 text-[12.5px] text-[#556b82]"><span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-[12px] font-bold ${TRUST[trust.tone]}`}>{trust.tone === "ok" ? "✓ " : ""}{trust.label}</span>{trust.text}</p>
+      <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-[#eef1f4] px-4 py-2.5 text-[12px] text-[#8396a8]">
+        <span>Fonte: {source}</span><Link href={href} className="font-bold text-[#1f6b4f] hover:underline">{linkLabel} →</Link>
+      </div>
+    </article>
+  );
+}
+
+function ResultCards({ result, data, missing, span, counted }: { result: PlanningResult & { realizedRevenue?: number; forecastRevenue?: number }; data: PlanningData; missing: string[]; span: string; counted: number }) {
+  const peopleMissing = missing.length > 0;
+  const realized = result.realizedRevenue ?? 0;
+  const forecast = result.forecastRevenue ?? 0;
+  const basis = data.currentMonthBasis;
+  const costYear = result.totals.expenses + result.totals.marketing;
+  const peopleYear = result.totals.people + result.totals.proLabore;
+  const fiscal = data.fiscalBasis?.available ? data.fiscalBasis : null;
+  const year = data.year;
+  return (
+    <>
+      {peopleMissing && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#f2d39a] bg-[#fdf1dc] px-4 py-3 text-[13.5px]">
+          <p><b className="text-amber-800">Resultado incompleto.</b> Falta informar {missing.join(" e ")}, então o resultado e o ponto de equilíbrio aparecem <b className="text-amber-800">sem esse custo</b> e estão otimistas.</p>
+          <a href="#custos" className="inline-flex min-h-10 items-center rounded-lg border border-[#d9e1e8] bg-white px-3 text-[12.5px] font-bold text-[#0a6ed1]">Informar agora ↓</a>
+        </div>
+      )}
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+        <ResultKpi title="Receita do ano" period={`${year}${span ? ` · ${span}` : ""}`} value={brlK(result.totals.revenue)}
+          chip={forecast > 0.5 ? { text: "inclui previsão", tone: "pred" } : undefined}
+          rows={[["Realizado", brlK(realized)], ...(forecast > 0.5 ? [[basis ? `Previsto até o fim do mês (hoje é dia ${basis.day})` : "Previsto", `+ ${brlK(forecast)}`, VIOLET] as [string, string, string]] : [])]}
+          how={`meses fechados com ${fiscal ? "as NF-e autorizadas" : "a venda real"}; o mês corrente soma a previsão do que falta pelo ritmo dos pedidos normais${basis && basis.large.count ? ` (${basis.large.count} ${basis.large.count === 1 ? "pedido grande" : "pedidos grandes"} de ${brlK(basis.threshold)} ou mais contam uma vez só)` : ""}, a mesma conta da Central.`}
+          trust={fiscal ? { tone: "ok", label: "Confiável", text: `realizado conferido com ${fiscal.authorizedSales} NF-e` } : { tone: "estimate", label: "Pedidos", text: "sem histórico fiscal importado; usa os pedidos" }}
+          source={fiscal ? "NF-e, pedidos e Mercado Livre" : "pedidos e Mercado Livre"} href="/contabilidade/historico" linkLabel="Conferir notas" />
+        <ResultKpi title="Margem de contribuição" period={`${year} · premissa do planejamento`} value={`${result.marginPercent.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%`}
+          rows={[["Contribuição no ano", brlK(result.totals.contribution)]]}
+          how="custo médio por linha, frete, comissão e imposto de 5% sobre vendas a CNPJ. É mais conservadora que a da Central, que usa o custo de cada venda do mês."
+          trust={{ tone: "estimate", label: "Estimada", text: "premissa, não apuração contábil" }}
+          source={`premissas da versão`} href="/bi?aba=margem" linkLabel="Ver margem" />
+        <ResultKpi title="Pessoas e pró-labore" period={String(year)} value={peopleMissing ? (peopleYear > 0 ? brlK(peopleYear) : "Não cadastrado") : brlK(peopleYear)} valueTone={peopleMissing ? "warn" : undefined}
+          rows={[["Pessoas cadastradas", data.year && result.headcount === 0 && !missing.includes("salários da equipe") ? "0 (confirmado)" : String(result.headcount)], ["Pró-labore por mês", missing.includes("pró-labore") ? "não informado" : brl(result.totals.proLabore / Math.max(1, counted))]]}
+          how={peopleMissing ? "sem esse custo o resultado parece maior do que é. R$ 0 aqui não quer dizer custo zero." : "salário + encargos de cada pessoa a partir do mês de início + pró-labore."}
+          trust={peopleMissing ? { tone: "missing", label: "Faltando", text: `falta ${missing.join(" e ")}` } : { tone: "ok", label: "Informado", text: result.headcount ? `${result.headcount} pessoa(s)` : "sem salários, confirmado" }}
+          source="Assistente · Pessoas" href="#custos" linkLabel="Informar" />
+        <ResultKpi title="Despesas e marketing" period={String(year)} value={brlK(costYear)}
+          how="em cada mês, o maior entre o lançado no Financeiro e o previsto nas premissas."
+          trust={{ tone: "ok", label: "Confiável", text: "lançamentos do Financeiro" }}
+          source="Financeiro + premissas" href="/financeiro/pagar" linkLabel="Ver despesas" />
+        <ResultKpi title="Resultado estimado" period={peopleMissing ? `${year} · antes de pessoas e pró-labore` : String(year)} value={brlK(result.totals.result)}
+          chip={peopleMissing ? { text: "Incompleto", tone: "warn" } : undefined}
+          rows={[["Margem de contribuição", brlK(result.totals.contribution)], ["− Despesas e marketing", brlK(costYear)], ["− Pessoas e pró-labore", peopleMissing ? "falta" : brlK(peopleYear), peopleMissing ? "#92400e" : undefined]]}
+          how="margem de contribuição menos despesas, marketing, pessoas e pró-labore."
+          trust={peopleMissing ? { tone: "missing", label: "Incompleto", text: "vai cair quando a folha for cadastrada" } : { tone: "estimate", label: "Estimado", text: "depende da margem estimada" }}
+          source="cálculo da DRE" href="#dre" linkLabel="Ver DRE" />
+        <ResultKpi title="Ponto de equilíbrio" period="receita mínima por mês" value={brlK(result.breakEvenMonthly)}
+          chip={peopleMissing ? { text: "Incompleto", tone: "warn" } : undefined}
+          how={`custos fixos do mês ÷ margem.${peopleMissing ? " Hoje os custos fixos estão sem a folha, por isso o número está baixo." : ""}`}
+          trust={peopleMissing ? { tone: "missing", label: "Incompleto", text: "sem folha e pró-labore" } : { tone: "estimate", label: "Estimado", text: "depende da margem estimada" }}
+          source="cálculo da DRE" href="#dre" linkLabel="Ver DRE" />
+      </div>
+    </>
+  );
+}
+
+/** Ponte da receita ao resultado (DRE do SAP/Oracle); o custo que falta cadastrar aparece tracejado. */
+function ResultBridge({ result, peopleMissing }: { result: PlanningResult; peopleMissing: boolean }) {
+  const t = result.totals;
+  const variable = t.revenue - t.contribution;
+  const costs = t.expenses + t.marketing;
+  const people = t.people + t.proLabore;
+  const top = Math.max(1, t.revenue);
+  const pct = (v: number) => `${Math.max(0, Math.min(100, (v / top) * 100))}%`;
+  const rows: Array<{ label: string; from: number; to: number; text: string; kind: "total" | "cost" | "missing" | "result" }> = [
+    { label: "Receita do ano", from: 0, to: t.revenue, text: brlK(t.revenue), kind: "total" },
+    { label: "Custos variáveis", from: t.contribution, to: t.revenue, text: `− ${brlK(variable)}`, kind: "cost" },
+    { label: "Contribuição", from: 0, to: t.contribution, text: brlK(t.contribution), kind: "total" },
+    { label: "Despesas e marketing", from: Math.max(0, t.contribution - costs), to: t.contribution, text: `− ${brlK(costs)}`, kind: "cost" },
+    peopleMissing
+      ? { label: "Pessoas e pró-labore", from: 0, to: Math.max(0, t.result), text: "falta", kind: "missing" }
+      : { label: "Pessoas e pró-labore", from: Math.max(0, t.contribution - costs - people), to: Math.max(0, t.contribution - costs), text: `− ${brlK(people)}`, kind: "cost" },
+    { label: peopleMissing ? "Resultado (sem folha)" : "Resultado", from: Math.min(0, t.result), to: Math.max(0, t.result), text: brlK(t.result), kind: "result" },
+  ];
+  const style = (k: string): React.CSSProperties => k === "total" ? { background: "#1f6b4f" } : k === "cost" ? { background: "#c9cec9" } : k === "missing" ? { border: "2px dashed #b26b00", background: "repeating-linear-gradient(135deg,transparent 0 5px,#fdf1dc 5px 10px)" } : { background: result.totals.result >= 0 ? (peopleMissing ? "#d9a91a" : "#1f6b4f") : "#b42318" };
+  return (
+    <section className="rounded-xl border border-[#d9e1e8] bg-white p-4 sm:p-5" aria-label="Da receita ao resultado">
+      <h3 className="text-[16px] font-bold">Da receita ao resultado</h3>
+      <p className="text-[12.5px] text-[#556b82]">Ponte do ano: o que sai da receita até virar resultado.{peopleMissing ? " A faixa tracejada é o custo que ainda falta cadastrar." : ""}</p>
+      <div className="mt-3 grid gap-1.5">
+        {rows.map((r) => (
+          <div key={r.label} className="grid grid-cols-[112px_minmax(0,1fr)_76px] items-center gap-2 text-[12.5px] sm:grid-cols-[170px_minmax(0,1fr)_96px] sm:text-[13px]">
+            <span className="text-[#556b82]">{r.label}</span>
+            <div className="relative h-[22px]"><i className="absolute bottom-0.5 top-0.5 rounded-[5px]" style={{ left: pct(r.from), width: `calc(${pct(r.to)} - ${pct(r.from)})`, minWidth: r.to > r.from || r.kind === "missing" ? 3 : 0, ...style(r.kind) }} /></div>
+            <b className={`text-right ${r.kind === "missing" ? "text-amber-800" : ""}`}>{r.text}</b>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
 }

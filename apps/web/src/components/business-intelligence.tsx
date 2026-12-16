@@ -122,6 +122,14 @@ function CostEditor({ material, onSaved }: { material: Material; onSaved: () => 
 type Tab = "performance" | "resultado" | "plano" | "assistente" | "leitura" | "margem" | "clientes" | "materia" | "vendas" | "caixa" | "operacao";
 const TABS: Array<[Tab, string]> = [["performance", "Performance"], ["resultado", "Resultado projetado"], ["plano", "Plano e metas"], ["assistente", "Assistente de planejamento"], ["leitura", "Leitura"], ["margem", "Margem"], ["clientes", "Clientes"], ["materia", "Matéria-prima"], ["vendas", "Vendas"], ["caixa", "Caixa"], ["operacao", "Operação"]];
 const OVERVIEW_TABS: Tab[] = ["margem", "clientes", "materia"];
+const TAB_LABEL = Object.fromEntries(TABS.map(([key, label]) => [key, key === "assistente" ? "Assistente" : label])) as Record<Tab, string>;
+/** As 11 abas em 4 grupos (padrão SAP: no máximo uma linha de navegação). */
+const TAB_GROUPS: Array<[string, Tab[]]> = [
+  ["Resultado", ["performance", "resultado", "margem"]],
+  ["Planejamento", ["plano", "assistente"]],
+  ["Mercado", ["clientes", "vendas", "leitura"]],
+  ["Operação", ["materia", "operacao", "caixa"]],
+];
 
 export function BusinessIntelligence() {
   const [days, setDays] = useState(90);
@@ -168,8 +176,13 @@ export function BusinessIntelligence() {
       </AnalyticsHero>
 
       <nav className="mt-5 flex flex-wrap gap-2" aria-label="Painéis">
-        {TABS.map(([key, label]) => (
-          <button key={key} type="button" aria-pressed={tab === key} onClick={() => setTab(key)} className={`rounded-xl border px-4 py-2.5 text-sm font-bold ${tab === key ? "border-stone-900 bg-stone-900 text-white" : "border-stone-200 bg-white text-stone-600"}`}>{label}</button>
+        {TAB_GROUPS.map(([group, keys]) => (
+          <div key={group} className="flex flex-wrap items-center gap-1 rounded-2xl border border-stone-200 bg-white p-1.5">
+            <span className="px-1.5 text-[11.5px] font-bold text-stone-400">{group}</span>
+            {keys.map((key) => (
+              <button key={key} type="button" aria-pressed={tab === key} onClick={() => setTab(key)} className={`min-h-9 rounded-xl px-3 py-1.5 text-[13.5px] font-bold ${tab === key ? "bg-stone-900 text-white" : "text-stone-600 hover:bg-stone-100"}`}>{TAB_LABEL[key]}</button>
+            ))}
+          </div>
         ))}
       </nav>
 
