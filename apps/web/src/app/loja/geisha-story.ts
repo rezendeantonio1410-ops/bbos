@@ -12,7 +12,7 @@ export const geishaProduct = {
   notes: "Floral · Jasmim · Frutas vermelhas · Corpo sedoso",
   ...storefrontCommerce("geisha"),
   tone: "#2F4A3A",
-  image: realProductImages.Raro ?? null,
+  image: realProductImages.Geisha ?? null,
   tag: "edição limitada",
   story: {
     promise:
