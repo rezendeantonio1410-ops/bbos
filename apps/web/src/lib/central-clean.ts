@@ -156,3 +156,28 @@ export function cashScenario(weekEnds: number[], weeklySales: number, marginPerc
 export function monthProjection(value: number, dayOfMonth: number, daysInMonth: number) {
   return dayOfMonth > 0 ? (value / dayOfMonth) * daysInMonth : value;
 }
+
+/**
+ * Previsão cautelosa do mês: os pedidos grandes entram uma vez só e o resto do
+ * mês segue o ritmo dos pedidos normais (o que foi feito sem eles ÷ dias corridos).
+ */
+export function cautiousProjection(done: number, large: number, dayOfMonth: number, daysInMonth: number) {
+  if (dayOfMonth <= 0) return done;
+  const normal = Math.max(0, done - Math.max(0, large));
+  return done + (normal / dayOfMonth) * Math.max(0, daysInMonth - dayOfMonth);
+}
+
+/** Selo de confiança do saldo de caixa: extrato com mais de 3 dias fica desatualizado. */
+export function cashFreshness(asOf: string | null, todayIso: string) {
+  if (!asOf) return { tone: "missing" as const, days: null };
+  const days = Math.round((Date.parse(`${todayIso.slice(0, 10)}T12:00:00Z`) - Date.parse(`${asOf.slice(0, 10)}T12:00:00Z`)) / 86_400_000);
+  return { tone: days > 3 ? ("stale" as const) : ("ok" as const), days: Math.max(0, days) };
+}
+
+/** Comparação de dois números do mesmo período: "2,5×" quando dobra ou mais, senão "▲ 12%" / "▼ 8%". */
+export function periodChange(now: number, before: number) {
+  if (before <= 0) return null;
+  const ratio = now / before;
+  if (ratio >= 1.95) return { up: true, text: `${ratio.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}×` };
+  return { up: ratio >= 1, text: `${ratio >= 1 ? "▲" : "▼"} ${Math.abs(Math.round((ratio - 1) * 100))}%` };
+}

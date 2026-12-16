@@ -28,6 +28,9 @@ function badRequest(error: unknown): never {
 }
 
 /** Mês corrente em São Paulo, como AAAA-MM, e o instante em que começou (UTC). */
+/** Pedido a partir deste valor conta como "pedido grande" na previsão do mês. */
+const LARGE_ORDER_BRL = 5000;
+
 function saoPauloMonth(now = new Date()) {
   const local = new Date(now.getTime() - 3 * 3_600_000);
   const year = local.getUTCFullYear();
@@ -361,6 +364,25 @@ export class CommandCenterController {
     const volumeMonths = [...volume.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([key, v]) => ({ key, kg: round1(v.kg), marketplaceKg: round1(v.marketplaceKg), unknownItems: v.unknownItems }));
     const month = saoPauloMonth(now).key;
     const iso = (d: Date) => d.toISOString().slice(0, 10);
+    const prevSameEnd = new Date(Date.UTC(local.getUTCFullYear(), local.getUTCMonth() - 1, Math.min(local.getUTCDate(), new Date(Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), 0)).getUTCDate()) + 1, 3, 0, 0));
+    // Pedidos grandes do mês (não se repetem todo dia): a previsão do mês soma uma vez só.
+    // Café torrado no mesmo período do mês passado (1 até o dia de hoje), para comparar igual com igual.
+    const [largeRows, roastSameRows] = await Promise.all([
+      this.database.$queryRawUnsafe<Array<{ count: number; total: number; kg: number }>>(
+        `SELECT COUNT(*)::int AS count,COALESCE(SUM(o."totalAmount"),0)::float AS total,
+                COALESCE(SUM((SELECT SUM(COALESCE(v."netWeightGrams",0)*i.quantity/1000.0) FROM "SalesOrderItem" i
+                               LEFT JOIN "ProductVariant" v ON v.id=i."productVariantId" WHERE i."salesOrderId"=o.id)),0)::float AS kg
+           FROM "SalesOrder" o JOIN "Customer" c ON c.id=o."customerId"
+          WHERE o."companyId"=$1 AND o."orderType"='COMMERCIAL' AND o.status::text NOT IN ('CANCELLED','DRAFT')
+            AND o."orderedAt">=$2 AND o."totalAmount">=$3 AND ${NOT_INTERNAL}`,
+        actor.companyId, saoPauloMonth(now).start, LARGE_ORDER_BRL,
+      ).catch(() => []),
+      this.database.$queryRawUnsafe<Array<{ kg: number; batches: number }>>(
+        `SELECT COALESCE(SUM(b."roastedOutputKg"),0)::float AS kg,COUNT(*)::int AS batches
+           FROM "ProductionBatch" b WHERE b."companyId"=$1 AND b."completedAt">=$2 AND b."completedAt"<$3`,
+        actor.companyId, previousStart, prevSameEnd,
+      ).catch(() => []),
+    ]);
     const todayIso = iso(local);
     const prevKey = iso(previousStart).slice(0, 7);
     const prevDays = new Date(Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), 0)).getUTCDate();
@@ -380,7 +402,14 @@ export class CommandCenterController {
         groups: monthGroups.map((g) => ({ name: g.name, revenue: Math.round(g.revenue * 100) / 100, orders: g.orders })),
         volumeKg: volumeMonths.find((v) => v.key === month)?.kg ?? 0,
         volumeUnknownItems: volumeMonths.find((v) => v.key === month)?.unknownItems ?? 0,
+        large: {
+          threshold: LARGE_ORDER_BRL,
+          count: Number(largeRows[0]?.count ?? 0),
+          total: Math.round(Number(largeRows[0]?.total ?? 0) * 100) / 100,
+          kg: round1(Number(largeRows[0]?.kg ?? 0)),
+        },
       },
+      roastSamePeriod: { key: prevKey, until: prevUntil, kg: round1(Number(roastSameRows[0]?.kg ?? 0)), batches: Number(roastSameRows[0]?.batches ?? 0) },
       months: monthlySalesGroups(rows, iso(threeMonths).slice(0, 7), todayIso),
       year: {
         key: String(local.getUTCFullYear()),

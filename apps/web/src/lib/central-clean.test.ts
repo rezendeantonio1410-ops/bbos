@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { cashScenario, founderPhotos, goalProgress, groupBars, journeyStations, monthProjection, monthReading, productPhoto, stuckStation, trendLine, type DayGroups } from "./central-clean";
+import { cashFreshness, cautiousProjection, periodChange, cashScenario, founderPhotos, goalProgress, groupBars, journeyStations, monthProjection, monthReading, productPhoto, stuckStation, trendLine, type DayGroups } from "./central-clean";
 
 test("foto do produto pelo nome; sem foto quando não reconhece", () => {
   assert.equal(productPhoto("2× Caramelo Chocolate"), "/brand/products/frontal/caramelo.jpg");
@@ -74,4 +74,26 @@ test("tendência, cenário de caixa e projeção do mês", () => {
   assert.deepEqual(sc.values, [1000, 900, 1800, 1900]);
   assert.equal(cashScenario([1], 2000, null), null);
   assert.equal(monthProjection(2800, 28, 30), 3000);
+});
+
+test("previsão cautelosa soma os pedidos grandes uma vez só", () => {
+  // 42.700 feitos até o dia 15, 19.900 em pedidos grandes: ritmo normal 1.520/dia por mais 16 dias.
+  assert.equal(Math.round(cautiousProjection(42_700, 19_900, 15, 31)), 67_020);
+  assert.equal(Math.round(cautiousProjection(30_000, 0, 15, 30)), 60_000);
+  assert.equal(cautiousProjection(10_000, 20_000, 10, 30), 10_000);
+  assert.equal(cautiousProjection(5_000, 0, 0, 30), 5_000);
+});
+
+test("saldo de caixa fica desatualizado com extrato de mais de 3 dias", () => {
+  assert.deepEqual(cashFreshness("2026-12-15", "2026-12-15"), { tone: "ok", days: 0 });
+  assert.deepEqual(cashFreshness("2026-12-12", "2026-12-15"), { tone: "ok", days: 3 });
+  assert.deepEqual(cashFreshness("2026-12-10", "2026-12-15"), { tone: "stale", days: 5 });
+  assert.deepEqual(cashFreshness(null, "2026-12-15"), { tone: "missing", days: null });
+});
+
+test("comparação do mesmo período", () => {
+  assert.deepEqual(periodChange(341, 137), { up: true, text: "2,5×" });
+  assert.deepEqual(periodChange(110, 100), { up: true, text: "▲ 10%" });
+  assert.deepEqual(periodChange(77, 100), { up: false, text: "▼ 23%" });
+  assert.equal(periodChange(10, 0), null);
 });
