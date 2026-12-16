@@ -19,7 +19,7 @@ import CoffeeLineExplorer from "./CoffeeLineExplorer";
 import MobileStoreMenu from "./MobileStoreMenu";
 import ProductDetails, { type ProductStory } from "./ProductDetails";
 import { alexandreMicrolot } from "./microlots";
-import { geishaProduct } from "./geisha";
+import { geishaProduct } from "./geisha-story";
 import { realProductImages } from "./real-product-images";
 import { storefrontCommerce } from "./storefront-catalog";
 import { loadStorefrontImages } from "@/lib/storefront-images";
