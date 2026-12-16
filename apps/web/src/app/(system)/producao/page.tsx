@@ -12,7 +12,6 @@ import {
   Clock3,
   Factory,
   Flame,
-  Gauge,
   PackageCheck,
   PackageOpen,
   Play,
@@ -37,6 +36,8 @@ import {
 import { loadProductCatalog } from "@/lib/product-catalog-api";
 import { getApiBaseUrl } from "@/lib/api-url";
 import { buildProductionCostInput } from "@/lib/production-cost-input";
+import { LAB, LabButton, LabCard, LabColumns, LabDonut, LabHeader, LabLegend, LabPill, LabTable, LabTabs, LabTile, labRow, labTh } from "@/components/lab-kit";
+import { roastWeeks } from "@/lib/stock-lines";
 
 const brl = new Intl.NumberFormat("pt-BR", {
   style: "currency",
@@ -2597,72 +2598,57 @@ export default function ProductionPage() {
       .catch(() => setOrders([]));
     if (params.get("nova") === "1") setWizard(true);
   }, []);
-  const cards = useMemo(
-    () => [
-      {
-        label: "Planejado hoje",
-        value: `${number.format(summary.plannedTodayKg)} kg`,
-        icon: Target,
-      },
-      {
-        label: "Realizado hoje",
-        value: `${number.format(summary.producedTodayKg)} kg`,
-        icon: PackageCheck,
-      },
-      { label: "OPs abertas", value: String(summary.openOrders), icon: Boxes },
-      {
-        label: "Em andamento",
-        value: String(summary.inProgressOrders),
-        icon: Factory,
-      },
-      {
-        label: "OPs atrasadas",
-        value: String(summary.delayedOrders),
-        icon: Clock3,
-        tone: "danger" as const,
-      },
-      {
-        label: "Eficiência industrial",
-        value:
-          summary.efficiencyPercent == null
-            ? "Sem dados"
-            : `${number.format(summary.efficiencyPercent)}%`,
-        icon: Gauge,
-      },
-      {
-        label: "Perda média de torra",
-        value:
-          summary.averageRoastLossPercent == null
-            ? "Sem dados"
-            : `${number.format(summary.averageRoastLossPercent)}%`,
-        icon: Flame,
-        tone: "warning" as const,
-      },
-      {
-        label: "Custo médio/kg",
-        value:
-          summary.averageRealCostPerKg == null
-            ? "Sem dados"
-            : brl.format(summary.averageRealCostPerKg),
-        icon: CircleDollarSign,
-      },
-      {
-        label: "Produção no mês",
-        value: `${number.format(summary.monthlyProducedKg)} kg`,
-        icon: Scale,
-      },
-      {
-        label: "Meta do mês",
-        value:
-          summary.monthlyTargetKg == null
-            ? "Sem dados"
-            : `${number.format(summary.monthlyTargetKg)} kg`,
-        icon: Target,
-      },
-    ],
-    [summary],
+  const [flow, setFlow] = useState<{ wip?: { reservedKg?: number; availableKg?: number; lots?: number }; finishedGoods?: { units?: number; missingExpiry?: number } }>({});
+  const [orderTab, setOrderTab] = useState<"open" | "planned" | "roasting" | "bulk" | "done" | "all">("open");
+  useEffect(() => {
+    void fetch(`${getApiBaseUrl()}/operations-flow/summary`, { credentials: "include", cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : {}))
+      .then(setFlow)
+      .catch(() => setFlow({}));
+  }, [orders]);
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const allBatches = orders.flatMap((order) => order.batches.map((batch) => ({ batch, order })));
+  const monthBatches = allBatches.filter(({ batch }) => (batch.completedAt || batch.startedAt || "").startsWith(todayIso.slice(0, 7)));
+  const monthOutKg = monthBatches.reduce((sum, { batch }) => sum + batch.roastedOutputKg, 0);
+  const monthInKg = monthBatches.reduce((sum, { batch }) => sum + batch.greenInputKg, 0);
+  const monthLoss = monthInKg > 0 ? (1 - monthOutKg / monthInKg) * 100 : null;
+  const weeks = roastWeeks(
+    allBatches.map(({ batch }) => ({ startedAt: batch.startedAt || batch.completedAt || null, inputKg: batch.greenInputKg, outputKg: batch.roastedOutputKg })),
+    todayIso,
+    7,
   );
-  const monthlyTargetKg = summary.monthlyTargetKg;
+  const suspicious = allBatches.filter(({ batch }) => batch.greenInputKg > 0 && (batch.roastedOutputKg > batch.greenInputKg || batch.lossPercent > 30));
+  const weekLosses = weeks.map((week) => week.lossPercent).filter((value): value is number => value !== null && value >= 0 && value <= 30);
+  const isFullyPacked = (order: ProductionOrderView) => bulkProgress(order).badge?.label === "Toda empacotada";
+  const group = (order: ProductionOrderView): "planned" | "roasting" | "bulk" | "done" | "blocked" =>
+    order.status === "planned" || order.status === "reserved" ? "planned"
+      : order.status === "in-production" ? "roasting"
+      : order.status === "blocked" ? "blocked"
+      : order.status === "completed" || order.status === "cancelled" || isFullyPacked(order) ? "done"
+      : "bulk";
+  const counts = { planned: 0, roasting: 0, bulk: 0, done: 0, blocked: 0 };
+  for (const order of orders) counts[group(order)] += 1;
+  const ordersInTab = (tab: typeof orderTab) =>
+    tab === "all" ? orders : tab === "open" ? orders.filter((order) => ["planned", "roasting", "bulk", "blocked"].includes(group(order))) : orders.filter((order) => group(order) === tab);
+  const visibleOrders = ordersInTab(orderTab);
+  const goToOrders = (tab: typeof orderTab) => {
+    setOrderTab(tab);
+    document.getElementById("ordens")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+  const missingExpiry = flow.finishedGoods?.missingExpiry ?? 0;
+  const freeKg = Number(flow.wip?.availableKg ?? 0);
+  const orderedKg = Number(flow.wip?.reservedKg ?? 0);
+  const lossLine = (() => {
+    const points = weeks.map((week, i) => ({ i, value: week.lossPercent, label: week.label }));
+    const valid = points.filter((p): p is { i: number; value: number; label: string } => p.value !== null);
+    if (!valid.length) return null;
+    const values = valid.map((p) => p.value);
+    const lo = Math.min(...values, 10);
+    const hi = Math.max(...values, 20);
+    const x = (i: number) => 14 + (i * 272) / Math.max(1, weeks.length - 1);
+    const y = (v: number) => 10 + ((hi - v) / (hi - lo || 1)) * 88;
+    return { valid, x, y, avg: monthLoss, lo, hi };
+  })();
   const refreshOrders = async (successMessage?: string) => {
     try {
       const refreshed = await fetchProductionOrders();
@@ -2731,218 +2717,157 @@ export default function ProductionPage() {
     );
   };
   return (
-    <div className="mx-auto max-w-[1480px]">
-      <div className="flex flex-col justify-between gap-5 sm:flex-row sm:items-end">
-        <div>
-          <div className="mb-2 flex items-center gap-2 text-xs font-bold uppercase tracking-[.14em] text-forest-700">
-            <Factory size={14} />
-            Operação industrial
-          </div>
-          <h1 className="font-[var(--font-manrope)] text-3xl font-bold tracking-tight">
-            Produção
-          </h1>
-          <p className="mt-2 text-sm text-stone-500">
-            Da reserva do café verde à entrada do produto acabado
-          </p>
-        </div>
-        <div className="flex gap-2">
-          <Link
-            href="/producao/visao-geral"
-            className="flex items-center justify-center gap-2 rounded-xl border bg-white px-4 py-3 text-xs font-bold text-[#1f6b4f] transition hover:bg-stone-50"
-          >
-            Visão geral
-          </Link>
-          <Link
-            href="/producao/recursos"
-            className="flex items-center justify-center gap-2 rounded-xl border bg-white px-4 py-3 text-xs font-bold text-stone-700 transition hover:bg-stone-50"
-          >
-            <Factory size={15} /> Recursos e Máquinas
-          </Link>
-          <Button
-            onClick={() => setWizard(true)}
-            className="flex items-center justify-center gap-2 px-5 py-3"
-          >
-            <Play size={16} />
-            Iniciar produção
-          </Button>
-        </div>
-      </div>
+    <div className="mx-auto max-w-[1280px] space-y-3 text-[#1d2d3e]">
+      <LabHeader
+        crumb="Torra › Ordens de torra"
+        icon={<Factory size={12} />}
+        title="Produção"
+        actions={
+          <>
+            <LabButton href="/producao/visao-geral">Visão geral</LabButton>
+            <LabButton href="/producao/recursos"><Factory size={13} />Recursos e máquinas</LabButton>
+            <LabButton onClick={() => setWizard(true)} primary><Play size={14} />Iniciar produção</LabButton>
+          </>
+        }
+        kpis={[
+          { label: "Planejado hoje", value: `${number.format(summary.plannedTodayKg)} kg`, note: summary.producedTodayKg > 0 ? `${number.format(summary.producedTodayKg)} kg feitos hoje` : summary.plannedTodayKg > 0 ? "nada torrado ainda" : "nenhuma ordem para hoje", action: "gerar ordem", onClick: () => setWizard(true) },
+          { label: "Torrado no mês", value: `${number.format(monthOutKg)} kg`, note: `${monthBatches.length} torra(s) neste mês`, action: "ver ordens", onClick: () => goToOrders("all"), active: orderTab === "all" },
+          { label: "Perda média", value: monthLoss === null ? "—" : `${number.format(monthLoss)}%`, note: monthLoss === null ? "nenhuma torra no mês" : weekLosses.length ? `semanas: ${number.format(Math.min(...weekLosses))}–${number.format(Math.max(...weekLosses))}%` : "do mês", tone: suspicious.length ? "warn" : undefined, action: suspicious.length ? `${suspicious.length} para conferir` : undefined, onClick: suspicious.length ? () => setSelected(suspicious[0]!.order) : undefined },
+          { label: "Torrado livre", value: `${number.format(freeKg)} kg`, note: orderedKg > 0 ? `${number.format(orderedKg)} kg em pedidos` : "nada em pedidos", action: "ver por linha", href: "/estoque#cafe-torrado" },
+          { label: "Em aberto", value: String(counts.planned + counts.roasting + counts.bulk + counts.blocked), note: counts.blocked ? `${counts.blocked} bloqueada(s)` : counts.roasting ? `${counts.roasting} torrando agora` : "nada travado", tone: counts.blocked ? "bad" : undefined, action: "ver abertas", onClick: () => goToOrders("open"), active: orderTab === "open" },
+          { label: "Validade pendente", value: String(missingExpiry), note: missingExpiry ? "lote(s) sem data" : "todas lançadas", tone: missingExpiry ? "warn" : "good", action: missingExpiry ? "lançar validades" : "ver rastreabilidade", href: "/producao/controle" },
+        ]}
+      />
       {message && (
-        <div className="mt-6 flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800">
+        <div className="flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">
           <span className="flex items-center gap-2">
             <Check size={15} />
             {message}
           </span>
-          <button onClick={() => setMessage("")}>
+          <button onClick={() => setMessage("")} aria-label="Fechar aviso">
             <X size={15} />
           </button>
         </div>
       )}
-      <section className="mt-7 grid overflow-hidden rounded-2xl border bg-white sm:grid-cols-4">
-        {[
-          {
-            label: "1. Gerar ordem",
-            detail: "Escolher produto, volume e lote",
-            icon: Target,
-          },
-          {
-            label: "2. Torrar",
-            detail: "Registrar entrada, saída e perda",
-            icon: Flame,
-          },
-          {
-            label: "3. Empacotar",
-            detail: "Informar pacotes e custos",
-            icon: PackageOpen,
-          },
-          {
-            label: "4. Produto acabado",
-            detail: "Entrada automática no estoque",
-            icon: PackageCheck,
-          },
-        ].map((item) => {
-          const Icon = item.icon;
-          return (
-            <div
-              key={item.label}
-              className="border-b p-4 last:border-b-0 sm:border-b-0 sm:border-r sm:last:border-r-0"
-            >
-              <div className="flex items-center gap-2 text-forest-700">
-                <Icon size={15} />
-                <strong className="text-xs">{item.label}</strong>
-              </div>
-              <p className="mt-2 text-[11px] text-stone-500">{item.detail}</p>
-            </div>
-          );
-        })}
-      </section>
-      <section className="mt-7 grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
-        {cards.map((card) => (
-          <SummaryCard key={card.label} {...card} />
-        ))}
-      </section>
-      <section className="mt-8 grid gap-6 lg:grid-cols-[1.5fr_1fr]">
-        <Card className="p-6">
-          <div className="flex justify-between">
-            <div>
-              <p className="text-xs font-bold uppercase tracking-[.14em] text-forest-700">
-                Meta x realizado
-              </p>
-              <h2 className="mt-1 text-lg font-bold">Produção mensal</h2>
-            </div>
-            <strong>
-              {monthlyTargetKg != null && monthlyTargetKg > 0
-                ? `${number.format((summary.monthlyProducedKg / monthlyTargetKg) * 100)}%`
-                : "Sem dados"}
-            </strong>
-          </div>
-          <div className="mt-6 h-3 overflow-hidden rounded-full bg-stone-100">
-            <div
-              className="h-full rounded-full bg-forest-800"
-              style={{
-                width: `${monthlyTargetKg != null && monthlyTargetKg > 0 ? Math.min(100, (summary.monthlyProducedKg / monthlyTargetKg) * 100) : 0}%`,
-              }}
+
+      <div className="grid gap-3 md:grid-cols-3">
+        <LabCard color={LAB.blue} title="Torrado por semana" sub={`kg de café torrado, últimas ${weeks.length} semanas`}>
+          <LabColumns
+            highlightLast
+            format={(value) => number.format(Math.round(value))}
+            items={weeks.map((week) => ({ label: week.label, value: week.outputKg, title: `Semana de ${week.label}: ${number.format(week.outputKg)} kg em ${week.count} torra(s)` }))}
+          />
+        </LabCard>
+        <LabCard color={LAB.orange} title="Perda de torra" sub="% de peso perdido por semana">
+          {lossLine ? (
+            <svg viewBox="0 0 300 118" className="h-[118px] w-full" role="img" aria-label="Perda de torra por semana">
+              {lossLine.avg !== null && lossLine.avg >= lossLine.lo && lossLine.avg <= lossLine.hi && (
+                <>
+                  <line x1="8" x2="292" y1={lossLine.y(lossLine.avg)} y2={lossLine.y(lossLine.avg)} stroke="#c5cfd8" strokeDasharray="4 3" />
+                  <text x="8" y={lossLine.y(lossLine.avg) + 11} fontSize="9" fill="#556b82">média do mês {number.format(lossLine.avg)}%</text>
+                </>
+              )}
+              <polyline fill="none" stroke={LAB.orange} strokeWidth="2" points={lossLine.valid.map((p) => `${lossLine.x(p.i)},${lossLine.y(p.value)}`).join(" ")} />
+              {lossLine.valid.map((p) => {
+                const bad = p.value < 0 || p.value > 30;
+                return (
+                  <g key={p.i}>
+                    <circle cx={lossLine.x(p.i)} cy={lossLine.y(p.value)} r={bad ? 4 : 3.2} fill={bad ? LAB.red : "#fff"} stroke={bad ? LAB.red : LAB.orange} strokeWidth="2"><title>{`Semana de ${p.label}: ${number.format(p.value)}%`}</title></circle>
+                    <text x={lossLine.x(p.i)} y="116" textAnchor="middle" fontSize="8.5" fill="#556b82">{p.label}</text>
+                  </g>
+                );
+              })}
+            </svg>
+          ) : (
+            <p className="py-8 text-center text-[12px] text-[#556b82]">Sem torras nas últimas semanas.</p>
+          )}
+          {suspicious.length > 0 && (
+            <button type="button" onClick={() => setSelected(suspicious[0]!.order)} className="mt-1 text-left text-[11.5px] font-bold text-[#aa0808] hover:underline">
+              {suspicious.length} torra(s) com peso de saída impossível ({suspicious.slice(0, 2).map(({ order }) => order.code).join(", ")}) · conferir →
+            </button>
+          )}
+        </LabCard>
+        <LabCard color={LAB.green} title="Situação das ordens" sub="Todas as ordens, por etapa">
+          <div className="flex items-center gap-4">
+            <LabDonut parts={[[counts.done, LAB.green], [counts.bulk, LAB.blue], [counts.roasting, LAB.violet], [counts.planned, LAB.orange], [counts.blocked, LAB.red]]} total={orders.length} label={`${orders.length} ordens`} />
+            <LabLegend
+              rows={[
+                { label: "✓ Concluídas / empacotadas", value: counts.done, color: LAB.green, onClick: () => goToOrders("done") },
+                { label: "Torradas, com granel", value: counts.bulk, color: LAB.blue, onClick: () => goToOrders("bulk") },
+                { label: "🔥 Torrando agora", value: counts.roasting, color: LAB.violet, onClick: () => goToOrders("roasting") },
+                { label: "⏳ Planejadas", value: counts.planned, color: LAB.orange, onClick: () => goToOrders("planned") },
+                ...(counts.blocked ? [{ label: "⛔ Bloqueadas", value: counts.blocked, color: LAB.red, onClick: () => goToOrders("open") }] : []),
+              ]}
             />
           </div>
-          <div className="mt-3 flex justify-between text-xs text-stone-500">
-            <span>
-              {number.format(summary.monthlyProducedKg)} kg realizados
-            </span>
-            <span>
-              {summary.monthlyTargetKg == null
-                ? "Sem meta cadastrada"
-                : `${number.format(summary.monthlyTargetKg)} kg meta`}
-            </span>
+        </LabCard>
+      </div>
+
+      <div className="grid gap-3 md:grid-cols-3">
+        <LabTile tone="amber" icon={<Target size={18} />} title="Gerar ordem" text="Escolher produto, volume e lote de café verde." onClick={() => setWizard(true)} />
+        <LabTile tone="sky" icon={<Flame size={18} />} title="Controle e rastreabilidade" text={missingExpiry ? `Lotes de torra e validade · ${missingExpiry} sem data.` : "Lotes de torra, validade e destino de cada pacote."} href="/producao/controle" />
+        <LabTile tone="violet" icon={<Factory size={18} />} title="Recursos e máquinas" text="Torrador, consumo de gás e energia por torra." href="/producao/recursos" />
+      </div>
+
+      <div id="ordens" className="scroll-mt-24">
+        <LabTable title="Ordens de torra">
+          <LabTabs
+            value={orderTab}
+            onChange={setOrderTab}
+            tabs={[
+              { value: "open", label: "Em aberto", count: ordersInTab("open").length },
+              { value: "planned", label: "Planejadas", count: counts.planned },
+              { value: "roasting", label: "Torrando", count: counts.roasting },
+              { value: "bulk", label: "Com granel", count: counts.bulk },
+              { value: "done", label: "Concluídas", count: counts.done },
+              { value: "all", label: "Todas", count: orders.length },
+            ]}
+          />
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[900px] text-[12.5px]">
+              <thead>
+                <tr className={labTh}>
+                  <th className="px-4 py-2 font-bold sm:px-5">Torra</th>
+                  <th className="px-3 py-2 font-bold">Ordem</th>
+                  <th className="px-3 py-2 font-bold">Data</th>
+                  <th className="px-3 py-2 text-right font-bold">Planejado</th>
+                  <th className="px-3 py-2 text-right font-bold">Torrado</th>
+                  <th className="px-3 py-2 text-right font-bold">A granel</th>
+                  <th className="px-3 py-2 text-right font-bold">Perda</th>
+                  <th className="px-3 py-2 font-bold">Situação</th>
+                  <th className="px-3 py-2 font-bold">Responsável</th>
+                </tr>
+              </thead>
+              <tbody>
+                {visibleOrders.map((order) => {
+                  const progress = bulkProgress(order);
+                  const badge = progress.badge ?? status[order.status];
+                  const input = order.batches.reduce((sum, batch) => sum + batch.greenInputKg, 0);
+                  const output = order.batches.reduce((sum, batch) => sum + batch.roastedOutputKg, 0);
+                  const loss = input > 0 ? (1 - output / input) * 100 : null;
+                  const lossBad = loss !== null && (loss < 0 || loss > 30);
+                  return (
+                    <tr key={order.id} className={`${labRow} cursor-pointer`} onClick={() => setSelected(order)}>
+                      <td className="px-4 py-2.5 font-bold sm:px-5">{roastTitle(order)}</td>
+                      <td className="px-3 py-2.5 text-[#556b82]">{order.code}</td>
+                      <td className="px-3 py-2.5">{productionDay(order.plannedAt)}</td>
+                      <td className="px-3 py-2.5 text-right">{number.format(order.plannedQuantity)} kg</td>
+                      <td className="px-3 py-2.5 text-right font-semibold">{order.costs.roastedOutputKg > 0 ? `${number.format(order.costs.roastedOutputKg)} kg` : "—"}</td>
+                      <td className="px-3 py-2.5 text-right">{order.costs.roastedOutputKg > 0 ? `${number.format(progress.bulkKg)} kg` : "—"}</td>
+                      <td className={`px-3 py-2.5 text-right ${lossBad ? "font-bold text-[#aa0808]" : ""}`}>{loss === null ? "—" : `${number.format(loss)}%`}</td>
+                      <td className="px-3 py-2.5"><LabPill tone={badge.tone === "success" ? "ok" : badge.tone === "danger" ? "bad" : badge.tone === "warning" ? "warn" : "neutral"}>{badge.label}</LabPill></td>
+                      <td className="px-3 py-2.5">{order.responsible || "—"}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+            {visibleOrders.length === 0 && (
+              <p className="py-10 text-center text-[12.5px] text-[#556b82]">{orders.length ? "✓ Nenhuma ordem nesta aba." : "Nenhuma ordem ainda. Use “Gerar ordem” para reservar o café verde."}</p>
+            )}
           </div>
-        </Card>
-        <Card className="border-dashed p-6">
-          <p className="text-sm font-bold">Alertas de produção</p>
-          <p className="mt-2 text-xs leading-5 text-stone-500">
-            Sem dados reais de alertas para o período.
-          </p>
-        </Card>
-      </section>
-      <section className="mt-8">
-        <div>
-          <p className="text-xs font-bold uppercase tracking-[.14em] text-forest-700">
-            Ordens de produção
-          </p>
-          <h2 className="mt-1 text-lg font-bold">Fluxo operacional</h2>
-        </div>
-        <div className="mt-4 space-y-3">
-          {!orders.length && (
-            <Card className="border-dashed p-8 text-center">
-              <Factory className="mx-auto text-stone-300" size={24} />
-              <p className="mt-3 text-sm font-semibold">
-                Nenhuma ordem de produção
-              </p>
-              <p className="mt-1 text-xs text-stone-500">
-                Inicie uma produção para reservar o café verde e acompanhar as
-                etapas.
-              </p>
-            </Card>
-          )}
-          {orders.map((order) => (
-            <button
-              key={order.id}
-              onClick={() => setSelected(order)}
-              className="w-full text-left"
-            >
-              <Card className="p-5 transition hover:-translate-y-0.5 hover:shadow-lg">
-                <div className="flex flex-col gap-4 lg:flex-row lg:items-center">
-                  <div className="min-w-56">
-                    <p className="text-base font-bold">{roastTitle(order)}</p>
-                    <div className="mt-1 flex items-center gap-2">
-                      <Badge tone={(bulkProgress(order).badge ?? status[order.status]).tone}>
-                        {(bulkProgress(order).badge ?? status[order.status]).label}
-                      </Badge>
-                      <span className="text-xs text-stone-400">{order.code}</span>
-                    </div>
-                    <p className="mt-1 text-xs text-stone-400">
-                      {order.blendName} • a granel
-                    </p>
-                  </div>
-                  <div className="grid flex-1 grid-cols-2 gap-4 sm:grid-cols-4">
-                    <span>
-                      <small className="text-stone-400">Planejado</small>
-                      <p className="mt-1 text-sm font-bold">
-                        {number.format(order.plannedQuantity)} kg
-                      </p>
-                    </span>
-                    <span>
-                      <small className="text-stone-400">Torrado</small>
-                      <p className="mt-1 text-sm font-bold">
-                        {number.format(order.costs.roastedOutputKg)} kg
-                      </p>
-                      <small className="mt-1 block text-stone-500">
-                        Empacotado: {number.format(bulkProgress(order).packedKg)} kg
-                      </small>
-                      {order.costs.roastedOutputKg > 0 && (
-                        <small className="block text-stone-500">
-                          A granel: {number.format(bulkProgress(order).bulkKg)} kg
-                        </small>
-                      )}
-                    </span>
-                    <span>
-                      <small className="text-stone-400">Responsável</small>
-                      <p className="mt-1 text-sm font-bold">
-                        {order.responsible}
-                      </p>
-                    </span>
-                    <span>
-                      <small className="text-stone-400">Data</small>
-                      <p className="mt-1 text-sm font-bold">
-                        {productionDay(order.plannedAt)}
-                      </p>
-                    </span>
-                  </div>
-                  <ChevronRight size={17} className="text-stone-300" />
-                </div>
-              </Card>
-            </button>
-          ))}
-        </div>
-      </section>
+        </LabTable>
+      </div>
       {wizard && (
         <NewOrderWizard onClose={() => setWizard(false)} onCreate={create} />
       )}

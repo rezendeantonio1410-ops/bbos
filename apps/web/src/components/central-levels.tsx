@@ -376,8 +376,7 @@ function Strategic(props: Parameters<typeof CentralLevels>[0] & { groups: Groups
       <p className="-mt-1 mb-2 px-1 text-right text-[12.5px] text-stone-400">{props.freshness} · dia {month.dayOfMonth} de {month.daysInMonth}</p>
       <div className="grid grid-cols-1 gap-px overflow-hidden rounded-[8px] border border-[#e6e6e3] bg-[#e6e6e3] sm:grid-cols-2 xl:grid-cols-4">
         <AnalyticKpi href="/vendas/visao-geral" linkLabel="Ver vendas" title="Faturamento" period={period} value={compact(revenue)}
-          dark
-          spark={<Spark values={dailyCum} kind="line" color="#f0b98c" title="Faturamento acumulado no mês" />}
+          spark={<Spark values={dailyCum} kind="line" color="#2d7a4c" title="Faturamento acumulado no mês" />}
           delta={moneyDelta(revenue, previous, vsPrev)}
           bullet={goal ? { percent: goal.percent, mark: goal.expected, left: `${goal.percent}% da meta de ${compact(month.goal!)}`, right: `ritmo de hoje ${goal.expected}%`, tone: goal.percent >= goal.expected ? "ok" : "att" } : null}
           rows={[
