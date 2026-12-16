@@ -93,3 +93,14 @@ test("keeps the internal Loja Bispo channel hidden from marketplace operators", 
     false,
   );
 });
+
+test("marketplace orders never count as pending just for being received, and cancelled ones are left out", async () => {
+  const { service, queries } = createService();
+
+  await service.dashboard("company-1", "user-1", "ADMIN");
+
+  const sql = queries.find((query) => query.includes('LEFT JOIN "MarketplaceOrderInbox"')) ?? "";
+  assert.match(sql, /'cancelled','canceled'/);
+  assert.doesNotMatch(sql, /IN \('RECEIVED'/);
+  assert.match(sql, /"importStatus" IN \('ATTENTION','ERROR'\)\)::int AS pending/);
+});

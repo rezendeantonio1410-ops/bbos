@@ -6,6 +6,9 @@ import {
 import { prisma } from "@bbos/database";
 import { randomUUID } from "node:crypto";
 
+/** Pedido cancelado no marketplace (não entra em pedidos, valores nem pendências). */
+const NOT_CANCELLED = `COALESCE(lower(moi.payload->>'status'),'') NOT IN ('cancelled','canceled')`;
+
 @Injectable()
 export class MarketplacesService implements OnModuleDestroy {
   readonly database = prisma;
@@ -26,12 +29,15 @@ export class MarketplacesService implements OnModuleDestroy {
     const marketplaceChannels = await this.database.$queryRawUnsafe<any[]>(
       `SELECT sc.id,sc.code,sc.name,sc."platformCode",sc."connectionStatus",
               sc."externalAccountId",sc."lastSyncedAt",sc."commissionPercent",sc."fixedFee",
-              COUNT(moi.id)::int AS orders,
-              COUNT(moi.id) FILTER (WHERE moi."importStatus" IN ('RECEIVED','READY','ATTENTION','ERROR'))::int AS pending,
-              COALESCE(SUM(moi."grossAmount"),0) AS gross,
-              COALESCE(SUM(moi."feeAmount"),0) AS fees,
-              COALESCE(SUM(moi."freightAmount"),0) AS freight,
-              COUNT(moi.id) FILTER (WHERE moi."importStatus" IN ('ATTENTION','ERROR'))::int AS errors
+              -- Pedido de marketplace sai do estoque do próprio canal (ex.: Full do
+              -- Mercado Livre): o BBOS só registra a venda e nunca a trava por estoque.
+              -- "Pendente" é só o que deu problema na leitura; cancelado não conta.
+              COUNT(moi.id) FILTER (WHERE ${NOT_CANCELLED})::int AS orders,
+              COUNT(moi.id) FILTER (WHERE ${NOT_CANCELLED} AND moi."importStatus" IN ('ATTENTION','ERROR'))::int AS pending,
+              COALESCE(SUM(moi."grossAmount") FILTER (WHERE ${NOT_CANCELLED}),0) AS gross,
+              COALESCE(SUM(moi."feeAmount") FILTER (WHERE ${NOT_CANCELLED}),0) AS fees,
+              COALESCE(SUM(moi."freightAmount") FILTER (WHERE ${NOT_CANCELLED}),0) AS freight,
+              COUNT(moi.id) FILTER (WHERE ${NOT_CANCELLED} AND moi."importStatus" IN ('ATTENTION','ERROR'))::int AS errors
          FROM "SalesChannel" sc
          LEFT JOIN "MarketplaceOrderInbox" moi ON moi."salesChannelId"=sc.id
         WHERE sc."companyId"=$1 AND sc.active=true AND sc."platformCode" IS NOT NULL
