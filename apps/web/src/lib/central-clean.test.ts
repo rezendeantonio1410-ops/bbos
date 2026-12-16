@@ -128,7 +128,7 @@ test("comparação do mesmo período", () => {
 });
 
 test("vendas de hoje sem venda: ontem e a média do mesmo dia da semana", () => {
-  const days = [
+  const days: DayGroups[] = [
     { day: "2026-11-18", groups: { Cafeterias: 1000 } },
     { day: "2026-11-25", groups: { Cafeterias: 2000 } },
     { day: "2026-12-02", groups: { Cafeterias: 1500, "Mercado Livre": 500 } },
