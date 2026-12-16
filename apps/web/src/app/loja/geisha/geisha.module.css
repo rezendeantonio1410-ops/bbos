@@ -81,3 +81,5 @@
 .page>footer{background:#fff;border-top:1px solid #0e191d14}
 .stop ul{list-style:disc}
 @media(max-width:600px){.edition{top:0}}
+.notes{margin:-8px 0 24px;font-family:Georgia,serif;font-style:italic;font-size:17px;color:var(--g-green)}
+.notes small{display:block;font-family:inherit;font-style:normal;font-size:9px;font-weight:850;letter-spacing:.15em;text-transform:uppercase;color:var(--g-gold);margin-bottom:4px}

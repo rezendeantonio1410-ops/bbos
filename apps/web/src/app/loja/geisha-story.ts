@@ -9,7 +9,7 @@ import { storefrontCommerce } from "./storefront-catalog";
 export const geishaProduct = {
   name: "Geisha",
   line: "RAROS",
-  notes: "Floral · Delicado · Poucos quilos",
+  notes: "Floral · Jasmim · Frutas vermelhas · Corpo sedoso",
   ...storefrontCommerce("geisha"),
   tone: "#2F4A3A",
   image: realProductImages.Raro ?? null,
@@ -23,11 +23,13 @@ export const geishaProduct = {
       "Recebemos este lote em 4 de dezembro de 2026 e o tratamos como visita ilustre: torra clara e cada pacote fechado à mão.",
     bestFor: "degustar sem pressa, presentear e celebrar ocasiões especiais",
     brew: "coado (V60, Kalita ou Chemex), com água a cerca de 92 °C",
+    sensoryDescription:
+      "Floral do primeiro ao último gole: o jasmim abre a xícara, acompanha as frutas vermelhas e permanece no final. Corpo sedoso, leve e elegante.",
     sensory: [
-      { label: "Florais", value: 92 },
-      { label: "Doçura", value: 84 },
-      { label: "Acidez", value: 78 },
-      { label: "Corpo", value: 45 },
+      { label: "Floral", value: 95 },
+      { label: "Frutas vermelhas", value: 80 },
+      { label: "Corpo sedoso", value: 65 },
+      { label: "Persistência", value: 90 },
     ],
   } satisfies ProductStory,
 };
@@ -113,6 +115,7 @@ export const geishaStops: GeishaStop[] = [
     paragraphs: [
       "No dia 4 de dezembro de 2026, um lote de apenas alguns quilos desse Geisha desceu de Minas e chegou a Londrina, na Bispo Coffees.",
       "Na nossa torrefação, ele foi tratado como visita ilustre: torra clara e cuidadosa, para não apagar as flores nem o açúcar natural do grão. Cada pacote foi fechado à mão.",
+      "Na xícara, o perfume da floresta continua lá: floral, com jasmim do começo ao fim, frutas vermelhas e um corpo sedoso que desliza devagar.",
       "A sementinha que nasceu numa floresta da Etiópia, ficou esquecida na Costa Rica, virou estrela no Panamá e criou raízes em Minas Gerais agora termina a viagem na sua cozinha.",
     ],
     note: "Quando acabar, acabou. Este lote só volta na próxima safra — e talvez nunca volte igual.",

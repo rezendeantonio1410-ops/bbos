@@ -97,6 +97,10 @@ export default function GeishaPage() {
             </h1>
             <p className={styles.subtitle}>A viagem da sementinha, da Etiópia até Londrina</p>
             <p className={styles.promise}>{geishaProduct.story.promise}</p>
+            <p className={styles.notes}>
+              <small>Na xícara</small>
+              Floral · jasmim do começo ao fim · frutas vermelhas · corpo sedoso
+            </p>
             <div className={styles.facts}>
               {geishaFacts.map((fact) => (
                 <span key={fact.label}>
