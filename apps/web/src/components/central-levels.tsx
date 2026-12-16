@@ -11,12 +11,15 @@ import {
   cashFreshness,
   cashScenario,
   cautiousProjection,
+  closedAverage,
   compact,
   founderPhotos,
   goalProgress,
   groupBars,
   journeyStations,
+  marginTrust,
   monthProjection,
+  pctChange,
   periodChange,
   trendLine,
   type Bar,
@@ -30,7 +33,7 @@ type MonthGroups = { key: string; total: number; groups: Array<{ name: string; r
 export type GroupsData = {
   since: string;
   days: DayGroups[];
-  month: { key: string; total: number; orders: number; previousTotal: number; groups: Array<{ name: string; revenue: number; orders: number }>; volumeKg?: number; volumeUnknownItems?: number; large?: { threshold: number; count: number; total: number; kg: number } };
+  month: { key: string; total: number; orders: number; previousTotal: number; groups: Array<{ name: string; revenue: number; orders: number }>; volumeKg?: number; volumeUnknownItems?: number; large?: { threshold: number; count: number; total: number; kg: number }; previousLarge?: { count: number; total: number } };
   months: MonthGroups[];
   year: { key: string; total: number; months: Array<{ key: string; total: number }>; volumeKg?: number; volumeMonths?: Array<{ key: string; kg: number; marketplaceKg: number; unknownItems: number }> };
   roast: Array<{ key: string; kg: number; green: number; batches: number }>;
@@ -41,7 +44,8 @@ type Level = "all" | "E" | "T" | "O";
 const brl = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
 const brl2 = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
 const kg = (v: number) => `${Math.round(v).toLocaleString("pt-BR")} kg`;
-const k = (v: number) => (Math.abs(v) >= 1000 ? `${(v / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 1 })}k` : String(Math.round(v)));
+/** Valor em R$ mil para eixos e rótulos de gráfico (o título do eixo diz "R$ mil"). */
+const mil = (v: number) => (v / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 1 });
 const card = "rounded-[20px] border border-stone-200 bg-white";
 const label = "text-[12px] font-extrabold uppercase tracking-[.07em] text-stone-500";
 const MONTH_SHORT = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
@@ -68,8 +72,8 @@ export function CentralLevels(props: {
     percent: number | null; coverage: number;
     full?: { contribution: number; missing: string[]; parts: Array<{ key: string; label: string; amount: number | null; note?: string }> } | null;
   };
-  cash: { balance: number | null; asOf: string | null; weeks: ForecastWeek[] | null; minimum: number };
-  week: { green: { days: number | null | undefined; freeKg: number }; receive7: { amount: number; count: number }; pay14: { amount: number; count: number }; overdue: { amount: number; count: number } };
+  cash: { balance: number | null; asOf: string | null; statementBalance?: number | null; weeks: ForecastWeek[] | null; minimum: number };
+  week: { green: { days: number | null | undefined; freeKg: number }; receive14: { amount: number; count: number }; pay14: { amount: number; count: number }; overdue: { amount: number; count: number; oldestDays?: number } };
   journey: { greenDays: number | null | undefined; roastBehindKg: number; late: number };
   canSeeBi: boolean;
   canSetGoal: boolean;
@@ -310,7 +314,10 @@ function Strategic(props: Parameters<typeof CentralLevels>[0] & { groups: Groups
           change={periodChange(revenue, previous)}
           rows={[
             [`Mesmo período de ${prevName}`, previous > 0 ? compact(previous) : "sem dado"],
-            ...(large && large.count > 0 ? [[`${large.count} ${large.count === 1 ? "pedido grande" : "pedidos grandes"}`, `${compact(large.total)} (${pctOf(large.total, revenue)}%)`] as [string, string]] : []),
+            ...(large && large.count > 0 ? [
+              [`${large.count} ${large.count === 1 ? "pedido grande" : "pedidos grandes"} · ${pctOf(large.total, revenue)}%`, compact(large.total)] as [string, string],
+              ["Sem os pedidos grandes", withoutLarge(revenue, large.total, previous, groups?.month.previousLarge?.total ?? 0)] as [string, string],
+            ] : []),
           ]}
           how="pedidos do mês (sem cancelados e rascunhos) + Mercado Livre, do dia 1 até hoje."
           trust={groups ? { tone: "ok", label: "Confiável", text: `${orders ?? 0} pedidos somados, um a um` } : { tone: "missing", label: "Carregando", text: "buscando os pedidos do mês" }}
@@ -321,9 +328,7 @@ function Strategic(props: Parameters<typeof CentralLevels>[0] & { groups: Groups
           unit={margin.full ? compact(margin.full.contribution) : undefined}
           rows={margin.full ? [["Faturamento", compact(revenue)], ["Sobra depois dos custos", compact(margin.full.contribution)]] : []}
           how="faturamento menos café, embalagem, torra, frete, tarifas, comissão e imposto de cada venda, ÷ faturamento."
-          trust={margin.percent === null
-            ? { tone: "missing", label: "Sem dado", text: "sem torra com custo para estas vendas" }
-            : { tone: "estimate", label: "Estimada", text: margin.full?.missing.length ? `falta ${margin.full.missing.join(", ").toLowerCase()}` : `${margin.coverage}% das vendas com custo de torra; o resto usa custo médio` }}
+          trust={marginTrust(margin.percent, margin.coverage, margin.full?.missing ?? [])}
           calc={marginParts.length ? marginParts.map((p) => [p.label, p.amount === null ? (p.note ?? "sem dado") : brl.format(p.amount)] as [string, string, boolean?]).concat(margin.full ? [["Contribuição", `${compact(margin.full.contribution)} · ${Math.round(margin.percent ?? 0)}%`, true] as [string, string, boolean]] : []) : undefined}
           source="custos das torras e das vendas" />
         <AnalyticKpi href="/producao" linkLabel="Ver torras" title="Café torrado" period={period} value={roastNow ? kg(roastNow.kg) : "0 kg"}
@@ -335,7 +340,9 @@ function Strategic(props: Parameters<typeof CentralLevels>[0] & { groups: Groups
           source="Produção · torras" />
         <AnalyticKpi href="/financeiro/visao-geral" linkLabel="Ver fluxo de caixa" title="Caixa disponível" period={`Hoje · ${ddmm(todayIso)}`}
           value={cash.balance === null ? "—" : compact(cash.balance)}
-          rows={cash.asOf ? [["Saldo do extrato Itaú", ddmm(cash.asOf)], ["+ lançamentos depois", "incluídos"]] : []}
+          rows={cash.asOf ? (cash.balance !== null && cash.statementBalance !== null && cash.statementBalance !== undefined
+            ? [[`Saldo do extrato Itaú ${ddmm(cash.asOf)}`, compact(cash.statementBalance)], ["Lançamentos depois do extrato", signedCompact(cash.balance - cash.statementBalance)]]
+            : [["Saldo do extrato Itaú", ddmm(cash.asOf)]]) : []}
           how="último extrato importado + entradas e saídas lançadas depois dele."
           trust={fresh.tone === "missing" ? { tone: "missing", label: "Sem extrato", text: "importe o extrato do Itaú" }
             : fresh.tone === "stale" ? { tone: "stale", label: "Desatualizado", text: `extrato de ${fresh.days} dias atrás; importe o de hoje` }
@@ -350,6 +357,14 @@ function Strategic(props: Parameters<typeof CentralLevels>[0] & { groups: Groups
     </>
   );
 }
+
+/** "R$ 22,8 mil · +192%": o mês sem os pedidos grandes, comparado com o mesmo período também sem eles. */
+function withoutLarge(revenue: number, large: number, previous: number, previousLarge: number) {
+  const now = Math.max(0, revenue - large);
+  const change = pctChange(now, Math.max(0, previous - previousLarge));
+  return change ? `${compact(now)} · ${change}` : compact(now);
+}
+const signedCompact = (n: number) => (Math.abs(n) < 0.5 ? "R$ 0" : `${n > 0 ? "+" : "−"}${compact(Math.abs(n))}`);
 
 const kgFmt = (n: number) => `${n.toLocaleString("pt-BR", { maximumFractionDigits: n < 100 ? 1 : 0 })} kg`;
 
@@ -581,8 +596,9 @@ function CashFlow({ cash, weeklySales, marginPercent }: { cash: Parameters<typeo
         <span><i className="mr-1.5 inline-block h-[3px] w-4 rounded align-middle" style={{ background: "repeating-linear-gradient(90deg,#8a908d 0 4px,transparent 4px 7px)" }} />tendência do saldo</span>
         {sc && <span><i className="mr-1.5 inline-block h-[3px] w-4 rounded align-middle" style={{ background: "repeating-linear-gradient(90deg,#1f6b4f 0 6px,transparent 6px 9px)" }} />cenário: vendas no ritmo do mês</span>}
       </div>
-      <svg viewBox={`0 0 ${W} ${H}`} className="mt-1 block h-auto w-full" onMouseLeave={() => setHover(null)} role="img" aria-label="Fluxo de caixa semana a semana">
-        {ticks.map((t) => <g key={t}><line x1={L} x2={W} y1={yy(t)} y2={yy(t)} stroke={t === 0 ? "#9aa09d" : "#eceeed"} /><text x={L - 6} y={yy(t) + 4} textAnchor="end" fontSize="11" fill="#8a908d">{k(t)}</text></g>)}
+      <svg viewBox={`0 0 ${W} ${H}`} className="mt-1 block h-auto w-full" onMouseLeave={() => setHover(null)} role="img" aria-label="Fluxo de caixa semana a semana, em R$ mil">
+        <text x={L + 2} y={10} fontSize="10.5" fill="#8a908d">R$ mil</text>
+        {ticks.map((t) => <g key={t}><line x1={L} x2={W} y1={yy(t)} y2={yy(t)} stroke={t === 0 ? "#9aa09d" : "#eceeed"} /><text x={L - 6} y={yy(t) + 4} textAnchor="end" fontSize="11" fill="#8a908d">{mil(t)}</text></g>)}
         {S.map((w, i) => {
           const cx = xAt(i), bwid = bw * 0.26;
           return (
@@ -663,35 +679,44 @@ function Commercial({ data }: { data: GroupsData }) {
   const today = new Date(Date.now() - 3 * 3_600_000).toISOString().slice(0, 10);
   const bars: Bar[] = groupBars(data.days, mode, data.since, today);
   const tot = bars.map((b) => b.total);
-  const tr = trendLine(tot);
+  // Referência: média dos períodos fechados (o período em andamento fica de fora e aparece hachurado).
+  const ref = closedAverage(bars, mode === "weeks" ? 4 : 13);
+  const current = bars[bars.length - 1];
   const W = 720, H = 250, L = 36, B = 22, T = 18, n = bars.length, bw = (W - L - 8) / n;
-  const max = Math.max(1, ...tot, tr.at(n - 1)) * 1.1;
+  const max = Math.max(1, ...tot, ref?.average ?? 0) * 1.1;
   const yy = (v: number) => H - B - (Math.max(0, v) / max) * (H - B - T);
   const step = max > 12000 ? 5000 : max > 6000 ? 2000 : max > 2500 ? 1000 : 500;
   const ticks: number[] = [];
   for (let t = 0; t <= max; t += step) ticks.push(t);
-  const cx = (i: number) => L + i * bw + bw / 2;
+  const unit = mode === "weeks" ? "semana" : "dia";
   return (
     <div ref={box} className={`${card} relative p-4`}>
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div><h3 className="text-[16px] font-bold">Desempenho comercial</h3><p className="text-[13px] text-stone-500">{mode === "weeks" ? "as últimas 8 semanas" : "os últimos 14 dias"} · passe o mouse para ver por grupo</p></div>
         <div className="inline-flex rounded-[10px] bg-stone-100 p-[3px]">{(["weeks", "days"] as const).map((m) => <button key={m} type="button" onClick={() => setMode(m)} className={`rounded-lg px-2.5 py-1 text-[12.5px] font-bold ${mode === m ? "bg-white shadow-sm" : "text-stone-500"}`}>{m === "weeks" ? "8 semanas" : "14 dias"}</button>)}</div>
       </div>
-      <p className="mt-2 rounded-xl bg-stone-50 px-3 py-2 text-[13px] text-stone-700"><b>Tendência:</b> {tr.slope >= 0 ? "alta" : "queda"} média de <b>{brl.format(Math.abs(tr.slope))} por {mode === "weeks" ? "semana" : "dia"}</b> {mode === "weeks" ? "nas últimas 8 semanas" : "nos últimos 14 dias"}.</p>
-      <svg viewBox={`0 0 ${W} ${H}`} className="mt-1.5 block h-auto w-full" onMouseLeave={() => setHover(null)} role="img" aria-label="Vendas por período com tendência">
-        {ticks.map((t) => <g key={t}><line x1={L} x2={W} y1={yy(t)} y2={yy(t)} stroke="#eceeed" /><text x={L - 6} y={yy(t) + 4} textAnchor="end" fontSize="11" fill="#8a908d">{k(t)}</text></g>)}
+      {ref && (
+        <p className="mt-2 rounded-xl bg-stone-50 px-3 py-2 text-[13px] text-stone-700">
+          Média {mode === "weeks" ? `das últimas ${ref.count} semanas fechadas` : `dos últimos ${ref.count} dias`}: <b>{brl.format(ref.average)} por {unit}</b>.
+          {current?.partial && <> {mode === "weeks" ? "A semana atual" : "Hoje"} já tem <b>{brl.format(current.total)}</b>{mode === "weeks" ? ` em ${current.days} ${current.days === 1 ? "dia" : "dias"}` : " até agora"}{current.total >= ref.average ? ", acima da média" : ""}.</>}
+        </p>
+      )}
+      <svg viewBox={`0 0 ${W} ${H}`} className="mt-1.5 block h-auto w-full" onMouseLeave={() => setHover(null)} role="img" aria-label={`Vendas por ${unit}, em R$ mil, com a média dos períodos fechados`}>
+        <defs><pattern id="cc-partial" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="7" height="7" fill="#a98468" /><rect width="3.5" height="7" fill="#6b4226" /></pattern></defs>
+        <text x={L + 2} y={10} fontSize="10.5" fill="#8a908d">R$ mil</text>
+        {ticks.map((t) => <g key={t}><line x1={L} x2={W} y1={yy(t)} y2={yy(t)} stroke="#eceeed" /><text x={L - 6} y={yy(t) + 4} textAnchor="end" fontSize="11" fill="#8a908d">{mil(t)}</text></g>)}
         {bars.map((b, i) => {
           const x = L + i * bw + bw * 0.18, w = bw * 0.64, h = yy(0) - yy(b.total);
           return (
             <g key={b.label}>
-              {b.total > 0 && (h > 4 ? <path d={`M${x} ${yy(0)} V${yy(b.total) + 4} q0 -4 4 -4 H${x + w - 4} q4 0 4 4 V${yy(0)} Z`} fill={i === n - 1 ? "#6b4226" : "#c9b3a0"} /> : <rect x={x} y={yy(0) - Math.max(1, h)} width={w} height={Math.max(1, h)} fill="#c9b3a0" />)}
-              {b.total > 0 && <text x={x + w / 2} y={yy(b.total) - 5} textAnchor="middle" fontSize="11" fontWeight="700" fill="#3d4441">{k(b.total)}</text>}
+              {b.total > 0 && (h > 4 ? <path d={`M${x} ${yy(0)} V${yy(b.total) + 4} q0 -4 4 -4 H${x + w - 4} q4 0 4 4 V${yy(0)} Z`} fill={b.partial ? "url(#cc-partial)" : "#c9b3a0"} /> : <rect x={x} y={yy(0) - Math.max(1, h)} width={w} height={Math.max(1, h)} fill="#c9b3a0" />)}
+              {b.total > 0 && <text x={x + w / 2} y={yy(b.total) - 5} textAnchor="middle" fontSize="11" fontWeight="700" fill="#3d4441">{mil(b.total)}</text>}
               <text x={x + w / 2} y={H - 6} textAnchor="middle" fontSize="10.5" fill="#8a908d">{b.label}</text>
               <rect x={L + i * bw} y={T} width={bw} height={H - B - T} fill="transparent" onMouseMove={(e) => { const r = box.current!.getBoundingClientRect(); setHover({ i, x: e.clientX - r.left, y: e.clientY - r.top }); }} />
             </g>
           );
         })}
-        <line x1={cx(0)} y1={yy(tr.at(0))} x2={cx(n - 1)} y2={yy(tr.at(n - 1))} stroke="#111413" strokeWidth="2" strokeDasharray="6 4" opacity=".75" />
+        {ref && <line x1={L} y1={yy(ref.average)} x2={W} y2={yy(ref.average)} stroke="#111413" strokeWidth="1.5" strokeDasharray="6 4" opacity=".7" />}
       </svg>
       {hover && bars[hover.i] && (
         <div className="pointer-events-none absolute z-10 rounded-[10px] bg-stone-900 px-2.5 py-2 text-[12.5px] text-white" style={{ left: hover.x > (box.current?.clientWidth ?? 600) - 240 ? hover.x - 240 : hover.x + 14, top: hover.y - 20 }}>
@@ -701,9 +726,9 @@ function Commercial({ data }: { data: GroupsData }) {
         </div>
       )}
       <div className="mt-1 flex flex-wrap gap-x-3.5 text-[12.5px] text-stone-600">
-        <span><i className="mr-1.5 inline-block size-2.5 rounded-[3px] align-[-1px] bg-[#c9b3a0]" />vendas do período</span>
-        <span><i className="mr-1.5 inline-block size-2.5 rounded-[3px] align-[-1px] bg-[#6b4226]" />período atual</span>
-        <span><i className="mr-1.5 inline-block h-[3px] w-4 rounded align-middle" style={{ background: "repeating-linear-gradient(90deg,#111413 0 6px,transparent 6px 10px)" }} />tendência</span>
+        <span><i className="mr-1.5 inline-block size-2.5 rounded-[3px] align-[-1px] bg-[#c9b3a0]" />{mode === "weeks" ? "semana fechada" : "dia fechado"}</span>
+        <span><i className="mr-1.5 inline-block size-2.5 rounded-[3px] align-[-1px]" style={{ background: "repeating-linear-gradient(135deg,#6b4226 0 2.5px,#a98468 2.5px 5px)" }} />{mode === "weeks" ? `semana atual · parcial (${current?.days ?? 0} de 7 dias)` : "hoje · até agora"}</span>
+        <span><i className="mr-1.5 inline-block h-[3px] w-4 rounded align-middle" style={{ background: "repeating-linear-gradient(90deg,#111413 0 6px,transparent 6px 10px)" }} />média dos fechados</span>
         <Link href="/vendas/visao-geral" className="ml-auto font-bold text-[#1f6b4f]">Visão geral de vendas ›</Link>
       </div>
     </div>
@@ -716,16 +741,22 @@ function ThisWeek({ week }: { week: Parameters<typeof CentralLevels>[0]["week"] 
     {
       href: "/cafe-verde/visao-geral", title: "Café verde",
       detail: `${kg(week.green.freeKg)} livres${g !== null && g !== undefined ? ` · dura cerca de ${g} dias no ritmo atual` : ""}`,
-      pill: g === null || g === undefined ? "—" : `~${g} dias`, tone: g === null || g === undefined ? "gray" : g < 15 ? "red" : g < 45 ? "amb" : "ok",
+      // Vermelho só quando trava a torra (acaba em até 3 dias); antes disso é atenção.
+      pill: g === null || g === undefined ? "—" : `~${g} dias`, tone: g === null || g === undefined ? "gray" : g <= 3 ? "red" : g < 45 ? "amb" : "ok",
     },
-    { href: "/financeiro/receber", title: "A receber nos próximos 7 dias", detail: `${week.receive7.count} ${week.receive7.count === 1 ? "título" : "títulos"}`, pill: brl.format(week.receive7.amount), tone: "gray" },
-    { href: "/financeiro/pagar", title: "A pagar nos próximos 14 dias", detail: `${week.pay14.count} ${week.pay14.count === 1 ? "conta" : "contas"}, com as despesas fixas`, pill: brl.format(week.pay14.amount), tone: week.pay14.amount > 0 ? "amb" : "ok" },
-    { href: "/financeiro/receber", title: "Vencidos a receber", detail: week.overdue.count ? `${week.overdue.count} ${week.overdue.count === 1 ? "título" : "títulos"} em atraso` : "nenhum título em atraso", pill: week.overdue.count ? brl.format(week.overdue.amount) : "nada", tone: week.overdue.count ? "red" : "ok" },
+    { href: "/financeiro/receber", title: "Entra: a receber em 14 dias", detail: `${week.receive14.count} ${week.receive14.count === 1 ? "título" : "títulos"}`, pill: brl.format(week.receive14.amount), tone: "gray" },
+    { href: "/financeiro/pagar", title: "Sai: a pagar em 14 dias", detail: `${week.pay14.count} ${week.pay14.count === 1 ? "conta" : "contas"}, com as despesas fixas`, pill: brl.format(week.pay14.amount), tone: "gray" },
+    {
+      href: "/financeiro/receber", title: "Vencidos a receber",
+      detail: week.overdue.count ? `${week.overdue.count} ${week.overdue.count === 1 ? "título" : "títulos"}${week.overdue.oldestDays ? ` · o mais antigo há ${week.overdue.oldestDays} ${week.overdue.oldestDays === 1 ? "dia" : "dias"}` : ""}` : "nenhum título em atraso",
+      pill: week.overdue.count ? brl.format(week.overdue.amount) : "nada", tone: week.overdue.count ? "amb" : "ok",
+    },
   ];
+  const net = week.receive14.amount - week.pay14.amount;
   const TONE = { amb: "bg-amber-50 text-amber-800", ok: "bg-[#e5f2eb] text-[#1f6b4f]", gray: "bg-stone-100 text-stone-700", red: "bg-red-50 text-red-700" };
   return (
     <div className={`${card} px-4 py-1.5`}>
-      <p className={`${label} pb-1 pt-3`}>Na semana</p>
+      <p className={`${label} pb-1 pt-3`}>Próximos 14 dias</p>
       {items.map((it, i) => (
         <Link key={it.title} href={it.href} className={`grid grid-cols-[1fr_auto_12px] items-center gap-3 py-3 hover:bg-stone-50 ${i ? "border-t border-stone-100" : ""}`}>
           <div><b className="text-[14.5px]">{it.title}</b><p className="text-[12.5px] text-stone-500">{it.detail}</p></div>
@@ -733,6 +764,10 @@ function ThisWeek({ week }: { week: Parameters<typeof CentralLevels>[0]["week"] 
           <span className="text-stone-400" aria-hidden>›</span>
         </Link>
       ))}
+      <p className="mb-3 mt-1 rounded-xl bg-stone-50 px-3 py-2 text-[13px] text-stone-700">
+        Saldo dos 14 dias (entra − sai): <b className={net < 0 ? "text-amber-800" : "text-[#1f6b4f]"}>{net < 0 ? "−" : "+"}{brl.format(Math.abs(net))}</b>.
+        {week.overdue.amount > 0 && <> Se os vencidos forem cobrados: <b>{net + week.overdue.amount < 0 ? "−" : "+"}{brl.format(Math.abs(net + week.overdue.amount))}</b>.</>}
+      </p>
     </div>
   );
 }

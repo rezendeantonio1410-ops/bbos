@@ -86,6 +86,9 @@ export function receivableSnapshot(lines: CashFlowLine[], today: Date = new Date
     overdueCount: overdueLines.length,
     next14: sum((line) => { const d = daysUntil(line.dueDate, today); return d >= 0 && d <= 14; }),
     oldestOverdueDays: overdueLines.reduce((max, line) => Math.max(max, -daysUntil(line.dueDate, today)), 0),
+    /** Os vencidos do maior para o menor: a mesma lista na Central inteira. */
+    overdueLines: [...overdueLines].sort((a, b) => b.amount - a.amount),
+    next14Count: receivables.filter((line) => { const d = daysUntil(line.dueDate, today); return d >= 0 && d <= 14; }).length,
   };
 }
 

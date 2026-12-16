@@ -27,7 +27,8 @@ export function journeyStations(input: { greenDays: number | null | undefined; r
   const g = input.greenDays;
   const green: Station = g === null || g === undefined
     ? { key: "green", label: "Café verde", status: "sem leitura", tone: "ok", href: "/estoque" }
-    : g < 15
+    // Vermelho só quando trava a torra (acaba em até 3 dias), a mesma regra da lista "Próximos 14 dias".
+    : g <= 3
       ? { key: "green", label: "Café verde", status: "acabando", tone: "bad", href: "/cafe-verde/visao-geral" }
       : g < 45
         ? { key: "green", label: "Café verde", status: "comprar logo", tone: "warn", href: "/cafe-verde/visao-geral" }
@@ -75,7 +76,7 @@ export const GROUP_SHORT: Record<string, string> = {
 };
 
 export type DayGroups = { day: string; groups: Record<string, number> };
-export type Bar = { label: string; title: string; values: Record<string, number>; total: number };
+export type Bar = { label: string; title: string; values: Record<string, number>; total: number; days: number; partial: boolean };
 
 const ddmm = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
 const addDays = (iso: string, n: number) => new Date(Date.parse(`${iso}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
@@ -91,14 +92,16 @@ export function groupBars(days: DayGroups[], mode: "weeks" | "days", since: stri
   if (mode === "weeks") {
     return Array.from({ length: 8 }, (_, w) => {
       const start = addDays(since, w * 7);
-      const { values, total } = sum(Array.from({ length: 7 }, (_, k) => addDays(start, k)).filter((d) => d <= today));
-      return { label: ddmm(start), title: `semana de ${ddmm(start)}${w === 7 ? " (até hoje)" : ""}`, values, total };
+      const counted = Array.from({ length: 7 }, (_, k) => addDays(start, k)).filter((d) => d <= today);
+      const { values, total } = sum(counted);
+      const partial = counted.length < 7;
+      return { label: ddmm(start), title: `semana de ${ddmm(start)}${partial ? ` (parcial · ${counted.length} de 7 dias)` : ""}`, values, total, days: counted.length, partial };
     });
   }
   return Array.from({ length: 14 }, (_, k) => {
     const d = addDays(today, k - 13);
     const { values, total } = sum([d]);
-    return { label: ddmm(d), title: ddmm(d), values, total };
+    return { label: ddmm(d), title: d === today ? `${ddmm(d)} (hoje, até agora)` : ddmm(d), values, total, days: 1, partial: d === today };
   });
 }
 
@@ -180,4 +183,32 @@ export function periodChange(now: number, before: number) {
   const ratio = now / before;
   if (ratio >= 1.95) return { up: true, text: `${ratio.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}×` };
   return { up: ratio >= 1, text: `${ratio >= 1 ? "▲" : "▼"} ${Math.abs(Math.round((ratio - 1) * 100))}%` };
+}
+
+/**
+ * Referência honesta do gráfico de vendas: a média dos últimos períodos FECHADOS
+ * (4 semanas ou 13 dias). O período em andamento não entra, porque ainda não terminou.
+ */
+export function closedAverage(bars: Bar[], take: number) {
+  const closed = bars.filter((b) => !b.partial).slice(-take);
+  if (!closed.length) return null;
+  return { average: closed.reduce((s, b) => s + b.total, 0) / closed.length, count: closed.length };
+}
+
+/**
+ * Selo da margem: confiável quando quase todas as vendas têm custo de torra
+ * (95% ou mais) e não falta nenhum custo; senão, estimada e diz o que falta.
+ */
+export function marginTrust(percent: number | null, coverage: number, missing: string[] = []) {
+  if (percent === null) return { tone: "missing" as const, label: "Sem dado", text: "sem torra com custo para estas vendas" };
+  if (missing.length) return { tone: "estimate" as const, label: "Estimada", text: `falta ${missing.join(", ").toLowerCase()}` };
+  if (coverage >= 95) return { tone: "ok" as const, label: "Confiável", text: `${Math.round(coverage)}% das vendas com custo de torra` };
+  return { tone: "estimate" as const, label: "Estimada", text: `${Math.round(coverage)}% das vendas com custo de torra; o resto usa custo médio` };
+}
+
+/** Variação em % entre dois valores do mesmo período ("+192%"); null sem base. */
+export function pctChange(now: number, before: number) {
+  if (!(before > 0)) return null;
+  const p = Math.round((now / before - 1) * 100);
+  return `${p >= 0 ? "+" : "−"}${Math.abs(p).toLocaleString("pt-BR")}%`;
 }

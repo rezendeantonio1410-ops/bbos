@@ -58,7 +58,13 @@ const lines = [
 ];
 
 test("receivables and the next 14 days of cash", () => {
-  assert.deepEqual(receivableSnapshot(lines, clock), { total: 7096, overdue: 2790, overdueCount: 2, next14: 3970, oldestOverdueDays: 3 });
+  const snap = receivableSnapshot(lines, clock);
+  const { overdueLines, ...totals } = snap;
+  assert.deepEqual(totals, { total: 7096, overdue: 2790, overdueCount: 2, next14: 3970, oldestOverdueDays: 3, next14Count: 2 });
+  // Os vencidos vêm do maior para o menor, e só títulos a receber (a mesma conta em toda a Central).
+  assert.deepEqual(overdueLines.map((l) => l.amount), [2070, 720]);
+  const withMarketplace = [...lines, line("MARKETPLACE", "2026-11-20T12:00:00Z", 130)];
+  assert.equal(receivableSnapshot(withMarketplace, clock).overdue, 2790);
   assert.deepEqual(cashNext14(lines, clock), { inflow: 3970, outflow: 500, net: 3470 });
 });
 
