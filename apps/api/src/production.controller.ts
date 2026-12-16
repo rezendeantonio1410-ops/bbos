@@ -448,6 +448,8 @@ export class ProductionController {
       origin: lot.origin,
       harvest: lot.harvest,
       variety: lot.variety,
+      qualityScore: lot.qualityScore === null ? null : Number(lot.qualityScore),
+      intendedLines: lot.intendedLines,
       availableQuantityKg: Number(lot.currentWeightKg),
       reservedQuantityKg: Number(lot.reservedWeightKg),
       realCostPerKg:

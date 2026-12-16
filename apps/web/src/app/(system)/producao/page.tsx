@@ -1,17 +1,19 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import {
   AlertTriangle,
   Boxes,
   Check,
+  ChevronDown,
   ChevronRight,
   CircleDollarSign,
   Clock3,
   Factory,
   Flame,
+  Info,
   PackageCheck,
   PackageOpen,
   Play,
@@ -427,6 +429,83 @@ function SummaryCard({
   );
 }
 
+type AvailableLot = {
+  id: string;
+  code: string;
+  origin: string;
+  variety?: string | null;
+  qualityScore?: number | null;
+  intendedLines?: string[];
+  availableQuantityKg: number;
+  realCostPerKg: number;
+  supplier: string;
+  warehouse: string;
+};
+
+/** Rendimento médio da torra usado na previsão (perda de 15,5%). */
+const ROAST_YIELD = 0.845;
+const localIsoDate = (value: Date) => {
+  const shifted = new Date(value.getTime() - value.getTimezoneOffset() * 60_000);
+  return shifted.toISOString().slice(0, 10);
+};
+const addDays = (days: number) => {
+  const value = new Date();
+  value.setDate(value.getDate() + days);
+  return value;
+};
+const nextMonday = () => {
+  const value = new Date();
+  value.setDate(value.getDate() + (((8 - value.getDay()) % 7) || 7));
+  return value;
+};
+const weekdayDate = (iso: string) => {
+  const [year, month, day] = iso.split("-").map(Number);
+  if (!year || !month || !day) return "—";
+  return new Date(year, month - 1, day).toLocaleDateString("pt-BR", { weekday: "short", day: "2-digit", month: "2-digit" }).replace(".", "");
+};
+const VARIETY_LABEL = (value?: string | null) =>
+  value ? value.replace(/_/g, " ").toLocaleLowerCase("pt-BR").replace(/(^|\s)\S/g, (char) => char.toLocaleUpperCase("pt-BR")) : "";
+
+const opInput = "h-10 w-full rounded-lg border border-[#8396a8] bg-white px-3 text-[14px] font-medium text-[#1d2d3e] outline-none focus:border-[#0a6ed1] focus:ring-2 focus:ring-[#0a6ed1]/25 disabled:border-[#d9e1e8] disabled:bg-[#f7f9fb]";
+const opChip = (on: boolean) =>
+  `rounded-md border px-2.5 py-1 text-[12px] font-medium ${on ? "border-[#0a6ed1] bg-[#e8f1fb] text-[#0a6ed1]" : "border-[#d9e1e8] text-[#556b82] hover:border-[#8396a8]"}`;
+
+function OpSelect({ label, help, value, onChange, children, disabled }: { label: string; help?: string; value: string; onChange: (value: string) => void; children: ReactNode; disabled?: boolean }) {
+  return (
+    <label className="block text-[12.5px] font-semibold text-[#1d2d3e]">
+      {label} <span className="text-[#aa0808]">*</span>
+      <span className="relative mt-1.5 block">
+        <select value={value} onChange={(event) => onChange(event.target.value)} disabled={disabled} className={`${opInput} appearance-none pr-9`}>
+          {children}
+        </select>
+        <ChevronDown size={16} className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[#556b82]" />
+      </span>
+      {help && <span className="mt-1.5 block text-[12px] font-normal text-[#556b82]">{help}</span>}
+    </label>
+  );
+}
+
+function OpSection({ index, done, title, sub, children }: { index: number; done: boolean; title: string; sub: string; children: ReactNode }) {
+  return (
+    <section className="rounded-xl border border-[#d9e1e8] bg-white">
+      <header className="flex items-center gap-3 border-b border-[#d9e1e8] px-4 py-3.5 sm:px-5">
+        <span aria-hidden className={`grid size-[26px] shrink-0 place-items-center rounded-full text-[12px] font-semibold text-white ${done ? "bg-[#256f3a]" : "bg-[#1d2d3e]"}`}>
+          {done ? <Check size={14} strokeWidth={3} /> : index}
+        </span>
+        <div>
+          <h3 className="text-[16px] font-semibold">{title}</h3>
+          <p className="text-[12.5px] text-[#556b82]">{sub}</p>
+        </div>
+      </header>
+      <div className="p-4 sm:p-5">{children}</div>
+    </section>
+  );
+}
+
+/**
+ * Nova ordem de torra numa página só, de cima para baixo: o que torrar,
+ * quanto e quando, e o café verde usado. O resumo ao lado mostra o que falta.
+ */
 function NewOrderWizard({
   onClose,
   onCreate,
@@ -434,7 +513,6 @@ function NewOrderWizard({
   onClose: () => void;
   onCreate: (order: ProductionOrderView) => Promise<void>;
 }) {
-  const [step, setStep] = useState(0);
   const [catalog, setCatalog] = useState<CatalogProduct[]>([]);
   const [line, setLine] = useState<ProductLine>("RAROS");
   const [productId, setProductId] = useState("");
@@ -453,6 +531,16 @@ function NewOrderWizard({
     (left, right) => right.packageWeightG - left.packageWeightG,
   )[0];
   const sku = selectedVariant?.sku ?? "";
+  const [quantity, setQuantity] = useState(15);
+  const [date, setDate] = useState(() => localIsoDate(new Date()));
+  const [responsible, setResponsible] = useState("");
+  const [users, setUsers] = useState<Array<{ id: string; name: string }>>([]);
+  const [mode, setMode] = useState<"single" | "blend">("single");
+  const [selected, setSelected] = useState<Record<string, number>>({});
+  const [onlyLine, setOnlyLine] = useState(true);
+  const [error, setError] = useState("");
+  const [creating, setCreating] = useState(false);
+  const [available, setAvailable] = useState<AvailableLot[]>([]);
   useEffect(() => {
     void loadProductCatalog().then(({ products }) => {
       const eligible = products.filter(isProductionProfile);
@@ -468,75 +556,94 @@ function NewOrderWizard({
       if (wanted && Number.isFinite(wantedKg) && wantedKg > 0)
         setQuantity(Math.ceil(wantedKg));
     });
-  }, []);
-  const [quantity, setQuantity] = useState(240);
-  const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
-  const [responsible, setResponsible] = useState("");
-  const [mode, setMode] = useState<"single" | "blend">("single");
-  const [selected, setSelected] = useState<Record<string, number>>({});
-  const [error, setError] = useState("");
-  const [creating, setCreating] = useState(false);
-  const [available, setAvailable] = useState<
-    Array<{
-      id: string;
-      code: string;
-      origin: string;
-      availableQuantityKg: number;
-      realCostPerKg: number;
-      supplier: string;
-      warehouse: string;
-    }>
-  >([]);
-  useEffect(() => {
-    void fetch(`${getApiBaseUrl()}/production/available-lots`, {
+    const api = getApiBaseUrl();
+    void fetch(`${api}/production/available-lots`, {
       credentials: "include",
       cache: "no-store",
     })
       .then((response) =>
-        response.ok ? (response.json() as Promise<typeof available>) : [],
+        response.ok ? (response.json() as Promise<AvailableLot[]>) : [],
       )
       .then(setAvailable)
       .catch(() => setAvailable([]));
+    void fetch(`${api}/production/options`, { credentials: "include", cache: "no-store" })
+      .then((response) => (response.ok ? (response.json() as Promise<ProductionOptions>) : null))
+      .then((options) => setUsers(options?.users ?? []))
+      .catch(() => setUsers([]));
   }, []);
+  useEffect(() => {
+    const close = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !creating) onClose();
+    };
+    window.addEventListener("keydown", close);
+    return () => window.removeEventListener("keydown", close);
+  }, [creating, onClose]);
+
+  const lineLots = available.filter((lot) => lot.intendedLines?.includes(line));
+  const filterOn = onlyLine && lineLots.length > 0;
+  const shownLots = filterOn ? lineLots : available;
+  // Lote já escolhido nunca some da lista.
+  const extraSelected = filterOn
+    ? available.filter((lot) => selected[lot.id] && !lineLots.includes(lot))
+    : [];
+  const lots = [...shownLots, ...extraSelected];
+  const hiddenCount = filterOn ? available.length - lineLots.length : 0;
+  const pickedLots = available.filter((lot) => (selected[lot.id] ?? 0) > 0);
+  const singleLot = mode === "single" ? pickedLots[0] : undefined;
   const allocated = Object.values(selected).reduce(
     (sum, value) => sum + value,
     0,
   );
-  const stages = [
-    "Linha e perfil",
-    "Quantidade",
-    "Data",
-    "Café / Blend",
-    "Lotes disponíveis",
-    "Confirmar OP",
-  ];
-  const next = () => {
-    setError("");
-    if (step === 0 && (!catalogProduct || !selectedVariant))
-      return setError("Selecione uma linha e um perfil de café válidos.");
-    if (step === 0 && needsPurpose && !purpose)
-      return setError("Escolha se a torra é para Espresso ou para Filtro.");
-    if (step === 1 && quantity <= 0)
-      return setError("Informe uma quantidade maior que zero.");
-    if (step === 2 && !responsible.trim())
-      return setError("Informe o responsável pela produção.");
-    if (step === 4 && Math.abs(allocated - quantity) > 0.001)
-      return setError(
-        `A reserva deve totalizar ${number.format(quantity)} kg.`,
-      );
-    setStep((current) => Math.min(5, current + 1));
-  };
-  const updateLot = (lotId: string, value: number) => {
-    const lot = available.find((item) => item.id === lotId);
-    if (!lot || value < 0 || value > lot.availableQuantityKg)
-      return setError(`Saldo insuficiente no lote ${lot?.code ?? ""}.`);
-    if (mode === "single") setSelected(value ? { [lotId]: value } : {});
-    else setSelected((current) => ({ ...current, [lotId]: value }));
+  const reservationClosed = quantity > 0 && Math.abs(allocated - quantity) < 0.001;
+  const overdrawn = pickedLots.find((lot) => (selected[lot.id] ?? 0) > lot.availableQuantityKg + 0.0005);
+  const greenCost = pickedLots.reduce((sum, lot) => sum + (selected[lot.id] ?? 0) * lot.realCostPerKg, 0);
+  const lotWithoutCost = pickedLots.find((lot) => lot.realCostPerKg <= 0);
+  const productReady = Boolean(catalogProduct && selectedVariant) && (!needsPurpose || Boolean(purpose));
+  const planReady = quantity > 0 && Boolean(date) && Boolean(responsible.trim());
+  const lotsReady = reservationClosed && !overdrawn;
+
+  const changeQuantity = (value: number) => {
+    const next = Number.isFinite(value) && value > 0 ? Math.round(value * 1000) / 1000 : 0;
+    setQuantity(next);
+    // Café único: a reserva acompanha a quantidade.
+    if (mode === "single" && singleLot) setSelected({ [singleLot.id]: next });
     setError("");
   };
+  const pickSingle = (lot: AvailableLot) => {
+    setSelected({ [lot.id]: quantity });
+    setError("");
+  };
+  const updateLot = (lot: AvailableLot, value: number) => {
+    const next = Number.isFinite(value) && value > 0 ? value : 0;
+    setSelected((current) => {
+      const copy = { ...current };
+      if (next) copy[lot.id] = next;
+      else delete copy[lot.id];
+      return copy;
+    });
+    setError("");
+  };
+  const changeMode = (next: "single" | "blend") => {
+    setMode(next);
+    if (next === "single") {
+      const keep = pickedLots[0];
+      setSelected(keep ? { [keep.id]: quantity } : {});
+    }
+  };
+
   const confirm = async () => {
     if (creating) return;
     setError("");
+    if (!catalogProduct || !selectedVariant)
+      return setError("Selecione uma linha e um café válidos.");
+    if (needsPurpose && !purpose)
+      return setError("Escolha se a torra é para Espresso ou para Filtro.");
+    if (quantity <= 0)
+      return setError("Informe a quantidade de café verde, maior que zero.");
+    if (!responsible.trim())
+      return setError("Escolha o responsável pela torra.");
+    if (overdrawn)
+      return setError(`O lote ${overdrawn.code} tem só ${number.format(overdrawn.availableQuantityKg)} kg disponíveis.`);
     if (Math.abs(allocated - quantity) > 0.001)
       return setError(
         "A soma das reservas deve ser igual à quantidade planejada.",
@@ -594,7 +701,7 @@ function NewOrderWizard({
           energyCost: 0,
           gasCost: 0,
           otherIndustrialCosts: 0,
-          roastedOutputKg: quantity * 0.845,
+          roastedOutputKg: quantity * ROAST_YIELD,
           finishedOutputKg: quantity * 0.83,
           producedPackages: Math.max(1, Math.round(quantity * 2 * 0.83)),
           standardCostPerKg: 58,
@@ -632,298 +739,453 @@ function NewOrderWizard({
       setCreating(false);
     }
   };
+
+  const today = localIsoDate(new Date());
+  const tomorrow = localIsoDate(addDays(1));
+  const monday = localIsoDate(nextMonday());
+  const responsibleInList = users.some((user) => user.name === responsible);
+  const checklist = [
+    { ok: productReady, label: "Café e finalidade" },
+    { ok: planReady, label: "Quantidade, data e responsável" },
+    {
+      ok: lotsReady,
+      label: overdrawn
+        ? `Lote ${overdrawn.code} sem saldo suficiente`
+        : reservationClosed
+          ? `Reserva de ${number.format(quantity)} kg fechada`
+          : `Reserva: ${number.format(allocated)} de ${number.format(quantity)} kg`,
+    },
+  ];
+
   return createPortal(
-    <div role="dialog" aria-modal="true" aria-labelledby="new-roast-order-title" className="fixed inset-0 z-[200] grid place-items-center bg-forest-950/30 p-4 backdrop-blur-sm">
-      <div className="flex max-h-[calc(100dvh-2rem)] w-full max-w-3xl flex-col overflow-hidden rounded-3xl bg-white p-6 shadow-2xl">
-        <div className="flex shrink-0 items-start justify-between">
-          <div>
-            <p className="text-xs font-bold uppercase tracking-[.14em] text-forest-700">
-              Nova ordem de produção
-            </p>
-            <h2 id="new-roast-order-title" className="mt-1 text-xl font-bold">{stages[step]}</h2>
+    <div data-bbos-theme role="dialog" aria-modal="true" aria-labelledby="new-roast-order-title" className="fixed inset-0 z-[200] overflow-y-auto overscroll-contain bg-[#fff] text-[#1d2d3e]">
+      <div className="border-b border-[#d9e1e8]">
+        <div className="mx-auto flex max-w-[1360px] items-start justify-between gap-4 px-4 py-4 sm:px-8">
+          <div className="min-w-0">
+            <p className="text-[12px] text-[#556b82]"><span className="font-medium text-[#0a6ed1]">Produção</span> › <span className="font-medium text-[#0a6ed1]">Torra</span> › Nova ordem</p>
+            <h2 id="new-roast-order-title" className="mt-1 text-[22px] font-semibold tracking-[-.01em] sm:text-[24px]">Nova ordem de torra</h2>
+            <p className="text-[13px] text-[#556b82]">Preencha de cima para baixo. O resumo mostra o que falta.</p>
           </div>
-          <button type="button" aria-label="Fechar nova ordem de produção" onClick={onClose} className="rounded-xl border p-2">
+          <button type="button" aria-label="Fechar nova ordem de torra" onClick={onClose} className="rounded-lg border border-[#d9e1e8] p-2 text-[#556b82] hover:border-[#8396a8]">
             <X size={18} />
           </button>
         </div>
-        <div className="mt-6 flex shrink-0 gap-2">
-          {stages.map((label, index) => (
-            <div key={label} className="min-w-0 flex-1">
-              <div
-                className={`h-1.5 rounded-full ${index <= step ? "bg-forest-800" : "bg-stone-100"}`}
-              />
-              <p className="mt-2 hidden truncate text-[10px] text-stone-400 md:block">
-                {label}
-              </p>
-            </div>
-          ))}
-        </div>
-        <div role="region" aria-label="Dados da ordem de produção" tabIndex={0} className="min-h-0 flex-auto overflow-y-auto overscroll-contain py-5">
-          {step === 0 && (
+      </div>
+
+      <div className="mx-auto grid max-w-[1360px] gap-6 px-4 pb-28 pt-5 sm:px-8 lg:grid-cols-[minmax(0,1fr)_340px] lg:pb-10">
+        <div className="min-w-0 space-y-5">
+          <OpSection index={1} done={productReady} title="O que vamos torrar" sub="Linha, café e a finalidade da torra">
             <div className="grid gap-4 sm:grid-cols-2">
-              <label className="text-xs font-semibold">
-                Linha
-                <select
-                  value={line}
-                  onChange={(e) => {
-                    const nextLine = e.target.value as ProductLine;
-                    const nextProduct = catalog.find(
-                      (item) =>
-                        item.line === nextLine && isProductionProfile(item),
-                    );
-                    setLine(nextLine);
-                    setProductId(nextProduct?.id ?? "");
-                  }}
-                  className={field}
-                >
-                  {ROASTED_PRODUCT_LINES.map((item) => (
-                    <option key={item} value={item}>
-                      {PRODUCT_LINE_LABELS[item]}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              {productsForLine.length === 1 ? (
-                <div className="text-xs font-semibold">
-                  Café
-                  <p className={`${field} flex items-center bg-stone-50 font-bold`}>
-                    {line === "SUPERIOR" ? "Superior · café a granel" : productsForLine[0]!.name}
-                  </p>
-                  <span className="mt-1 block font-normal text-stone-500">
-                    Um só café na linha · o pacote (moído, grãos, 500 g ou 1 kg) é escolhido na venda
-                  </span>
-                </div>
-              ) : (
-              <label className="text-xs font-semibold">
-                  Café / Perfil
-                  <select
-                    value={catalogProduct?.id ?? ""}
-                    onChange={(event) => {
-                      const next = productsForLine.find(
-                        (item) => item.id === event.target.value,
-                      );
-                      setProductId(event.target.value);
-                      if (!next) setError("Selecione um perfil válido.");
-                    }}
-                    className={field}
-                    disabled={!productsForLine.length}
-                  >
-                    {!productsForLine.length && (
-                      <option value="">Nenhum produto cadastrado</option>
-                    )}
-                    {productsForLine.map((item) => (
-                      <option key={item.id} value={item.id}>
-                        {item.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              )}
-              {needsPurpose && (
-                <div className="sm:col-span-2">
-                  <p className="text-xs font-semibold">Torra para</p>
-                  <div className="mt-1 grid grid-cols-2 gap-2" role="radiogroup" aria-label="Torra para">
-                    {(["ESPRESSO", "FILTRO"] as const).map((item) => (
+              <OpSelect
+                label="Linha"
+                value={line}
+                help="Superior · Gourmet · Clássicos · Épicos · Raros"
+                onChange={(value) => {
+                  const nextLine = value as ProductLine;
+                  const nextProduct = productionProfiles.find((item) => item.line === nextLine);
+                  setLine(nextLine);
+                  setProductId(nextProduct?.id ?? "");
+                  if (!PURPOSE_LINES.includes(nextLine)) setPurpose("");
+                  setError("");
+                }}
+              >
+                {ROASTED_PRODUCT_LINES.map((item) => (
+                  <option key={item} value={item}>{PRODUCT_LINE_LABELS[item]}</option>
+                ))}
+              </OpSelect>
+              <OpSelect
+                label="Café"
+                value={catalogProduct?.id ?? ""}
+                disabled={productsForLine.length <= 1}
+                help={
+                  productsForLine.length === 1
+                    ? "Um só café na linha · o pacote (moído, grãos, 500 g ou 1 kg) é escolhido na venda"
+                    : `Só os cafés cadastrados na linha ${PRODUCT_LINE_LABELS[line]}`
+                }
+                onChange={(value) => {
+                  setProductId(value);
+                  setError("");
+                }}
+              >
+                {!productsForLine.length && <option value="">Nenhum café cadastrado nesta linha</option>}
+                {productsForLine.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {line === "SUPERIOR" && productsForLine.length === 1 ? "Superior · café a granel" : item.name}
+                  </option>
+                ))}
+              </OpSelect>
+            </div>
+            {needsPurpose && (
+              <div className="mt-4">
+                <p className="text-[12.5px] font-semibold">Torra para <span className="text-[#aa0808]">*</span></p>
+                <div className="mt-1.5 grid overflow-hidden rounded-lg border border-[#8396a8] sm:grid-cols-2" role="radiogroup" aria-label="Torra para">
+                  {(
+                    [
+                      { key: "ESPRESSO", text: "Para máquina de espresso e bebidas com leite" },
+                      { key: "FILTRO", text: "Para coado, V60, prensa e métodos manuais" },
+                    ] as const
+                  ).map((item, index) => {
+                    const on = purpose === item.key;
+                    return (
                       <button
-                        key={item}
+                        key={item.key}
                         type="button"
                         role="radio"
-                        aria-checked={purpose === item}
-                        onClick={() => setPurpose(item)}
-                        className={`min-h-12 rounded-xl border text-sm font-bold ${purpose === item ? "border-forest-900 bg-forest-900 text-white" : "bg-white text-stone-700 hover:border-forest-300"}`}
+                        aria-checked={on}
+                        onClick={() => {
+                          setPurpose(item.key);
+                          setError("");
+                        }}
+                        className={`px-4 py-2.5 text-left ${index ? "border-t border-[#8396a8] sm:border-l sm:border-t-0" : ""} ${on ? "bg-[#e8f1fb] shadow-[inset_0_0_0_2px_#0a6ed1]" : "bg-white hover:bg-[#f7f9fb]"}`}
                       >
-                        {PURPOSE_LABEL[item]}
+                        <span className="flex items-center gap-2 text-[14px] font-semibold">
+                          <span aria-hidden className={`inline-block size-4 rounded-full ${on ? "border-[5px] border-[#0a6ed1]" : "border-[1.5px] border-[#8396a8]"}`} />
+                          {PURPOSE_LABEL[item.key]}
+                        </span>
+                        <span className="mt-0.5 block text-[12px] text-[#556b82]">{item.text}</span>
                       </button>
-                    ))}
-                  </div>
+                    );
+                  })}
                 </div>
-              )}
-              {selectedVariant && (
-                <div className="sm:col-span-2 rounded-xl bg-forest-50 px-4 py-3 text-xs text-forest-800">
-                  <strong>
-                    {roastTitle({ productLine: line, product, roastPurpose: needsPurpose ? purpose || null : null })}
-                  </strong>
-                  <span className="mt-1 block text-stone-600">
-                    A torra será controlada em kg e ficará no estoque a granel.
-                    A embalagem de 250 g, 500 g ou 1 kg será definida somente
-                    pelo pedido.
-                  </span>
-                </div>
-              )}
-            </div>
-          )}
-          {step === 1 && (
-            <label className="mx-auto block max-w-sm text-xs font-semibold">
-              Quantidade planejada (kg)
-              <input
-                type="number"
-                min="1"
-                value={quantity}
-                onChange={(e) => setQuantity(Number(e.target.value))}
-                className={field}
-              />
-            </label>
-          )}
-          {step === 2 && (
-            <div className="mx-auto grid max-w-2xl gap-4 sm:grid-cols-2">
-              <label className="text-xs font-semibold">
-                Data planejada
-                <input
-                  type="date"
-                  value={date}
-                  onChange={(e) => setDate(e.target.value)}
-                  className={field}
-                />
-              </label>
-              <label className="text-xs font-semibold">
-                Responsável
-                <input
-                  value={responsible}
-                  onChange={(event) => setResponsible(event.target.value)}
-                  placeholder="Nome do responsável"
-                  className={field}
-                />
-              </label>
-            </div>
-          )}
-          {step === 3 && (
-            <div className="grid gap-4 sm:grid-cols-2">
-              {(
-                [
-                  {
-                    key: "single",
-                    title: "Café único",
-                    text: "Uma origem e um lote.",
-                  },
-                  {
-                    key: "blend",
-                    title: "Blend",
-                    text: "Múltiplos lotes com participação em kg e %.",
-                  },
-                ] as const
-              ).map((item) => (
-                <button
-                  key={item.key}
-                  onClick={() => {
-                    setMode(item.key);
-                    setSelected({});
-                  }}
-                  className={`rounded-2xl border p-6 text-left ${mode === item.key ? "border-forest-700 bg-forest-50" : ""}`}
-                >
-                  <p className="font-bold">{item.title}</p>
-                  <p className="mt-2 text-xs text-stone-500">{item.text}</p>
-                </button>
-              ))}
-            </div>
-          )}
-          {step === 4 && (
-            <div className="space-y-3">
-              {!available.length && (
-                <p className="rounded-xl bg-stone-50 p-4 text-xs text-stone-500">
-                  Nenhum lote aprovado com saldo disponível.
-                </p>
-              )}
-              {available.map((lot) => (
-                <div
-                  key={lot.id}
-                  className="grid items-center gap-3 rounded-2xl border p-4 sm:grid-cols-[1fr_150px_100px]"
-                >
-                  <div>
-                    <p className="text-sm font-bold">{lot.code}</p>
-                    <p className="mt-1 text-xs text-stone-500">
-                      {lot.origin} • disponível{" "}
-                      {number.format(lot.availableQuantityKg)} kg
-                    </p>
-                  </div>
-                  <input
-                    aria-label={`Reservar ${lot.code}`}
-                    type="number"
-                    min="0"
-                    max={lot.availableQuantityKg}
-                    value={selected[lot.id] ?? 0}
-                    onChange={(e) => updateLot(lot.id, Number(e.target.value))}
-                    className={field.replace("mt-2 ", "")}
-                  />
-                  <p className="text-right text-xs font-bold text-forest-700">
-                    {allocated
-                      ? number.format(
-                          ((selected[lot.id] ?? 0) / quantity) * 100,
-                        )
-                      : 0}
-                    %
-                  </p>
-                </div>
-              ))}
-              <div className="flex justify-between rounded-xl bg-stone-50 p-4 text-sm">
-                <span>Reserva total</span>
-                <strong
-                  className={
-                    Math.abs(allocated - quantity) < 0.001
-                      ? "text-emerald-700"
-                      : "text-amber-700"
-                  }
-                >
-                  {number.format(allocated)} / {number.format(quantity)} kg
-                </strong>
               </div>
-            </div>
-          )}
-          {step === 5 && (
-            <div className="grid gap-4 sm:grid-cols-2">
-              <Card className="p-5">
-                <p className="text-xs text-stone-400">Linha e perfil</p>
-                <p className="mt-2 font-bold">
-                  {roastTitle({ productLine: line, product, roastPurpose: needsPurpose ? purpose || null : null })}
-                </p>
-                <p className="mt-1 text-xs text-stone-500">
-                  {number.format(quantity)} kg a granel • {date}
-                </p>
-              </Card>
-              <Card className="p-5">
-                <p className="text-xs text-stone-400">Reserva validada</p>
-                <p className="mt-2 font-bold text-emerald-700">
-                  {number.format(allocated)} kg disponíveis
-                </p>
-                <p className="mt-1 text-xs text-stone-500">
-                  {Object.keys(selected).length} lote(s) • participação 100%
-                </p>
-              </Card>
-            </div>
-          )}
-          {error && (
-            <p
-              role="alert"
-              className="mt-4 rounded-xl bg-red-50 p-3 text-xs font-semibold text-red-700"
-            >
-              {error}
+            )}
+            <p className="mt-4 flex items-start gap-2.5 rounded-lg bg-[#e8f1fb] px-3.5 py-2.5 text-[12.5px]">
+              <Info size={16} className="mt-px shrink-0 text-[#0a6ed1]" />
+              <span>A torra ficará no estoque a granel, em kg. A embalagem (250 g, 500 g ou 1 kg) é escolhida depois, no pedido.</span>
             </p>
-          )}
+          </OpSection>
+
+          <OpSection index={2} done={planReady} title="Quanto e quando" sub="Quantidade de café verde, data e quem torra">
+            <div className="grid gap-4 md:grid-cols-[1.1fr_1fr_1fr]">
+              <div>
+                <label className="block text-[12.5px] font-semibold">
+                  Café verde a torrar <span className="text-[#aa0808]">*</span>
+                  <span className="relative mt-1.5 block">
+                    <input
+                      type="number"
+                      inputMode="decimal"
+                      min="0.1"
+                      step="0.1"
+                      value={quantity || ""}
+                      onChange={(event) => changeQuantity(Number(event.target.value))}
+                      className={`${opInput} pr-12 tabular-nums`}
+                    />
+                    <span className="pointer-events-none absolute right-0 top-1/2 -translate-y-1/2 border-l border-[#d9e1e8] px-3 text-[14px] font-medium text-[#556b82]">kg</span>
+                  </span>
+                </label>
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {singleLot && (
+                    <button type="button" onClick={() => changeQuantity(singleLot.availableQuantityKg)} className={opChip(Math.abs(quantity - singleLot.availableQuantityKg) < 0.001)}>
+                      Tudo do lote · {number.format(singleLot.availableQuantityKg)} kg
+                    </button>
+                  )}
+                  {[15, 30, 60].map((kg) => (
+                    <button key={kg} type="button" onClick={() => changeQuantity(kg)} className={opChip(quantity === kg)}>{kg}</button>
+                  ))}
+                </div>
+                {quantity > 0 && (
+                  <p className="mt-1.5 text-[12px] text-[#556b82]">
+                    Rende cerca de <b className="text-[#1d2d3e]">{number.format(quantity * ROAST_YIELD)} kg torrado</b> (perda média de 15,5%)
+                  </p>
+                )}
+              </div>
+              <div>
+                <label className="block text-[12.5px] font-semibold">
+                  Data da torra <span className="text-[#aa0808]">*</span>
+                  <input type="date" value={date} onChange={(event) => setDate(event.target.value)} className={`${opInput} mt-1.5`} />
+                </label>
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  <button type="button" onClick={() => setDate(today)} className={opChip(date === today)}>Hoje</button>
+                  <button type="button" onClick={() => setDate(tomorrow)} className={opChip(date === tomorrow)}>Amanhã</button>
+                  {monday !== tomorrow && (
+                    <button type="button" onClick={() => setDate(monday)} className={opChip(date === monday)}>Seg {weekdayDate(monday).split(", ")[1] ?? ""}</button>
+                  )}
+                </div>
+              </div>
+              {users.length ? (
+                <OpSelect label="Responsável" value={responsible} help="Usuários ativos da empresa" onChange={(value) => { setResponsible(value); setError(""); }}>
+                  <option value="">Selecione…</option>
+                  {!responsibleInList && responsible && <option value={responsible}>{responsible}</option>}
+                  {users.map((user) => (
+                    <option key={user.id} value={user.name}>{user.name}</option>
+                  ))}
+                </OpSelect>
+              ) : (
+                <label className="block text-[12.5px] font-semibold">
+                  Responsável <span className="text-[#aa0808]">*</span>
+                  <input value={responsible} onChange={(event) => setResponsible(event.target.value)} placeholder="Nome de quem torra" className={`${opInput} mt-1.5`} />
+                </label>
+              )}
+            </div>
+          </OpSection>
+
+          <OpSection index={3} done={lotsReady} title="Café verde usado" sub="Escolha o lote (café único) ou vários lotes (blend). A soma tem que fechar a quantidade.">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+              <div className="inline-flex overflow-hidden rounded-lg border border-[#8396a8]" role="radiogroup" aria-label="Tipo de torra">
+                {(
+                  [
+                    { key: "single", label: "Café único" },
+                    { key: "blend", label: "Blend" },
+                  ] as const
+                ).map((item, index) => (
+                  <button
+                    key={item.key}
+                    type="button"
+                    role="radio"
+                    aria-checked={mode === item.key}
+                    onClick={() => changeMode(item.key)}
+                    className={`px-4 py-1.5 text-[13px] font-semibold ${index ? "border-l border-[#8396a8]" : ""} ${mode === item.key ? "bg-[#1d2d3e] text-white" : "bg-white hover:bg-[#f7f9fb]"}`}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+              {lineLots.length > 0 && (
+                <button type="button" role="switch" aria-checked={onlyLine} onClick={() => setOnlyLine(!onlyLine)} className="flex items-center gap-2 text-[12.5px]">
+                  <span aria-hidden className={`relative h-[18px] w-8 rounded-full transition-colors ${onlyLine ? "bg-[#0a6ed1]" : "bg-[#c5cfd8]"}`}>
+                    <span className={`absolute top-[2px] size-[14px] rounded-full bg-white transition-all ${onlyLine ? "right-[2px]" : "left-[2px]"}`} />
+                  </span>
+                  Só lotes indicados para <b>{PRODUCT_LINE_LABELS[line]}</b>
+                </button>
+              )}
+            </div>
+            {!available.length ? (
+              <p className="rounded-lg bg-[#f7f9fb] p-4 text-[12.5px] text-[#556b82]">Nenhum lote aprovado com saldo disponível.</p>
+            ) : (
+              <>
+              <ul className="space-y-2 md:hidden">
+                {lots.map((lot) => {
+                  const used = selected[lot.id] ?? 0;
+                  const on = used > 0;
+                  const short = used > lot.availableQuantityKg + 0.0005;
+                  return (
+                    <li key={lot.id} className={`rounded-lg border p-3 ${on ? "border-[#0a6ed1] bg-[#f5f9fe]" : "border-[#d9e1e8]"}`}>
+                      <label className="flex items-start gap-3">
+                        {mode === "single" ? (
+                          <input type="radio" name="op-lot-m" aria-label={`Usar o lote ${lot.code}`} checked={on} onChange={() => pickSingle(lot)} className="mt-0.5 size-5 accent-[#0a6ed1]" />
+                        ) : (
+                          <input
+                            type="checkbox"
+                            aria-label={`Usar o lote ${lot.code}`}
+                            checked={on}
+                            onChange={(event) => updateLot(lot, event.target.checked ? Math.min(lot.availableQuantityKg, Math.max(0, quantity - allocated)) || lot.availableQuantityKg : 0)}
+                            className="mt-0.5 size-5 accent-[#0a6ed1]"
+                          />
+                        )}
+                        <span className="min-w-0 flex-1">
+                          <span className="block break-all text-[13px] font-semibold">{lot.code}</span>
+                          <span className="block text-[12.5px]">{lot.origin.trim()}{lot.variety ? ` · ${VARIETY_LABEL(lot.variety)}` : ""}{lot.qualityScore ? ` · nota ${number.format(lot.qualityScore)}` : ""}</span>
+                          <span className="mt-0.5 block text-[12px] text-[#556b82]">
+                            {number.format(lot.availableQuantityKg)} kg disponíveis ·{" "}
+                            {lot.realCostPerKg > 0 ? `${brl.format(lot.realCostPerKg)}/kg` : <b className="text-[#e76500]">sem custo</b>}
+                          </span>
+                        </span>
+                      </label>
+                      {mode === "blend" && on && (
+                        <label className="mt-2 flex items-center justify-end gap-2 text-[12.5px]">
+                          Usar
+                          <input
+                            type="number"
+                            inputMode="decimal"
+                            min="0"
+                            step="0.1"
+                            value={used || ""}
+                            onChange={(event) => updateLot(lot, Number(event.target.value))}
+                            className={`h-9 w-24 rounded-md border px-2 text-right font-semibold tabular-nums ${short ? "border-[#aa0808] text-[#aa0808]" : "border-[#8396a8]"}`}
+                          />
+                          kg · {quantity > 0 ? `${number.format((used / quantity) * 100)}%` : "—"}
+                        </label>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+              <div className="hidden overflow-x-auto md:block">
+                <table className="w-full min-w-[720px] border-collapse text-[13px]">
+                  <thead>
+                    <tr className="bg-[#f7f9fb] text-left text-[11.5px] font-semibold text-[#556b82]">
+                      <th className="w-8 px-2 py-2"><span className="sr-only">Usar</span></th>
+                      <th className="px-2 py-2">Lote</th>
+                      <th className="px-2 py-2">Origem · variedade</th>
+                      <th className="px-2 py-2 text-right">Nota</th>
+                      <th className="px-2 py-2">Indicado para</th>
+                      <th className="px-2 py-2 text-right">Disponível</th>
+                      <th className="px-2 py-2 text-right">Custo/kg</th>
+                      <th className="px-2 py-2 text-right">Usar (kg)</th>
+                      <th className="px-2 py-2 text-right">Part.</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {lots.map((lot) => {
+                      const used = selected[lot.id] ?? 0;
+                      const on = used > 0;
+                      const short = used > lot.availableQuantityKg + 0.0005;
+                      return (
+                        <tr
+                          key={lot.id}
+                          onClick={mode === "single" ? () => pickSingle(lot) : undefined}
+                          className={`border-b border-[#d9e1e8] ${mode === "single" ? "cursor-pointer" : ""} ${on ? "bg-[#f5f9fe] shadow-[inset_3px_0_0_#0a6ed1]" : "hover:bg-[#f7f9fb]"}`}
+                        >
+                          <td className="px-2 py-2.5">
+                            {mode === "single" ? (
+                              <input type="radio" name="op-lot" aria-label={`Usar o lote ${lot.code}`} checked={on} onChange={() => pickSingle(lot)} className="size-4 accent-[#0a6ed1]" />
+                            ) : (
+                              <input
+                                type="checkbox"
+                                aria-label={`Usar o lote ${lot.code}`}
+                                checked={on}
+                                onChange={(event) =>
+                                  updateLot(lot, event.target.checked ? Math.min(lot.availableQuantityKg, Math.max(0, quantity - allocated)) || lot.availableQuantityKg : 0)
+                                }
+                                className="size-4 accent-[#0a6ed1]"
+                              />
+                            )}
+                          </td>
+                          <td className="whitespace-nowrap px-2 py-2.5 font-semibold tabular-nums">{lot.code}</td>
+                          <td className="px-2 py-2.5">
+                            {lot.origin.trim()}
+                            <span className="block text-[12px] text-[#556b82]">{VARIETY_LABEL(lot.variety) || "—"}</span>
+                          </td>
+                          <td className="px-2 py-2.5 text-right tabular-nums">{lot.qualityScore ? number.format(lot.qualityScore) : "—"}</td>
+                          <td className="max-w-[170px] px-2 py-2.5">
+                            {(lot.intendedLines ?? []).length ? (
+                              (lot.intendedLines ?? []).map((item) => (
+                                <span key={item} className={`mb-0.5 mr-1 inline-block rounded px-1.5 py-px text-[11px] font-semibold ${item === line ? "bg-[#e8f1fb] text-[#0a6ed1]" : "bg-[#eef1f4] text-[#556b82]"}`}>
+                                  {PRODUCT_LINE_LABELS[item as ProductLine] ?? item}
+                                </span>
+                              ))
+                            ) : (
+                              <span className="text-[12px] text-[#556b82]">sem indicação</span>
+                            )}
+                          </td>
+                          <td className="whitespace-nowrap px-2 py-2.5 text-right tabular-nums">{number.format(lot.availableQuantityKg)} kg</td>
+                          <td className={`whitespace-nowrap px-2 py-2.5 text-right tabular-nums ${lot.realCostPerKg > 0 ? "" : "font-semibold text-[#e76500]"}`}>
+                            {lot.realCostPerKg > 0 ? brl.format(lot.realCostPerKg) : "sem custo"}
+                          </td>
+                          <td className="px-2 py-2.5 text-right" onClick={(event) => event.stopPropagation()}>
+                            <input
+                              type="number"
+                              inputMode="decimal"
+                              aria-label={`Quilos do lote ${lot.code}`}
+                              min="0"
+                              step="0.1"
+                              max={lot.availableQuantityKg}
+                              value={used || ""}
+                              placeholder="0"
+                              disabled={mode === "single"}
+                              onChange={(event) => updateLot(lot, Number(event.target.value))}
+                              className={`h-8 w-[88px] rounded-md border px-2 text-right font-semibold tabular-nums outline-none focus:border-[#0a6ed1] disabled:bg-transparent ${short ? "border-[#aa0808] text-[#aa0808]" : on ? "border-[#8396a8]" : "border-[#d9e1e8] text-[#8396a8]"}`}
+                            />
+                          </td>
+                          <td className="whitespace-nowrap px-2 py-2.5 text-right font-semibold tabular-nums">
+                            {on && quantity > 0 ? `${number.format((used / quantity) * 100)}%` : <span className="font-normal text-[#8396a8]">—</span>}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+              </>
+            )}
+            {filterOn && hiddenCount > 0 && (
+              <button type="button" onClick={() => setOnlyLine(false)} className="mt-2.5 text-[12px] font-medium text-[#0a6ed1] hover:underline">
+                + {hiddenCount} lote(s) de outras linhas ocultos · mostrar todos
+              </button>
+            )}
+            {available.length > 0 && (
+              <div className={`mt-3 flex flex-wrap items-center justify-between gap-3 rounded-lg px-3.5 py-2.5 text-[13px] ${lotsReady ? "bg-[#eaf5ec]" : "bg-[#fff4e5]"}`}>
+                <span>
+                  <b className={lotsReady ? "text-[#256f3a]" : "text-[#e76500]"}>
+                    {lotsReady ? "✓ Reserva fechada" : overdrawn ? `Lote ${overdrawn.code} tem só ${number.format(overdrawn.availableQuantityKg)} kg` : allocated > quantity ? "Reserva passou da quantidade" : pickedLots.length ? "Falta reservar" : "Escolha o lote"}
+                  </b>
+                  {pickedLots.length > 0 && <> · {pickedLots.length} lote(s)</>}
+                </span>
+                <span className="flex items-center gap-3">
+                  <span className="inline-block h-1.5 w-40 overflow-hidden rounded-full bg-white/70 sm:w-56">
+                    <span className={`block h-full ${lotsReady ? "bg-[#256f3a]" : "bg-[#e76500]"}`} style={{ width: `${quantity > 0 ? Math.min(100, (allocated / quantity) * 100) : 0}%` }} />
+                  </span>
+                  <b className="tabular-nums">{number.format(allocated)} de {number.format(quantity)} kg</b>
+                </span>
+              </div>
+            )}
+          </OpSection>
         </div>
-        <div className="flex shrink-0 justify-between border-t bg-white pt-4">
-          <button
-            onClick={() => (step ? setStep(step - 1) : onClose())}
-            className="px-4 py-2 text-sm font-semibold text-stone-500"
-          >
-            {step ? "Voltar" : "Cancelar"}
-          </button>
-          <Button
-            type="button"
-            aria-busy={creating}
-            disabled={creating}
-            onClick={step === 5 ? () => void confirm() : next}
-          >
-            {step === 5
-              ? creating
-                ? "Criando e reservando…"
-                : "Confirmar e reservar"
-              : "Continuar"}
-          </Button>
-        </div>
+
+        <aside className="lg:sticky lg:top-5 lg:self-start">
+          <div className="overflow-hidden rounded-xl border border-[#d9e1e8]">
+            <div className="border-b border-[#d9e1e8] px-5 py-4">
+              <p className="text-[11.5px] font-semibold uppercase tracking-[.06em] text-[#556b82]">Resumo da ordem</p>
+              <p className="mt-1.5 text-[19px] font-semibold leading-snug">{product ? (line === "SUPERIOR" ? "Superior · café a granel" : [product, needsPurpose && purpose ? PURPOSE_LABEL[purpose] : null].filter(Boolean).join(" · ")) : "—"}</p>
+              <span className="mt-2 inline-block rounded border border-[#1d2d3e] px-2 py-px text-[11.5px] font-semibold uppercase">{PRODUCT_LINE_LABELS[line]}</span>
+            </div>
+            <dl className="px-5 py-1.5 text-[13px]">
+              {[
+                ["Café verde", quantity > 0 ? `${number.format(quantity)} kg` : "—"],
+                ["Torrado previsto", quantity > 0 ? `≈ ${number.format(quantity * ROAST_YIELD)} kg` : "—"],
+                ["Data", weekdayDate(date)],
+                ["Responsável", responsible || "—"],
+                [pickedLots.length > 1 ? "Lotes" : "Lote", pickedLots.length ? pickedLots.map((lot) => lot.code).join(", ") : "—"],
+              ].map(([label, value]) => (
+                <div key={label} className="flex justify-between gap-3 border-b border-[#eef1f4] py-2">
+                  <dt className="text-[#556b82]">{label}</dt>
+                  <dd className="min-w-0 break-words text-right font-semibold tabular-nums">{value}</dd>
+                </div>
+              ))}
+              <div className="flex justify-between gap-3 py-2">
+                <dt className="text-[#556b82]">Custo do café verde</dt>
+                <dd className={`text-right font-semibold tabular-nums ${lotWithoutCost ? "text-[#e76500]" : ""}`}>
+                  {!pickedLots.length ? "—" : lotWithoutCost ? "a definir" : brl.format(greenCost)}
+                </dd>
+              </div>
+            </dl>
+            {lotWithoutCost && (
+              <p className="mx-5 mb-3 flex gap-2 rounded-lg bg-[#fff4e5] px-3 py-2.5 text-[12.5px]">
+                <AlertTriangle size={15} className="mt-px shrink-0 text-[#e76500]" />
+                <span>O lote {lotWithoutCost.code} não tem custo lançado. A OP pode ser criada, mas o custo por kg ficará incompleto.</span>
+              </p>
+            )}
+            <div className="border-t border-[#d9e1e8] bg-[#f7f9fb] px-5 py-3.5">
+              <p className="text-[11.5px] font-semibold uppercase tracking-[.06em] text-[#556b82]">Pronto para criar</p>
+              <ul className="mt-2 space-y-1.5 text-[13px]">
+                {checklist.map((item) => (
+                  <li key={item.label} className="flex items-center gap-2">
+                    {item.ok ? <Check size={15} className="shrink-0 text-[#256f3a]" /> : <span aria-hidden className="inline-block size-[15px] shrink-0 rounded-full border-[1.5px] border-[#8396a8]" />}
+                    <span className={item.ok ? "" : "text-[#556b82]"}>{item.label}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+            {error && (
+              <p role="alert" className="mx-5 mt-4 rounded-lg bg-[#fde8e8] px-3 py-2.5 text-[12.5px] font-semibold text-[#aa0808]">
+                {error}
+              </p>
+            )}
+            <div className="hidden gap-2 p-5 lg:grid">
+              <button type="button" aria-busy={creating} disabled={creating} onClick={() => void confirm()} className="h-11 rounded-lg bg-[#0a6ed1] text-[14px] font-semibold text-white hover:bg-[#0860b8] disabled:opacity-60">
+                {creating ? "Criando e reservando…" : "Criar OP e reservar o café"}
+              </button>
+              <button type="button" onClick={onClose} className="h-10 rounded-lg border border-[#d9e1e8] text-[13px] font-semibold text-[#0a6ed1] hover:border-[#8396a8]">
+                Cancelar
+              </button>
+            </div>
+          </div>
+        </aside>
+      </div>
+
+      <div className="fixed inset-x-0 bottom-0 flex gap-2 border-t border-[#d9e1e8] bg-white px-4 py-3 lg:hidden">
+        <button type="button" onClick={onClose} className="h-11 rounded-lg border border-[#d9e1e8] px-4 text-[13px] font-semibold text-[#0a6ed1]">
+          Cancelar
+        </button>
+        <button type="button" aria-busy={creating} disabled={creating} onClick={() => void confirm()} className="h-11 flex-1 rounded-lg bg-[#0a6ed1] text-[14px] font-semibold text-white disabled:opacity-60">
+          {creating ? "Criando e reservando…" : "Criar OP e reservar o café"}
+        </button>
       </div>
     </div>,
     document.body,
   );
 }
+
 
 function RoastRegistration({
   order,

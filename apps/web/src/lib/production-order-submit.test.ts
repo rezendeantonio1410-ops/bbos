@@ -26,9 +26,9 @@ test("erros da criação aparecem dentro do assistente, sem ficarem atrás do mo
   assert.match(productionPage, /role="alert"/);
 });
 
-test("a nova OP é criada por linha e perfil, sem escolher embalagem", () => {
-  assert.match(productionPage, /Linha e perfil/);
-  assert.match(productionPage, /Café \/ Perfil/);
+test("a nova OP é criada por linha e café, sem escolher embalagem", () => {
+  assert.match(productionPage, /O que vamos torrar/);
+  assert.match(productionPage, /label="Café"/);
   assert.doesNotMatch(productionPage, /SKU \/ Apresentação/);
   assert.match(productionPage, /productId: order\.productId/);
   assert.match(productionPage, /ficará no estoque a granel/);
@@ -38,4 +38,13 @@ test("Private Label fica no pedido e não aparece como perfil de torra", () => {
   assert.match(productionPage, /normalizedName\.includes\("white label"\)/);
   assert.match(productionPage, /normalizedName\.includes\("private label"\)/);
   assert.match(productionPage, /products\.filter\(isProductionProfile\)/);
+});
+
+test("a nova OP fica numa página só, com resumo e lotes indicados para a linha", () => {
+  assert.match(productionPage, /Quanto e quando/);
+  assert.match(productionPage, /Café verde usado/);
+  assert.match(productionPage, /Pronto para criar/);
+  assert.match(productionPage, /lot\.intendedLines\?\.includes\(line\)/);
+  assert.match(productionPage, /production\/options/);
+  assert.doesNotMatch(productionPage, /"Confirmar OP"/);
 });
