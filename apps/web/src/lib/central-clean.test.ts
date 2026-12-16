@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { cashFreshness, cautiousProjection, closedAverage, marginTrust, pctChange, periodChange, cashScenario, founderPhotos, goalProgress, groupBars, journeyStations, monthProjection, monthReading, productPhoto, stuckStation, trendLine, type DayGroups } from "./central-clean";
+import { cashFreshness, cautiousProjection, closedAverage, dayReference, marginTrust, pctChange, periodChange, cashScenario, founderPhotos, goalProgress, groupBars, journeyStations, monthProjection, monthReading, productPhoto, stuckStation, trendLine, type DayGroups } from "./central-clean";
 
 test("foto do produto pelo nome; sem foto quando não reconhece", () => {
   assert.equal(productPhoto("2× Caramelo Chocolate"), "/brand/products/frontal/caramelo.jpg");
@@ -125,4 +125,22 @@ test("comparação do mesmo período", () => {
   assert.deepEqual(periodChange(110, 100), { up: true, text: "▲ 10%" });
   assert.deepEqual(periodChange(77, 100), { up: false, text: "▼ 23%" });
   assert.equal(periodChange(10, 0), null);
+});
+
+test("vendas de hoje sem venda: ontem e a média do mesmo dia da semana", () => {
+  const days = [
+    { day: "2026-11-18", groups: { Cafeterias: 1000 } },
+    { day: "2026-11-25", groups: { Cafeterias: 2000 } },
+    { day: "2026-12-02", groups: { Cafeterias: 1500, "Mercado Livre": 500 } },
+    { day: "2026-12-09", groups: { Cafeterias: 3000 } },
+    { day: "2026-12-15", groups: { Cafeterias: 2310 } },
+  ];
+  const ref = dayReference(days, "2026-12-16")!;
+  assert.equal(ref.yesterday, 2310);
+  assert.equal(ref.yesterdayLabel, "terça");
+  assert.equal(ref.weekdayName, "quartas");
+  assert.equal(ref.weeks, 4);
+  assert.equal(ref.weekdayAverage, 2000);
+  // Sem histórico das semanas anteriores, sem referência.
+  assert.equal(dayReference([{ day: "2026-12-15", groups: { A: 1 } }], "2026-12-16"), null);
 });

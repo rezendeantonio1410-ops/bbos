@@ -31,7 +31,7 @@ type GroupsResponse = { since: string; days: DayGroups[]; month: { key: string; 
 
 const brl = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
 const brl2 = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
-const card = "rounded-[22px] border border-stone-200 bg-white";
+const card = "rounded-[8px] border border-[#e6e6e3] bg-white";
 const label = "text-[12px] font-extrabold uppercase tracking-[.07em] text-stone-500";
 const DONE_KEY = "bbos.center.doneToday";
 const todayKey = () => new Date(Date.now() - 3 * 3_600_000).toISOString().slice(0, 10);
@@ -255,21 +255,21 @@ export function Decisions({ tasks, onAct }: { tasks: TodayTask[]; onAct: (task: 
       <p className={label}>Pede você · uma de cada vez</p>
       <div className="relative mt-2.5 min-h-[150px]">
         {top ? (
-          <div className={`flex min-h-[150px] flex-col rounded-[18px] border border-stone-200 p-4 transition duration-300 ${leaving === "out" ? "translate-x-[110%] opacity-0" : leaving === "later" ? "translate-y-6 scale-95 opacity-0" : ""}`}>
-            <span className={`self-start rounded-full px-2.5 py-0.5 text-[12px] font-extrabold ${TONE_TAG[top.tone]}`}>{top.tone === "critical" ? "urgente" : top.due ?? top.area}</span>
-            <h2 className="mt-1.5 text-[19px] font-bold tracking-tight">{top.title}</h2>
+          <div className={`flex min-h-[150px] flex-col rounded-[6px] border border-[#e6e6e3] border-l-[3px] p-4 transition ${top.tone === "critical" ? "border-l-[#b42318]" : top.tone === "attention" ? "border-l-[#c7881b]" : "border-l-[#cfab86]"} duration-300 ${leaving === "out" ? "translate-x-[110%] opacity-0" : leaving === "later" ? "translate-y-6 scale-95 opacity-0" : ""}`}>
+            <span className={`self-start rounded-[3px] px-2 py-0.5 text-[11.5px] font-semibold ${TONE_TAG[top.tone]}`}>{top.tone === "critical" ? "urgente" : top.due ?? top.area}</span>
+            <h2 className="mt-1.5 text-[19px] font-semibold tracking-tight">{top.title}</h2>
             <p className="mt-0.5 text-[14px] text-stone-600">{top.detail}</p>
             {top.why && <p className="mt-0.5 text-[13px] text-stone-500">{top.why}</p>}
             <div className="mt-auto flex flex-wrap gap-2 pt-3">
               {top.href.startsWith("https://wa.me")
-                ? <a href={top.href} target="_blank" rel="noreferrer" className="inline-flex min-h-[42px] items-center rounded-xl bg-[#25d366] px-4 text-[13.5px] font-extrabold text-white">{top.action}</a>
-                : <Link href={top.href} className="inline-flex min-h-[42px] items-center rounded-xl bg-stone-900 px-4 text-[13.5px] font-extrabold text-white">{top.action}</Link>}
-              <button type="button" onClick={() => void act(top, "DONE")} className="min-h-[42px] rounded-xl border border-stone-200 px-4 text-[13.5px] font-extrabold text-stone-700">Feito</button>
-              <button type="button" onClick={() => void act(top, "TOMORROW")} className="min-h-[42px] rounded-xl bg-stone-100 px-4 text-[13.5px] font-extrabold text-stone-600">Depois</button>
+                ? <a href={top.href} target="_blank" rel="noreferrer" className="inline-flex min-h-[42px] items-center rounded-[6px] bg-[#25d366] px-4 text-[13.5px] font-semibold text-white">{top.action}</a>
+                : <Link href={top.href} className="inline-flex min-h-[42px] items-center rounded-[6px] bg-[#2f1d13] px-4 text-[13.5px] font-semibold text-white hover:bg-[#4a2f20]">{top.action}</Link>}
+              <button type="button" onClick={() => void act(top, "DONE")} className="min-h-[42px] rounded-[6px] border border-[#e6e6e3] px-4 text-[13.5px] font-semibold text-stone-700 hover:bg-stone-50">Feito</button>
+              <button type="button" onClick={() => void act(top, "TOMORROW")} className="min-h-[42px] rounded-[6px] px-4 text-[13.5px] font-semibold text-stone-500 hover:bg-stone-50">Depois</button>
             </div>
           </div>
         ) : (
-          <div className="grid min-h-[150px] place-items-center rounded-[18px] bg-[#e5f2eb] text-center font-extrabold text-[#1f6b4f]">
+          <div className="grid min-h-[150px] place-items-center rounded-[6px] border border-[#cfe5d6] bg-[#f3faf5] text-center font-semibold text-[#2d7a4c]">
             <div>Tudo em dia.<br /><span className="text-[14px] font-semibold">nada mais pede você hoje</span></div>
           </div>
         )}
@@ -278,10 +278,11 @@ export function Decisions({ tasks, onAct }: { tasks: TodayTask[]; onAct: (task: 
         <ul className="mt-2.5">
           {rest.map((t) => (
             <li key={idOf(t)}>
-              <button type="button" onClick={() => setFirst(idOf(t))} className="grid w-full grid-cols-[10px_1fr_auto] items-center gap-2.5 border-t border-stone-100 px-0.5 py-2 text-left text-[14px] hover:bg-stone-50">
-                <span className={`size-2 rounded-full ${t.tone === "critical" ? "bg-red-600" : t.tone === "attention" ? "bg-amber-500" : "bg-stone-300"}`} aria-hidden />
-                <b className="truncate font-semibold">{t.title}</b>
-                <span className="text-[12.5px] text-stone-500">abrir ›</span>
+              <button type="button" onClick={() => setFirst(idOf(t))} className="grid w-full grid-cols-[8px_1fr_auto_auto] items-center gap-2.5 border-t border-stone-100 px-0.5 py-2.5 text-left text-[14px] hover:bg-stone-50">
+                <span className={`size-2 rounded-[2px] ${t.tone === "critical" ? "bg-[#b42318]" : t.tone === "attention" ? "bg-[#c7881b]" : "bg-[#cfc6ba]"}`} aria-hidden />
+                <span className="min-w-0"><b className="block truncate font-semibold">{t.title}</b>{t.detail && <span className="block truncate text-[12px] text-stone-500">{t.detail}</span>}</span>
+                <span className={`whitespace-nowrap rounded-[3px] px-1.5 py-px text-[11.5px] font-semibold ${t.tone === "critical" ? "bg-[#fcebe9] text-[#b42318]" : t.tone === "attention" ? "bg-[#fbf0dc] text-[#a86a0c]" : "bg-[#f1f1ef] text-stone-500"}`}>{t.tone === "critical" ? "trava" : t.tone === "attention" ? "atenção" : "rotina"}</span>
+                <span className="text-[12.5px] font-semibold text-[#9a4a22]">abrir ›</span>
               </button>
             </li>
           ))}
@@ -293,7 +294,9 @@ export function Decisions({ tasks, onAct }: { tasks: TodayTask[]; onAct: (task: 
 
 const SHIP_TONE = { amber: "bg-amber-50 text-amber-800", gray: "bg-stone-100 text-stone-600", green: "bg-[#e5f2eb] text-[#1f6b4f]" };
 
-export function TodaySales({ today, partner }: { today: CleanToday | null; partner: { name: string; src: string } | null }) {
+export type DayReference = { yesterday: number; yesterdayLabel: string; weekdayAverage: number; weekdayName: string; weeks: number };
+
+export function TodaySales({ today, partner, reference }: { today: CleanToday | null; partner: { name: string; src: string } | null; reference?: DayReference | null }) {
   return (
     <div className={`${card} flex flex-col p-4`}>
       <p className={label}><span className="mr-1.5 inline-block size-2 animate-pulse rounded-full bg-green-600 align-middle" aria-hidden />Vendas de hoje</p>
@@ -315,7 +318,15 @@ export function TodaySales({ today, partner }: { today: CleanToday | null; partn
       )}
       <div className="mt-2">
         {!today && <p className="py-6 text-center text-[13px] text-stone-400">carregando…</p>}
-        {today && today.feed.length === 0 && <p className="py-6 text-center text-[13px] text-stone-500">Nenhuma venda ainda hoje.</p>}
+        {today && today.feed.length === 0 && (reference
+          ? <div>
+              <p className="text-[13px] text-stone-500">Nenhuma venda ainda hoje. A referência para o dia:</p>
+              <div className="mt-1 divide-y divide-stone-100">
+                <p className="flex justify-between gap-3 py-2.5 text-[14px]"><span><b className="font-semibold">Ontem · {reference.yesterdayLabel}</b></span><b className="font-semibold">{brl.format(reference.yesterday)}</b></p>
+                <p className="flex justify-between gap-3 py-2.5 text-[14px]"><span><b className="font-semibold">Média das {reference.weekdayName}</b><span className="block text-[12px] text-stone-500">últimas {reference.weeks} {reference.weeks === 1 ? "semana" : "semanas"}</span></span><b className="font-semibold">{brl.format(reference.weekdayAverage)}</b></p>
+              </div>
+            </div>
+          : <p className="py-6 text-center text-[13px] text-stone-500">Nenhuma venda ainda hoje.</p>)}
         {today?.feed.map((sale, i) => {
           const photo = productPhoto(sale.item);
           const ship = sale.ship ? SHIP_LABEL[sale.ship] : null;

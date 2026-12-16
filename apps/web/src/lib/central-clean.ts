@@ -212,3 +212,28 @@ export function pctChange(now: number, before: number) {
   const p = Math.round((now / before - 1) * 100);
   return `${p >= 0 ? "+" : "−"}${Math.abs(p).toLocaleString("pt-BR")}%`;
 }
+
+const WEEKDAY_PLURAL = ["domingos", "segundas", "terças", "quartas", "quintas", "sextas", "sábados"];
+const WEEKDAY = ["domingo", "segunda", "terça", "quarta", "quinta", "sexta", "sábado"];
+
+/**
+ * Referência para "Vendas de hoje" antes da primeira venda: quanto vendeu
+ * ontem e a média do mesmo dia da semana nas últimas 4 semanas (só dias que
+ * estão no histórico). Sem histórico, null.
+ */
+export function dayReference(days: DayGroups[], today: string) {
+  const total = (iso: string) => Object.values(days.find((d) => d.day === iso)?.groups ?? {}).reduce((a, b) => a + b, 0);
+  const first = days.map((d) => d.day).sort()[0];
+  if (!first) return null;
+  const yesterday = addDays(today, -1);
+  const same = [7, 14, 21, 28].map((n) => addDays(today, -n)).filter((d) => d >= first);
+  if (!same.length) return null;
+  const wd = new Date(`${today}T12:00:00Z`).getUTCDay();
+  return {
+    yesterday: total(yesterday),
+    yesterdayLabel: WEEKDAY[new Date(`${yesterday}T12:00:00Z`).getUTCDay()]!,
+    weekdayAverage: same.reduce((s, d) => s + total(d), 0) / same.length,
+    weekdayName: WEEKDAY_PLURAL[wd]!,
+    weeks: same.length,
+  };
+}

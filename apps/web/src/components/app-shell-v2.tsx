@@ -482,7 +482,7 @@ export function AppShellV2({ children, bisuEnabled = false }: { children: ReactN
         href={href}
         aria-current={active ? "page" : undefined}
         onClick={() => mobile && setMobileOpen(false)}
-        className={`group flex min-h-11 items-center gap-2.5 rounded-lg px-2.5 transition lg:min-h-10 ${active ? tone.active : "text-[var(--bbos-text-secondary)] hover:bg-white/80"}`}
+        className={`group flex min-h-11 items-center gap-2.5 rounded-lg px-2.5 transition lg:min-h-10 ${active ? tone.active : "text-[var(--bbos-text-secondary)] hover:bg-stone-50"}`}
       >
         <Icon size={18} aria-hidden className={`shrink-0 ${active ? "" : tone.text}`} />
         <span className="min-w-0 truncate text-sm font-medium">{label}</span>
@@ -575,7 +575,7 @@ export function AppShellV2({ children, bisuEnabled = false }: { children: ReactN
                           type="button"
                           aria-expanded={subOpen}
                           onClick={() => setOpenSubgroup(subOpen && !subActive ? "" : sub.id)}
-                          className={`flex min-h-11 w-full items-center gap-2.5 rounded-lg px-2.5 text-left transition lg:min-h-10 ${subActive ? "font-semibold text-[var(--bbos-text-primary)]" : "text-[var(--bbos-text-secondary)] hover:bg-white/80"}`}
+                          className={`flex min-h-11 w-full items-center gap-2.5 rounded-lg px-2.5 text-left transition lg:min-h-10 ${subActive ? "font-semibold text-[var(--bbos-text-primary)]" : "text-[var(--bbos-text-secondary)] hover:bg-stone-50"}`}
                         >
                           <SubIcon size={18} aria-hidden className={`shrink-0 ${tone.text}`} />
                           <span className="min-w-0 truncate text-sm font-medium">{sub.label}</span>

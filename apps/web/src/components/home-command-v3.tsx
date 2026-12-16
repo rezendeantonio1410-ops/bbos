@@ -478,9 +478,10 @@ function CommandCenter({
   // Vencidos a receber: a mesma conta da faixa Tático (só títulos a receber), do maior para o menor.
   const overdueTop = receivable.overdueLines.slice(0, 3);
   const overdueRest = receivable.overdueLines.slice(3);
+  // Vencidos pedem atenção (âmbar); vermelho fica para o que trava a operação.
   const overdueTask: Task[] = forecast && receivable.overdue > 0 ? [{
     key: "overdue",
-    tone: "critical",
+    tone: "attention",
     title: `Cobrar ${brlTaskShort(receivable.overdue)} vencidos`,
     detail: overdueTop.map((line) => `${line.counterparty} ${brlTaskShort(line.amount)}`).join(" · ")
       + (overdueRest.length ? ` · mais ${overdueRest.length} ${overdueRest.length === 1 ? "título" : "títulos"}: ${brlTaskShort(overdueRest.reduce((sum, line) => sum + line.amount, 0))}` : ""),

@@ -176,10 +176,10 @@
   --surface-base: #ffffff;
   --surface-card: #ffffff;
   --surface-header: #ffffff;
-  --surface-sidebar: #f8faf7;
-  --surface-page: #f4f6f3;
-  --surface-muted: #f8faf7;
-  --surface-border: #dde2dc;
+  --surface-sidebar: #ffffff;
+  --surface-page: #ffffff;
+  --surface-muted: #f7f7f6;
+  --surface-border: #e6e6e3;
   --analytic-identity: #2f6b57;
   --analytic-positive: #1e7a4f;
   --analytic-coffee: #9a5b06;
@@ -189,9 +189,9 @@
   --analytic-critical: #b42318;
   --bbos-surface-base: #ffffff;
   --bbos-surface-elevated: #ffffff;
-  --bbos-surface-subtle: #f8faf7;
-  --bbos-surface-warm: #f8faf7;
-  --bbos-surface-page: #f4f6f3;
+  --bbos-surface-subtle: #f7f7f6;
+  --bbos-surface-warm: #f7f7f6;
+  --bbos-surface-page: #ffffff;
   --bbos-text-primary: #1c2421;
   --bbos-text-secondary: #56615c;
   --bbos-text-muted: #5f6a65;
@@ -209,10 +209,19 @@
   --bbos-intelligence: #654791;
   --bbos-surface: #ffffff;
   --bbos-surface-card: #ffffff;
-  --bbos-surface-border: #dde2dc;
+  --bbos-surface-border: #e6e6e3;
   --bbos-control-border: #87958d;
-  --bbos-nav-active: #e8f2ec;
-  --bbos-nav-active-text: #1e4d3d;
+  --bbos-nav-active: #ffffff;
+  --bbos-nav-active-text: #9a4a22;
+  --bbos-nav-active-bar: #9a4a22;
+  /* Direção "Torra" (aprovada em 16/12/2026): tela branca, linhas finas,
+     cores da torra nos gráficos e cobre no item ativo e nos links. */
+  --bbos-copper: #9a4a22;
+  --bbos-roast-1: #eadbc6;
+  --bbos-roast-2: #cfab86;
+  --bbos-roast-3: #9a6a45;
+  --bbos-roast-4: #5e3a24;
+  --bbos-roast-5: #2f1d13;
   --bbos-spacing-section: 1rem;
   --bbos-coffee-green: #2f6b57;
   --bbos-coffee-roasted: #1f5f8b;
