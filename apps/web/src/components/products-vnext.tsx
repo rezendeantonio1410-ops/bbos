@@ -3,20 +3,14 @@
 import * as React from "react";
 import Link from "next/link";
 import {
-  ArrowRight,
-  Boxes,
-  CircleDollarSign,
-  Flame,
   PackageCheck,
   Plus,
   RotateCcw,
-  ShieldCheck,
-  Sparkles,
   Tags,
   X,
 } from "lucide-react";
-import { Badge, Card } from "@bbos/ui";
 import { getApiBaseUrl } from "@/lib/api-url";
+import { LAB, LabButton, LabCard, LabColumns, LabDonut, LabHeader, LabLegend, LabPill, LabRows, LabTable, LabTabs, labRow, labTh } from "@/components/lab-kit";
 import {
   getAllowedPresentations,
   PRODUCT_LINE_LABELS,
@@ -138,6 +132,7 @@ const lineMeta: Record<
 
 export function ProductsVNext() {
   const [catalog, setCatalog] = React.useState<CatalogProduct[]>([]);
+  const [skuTab, setSkuTab] = React.useState("all");
   const [prices, setPrices] = React.useState<PriceRow[]>([]);
   const [costs, setCosts] = React.useState<CostProduct[]>([]);
   const [roastedStock, setRoastedStock] = React.useState<RoastedStockLine[]>(
@@ -439,307 +434,172 @@ export function ProductsVNext() {
     }
   };
 
+  const hasCost = (variantId: string) =>
+    costs.some((cost) => cost.productVariantId === variantId && cost.status === "CALCULATED");
+  const hasPrice = (variantId: string) =>
+    prices.some((price) => price.productVariantId === variantId && price.active);
+  const skuRows = catalog
+    .filter((product) => product.active)
+    .flatMap((product) =>
+      product.skus
+        .filter((sku) => sku.active)
+        .map((sku) => ({ product, sku, cost: hasCost(sku.id), price: hasPrice(sku.id) })),
+    );
+  const lineOrder = ["RAROS", "EPICOS", "CLASSICOS", "GOURMET", "SUPERIOR", "GREEN_COFFEE"];
+  const linesPresent = lineOrder.filter((line) => skuRows.some((row) => row.product.line === line));
+  const rowsInTab = (tab: string) =>
+    tab === "all" ? skuRows : tab === "nocost" ? skuRows.filter((row) => !row.cost) : tab === "noprice" ? skuRows.filter((row) => !row.price) : skuRows.filter((row) => row.product.line === tab);
+  const visibleRows = rowsInTab(skuTab);
+  const goToSkus = (tab: string) => {
+    setSkuTab(tab);
+    document.getElementById("skus")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+  const readyBoth = skuRows.filter((row) => row.cost && row.price).length;
+  const readyPriceOnly = skuRows.filter((row) => !row.cost && row.price).length;
+  const readyCostOnly = skuRows.filter((row) => row.cost && !row.price).length;
+  const readyNone = skuRows.filter((row) => !row.cost && !row.price).length;
+  const roastedFree = roastedStock.reduce((sum, line) => sum + line.availableKg, 0);
+  const roastedReserved = roastedStock.reduce((sum, line) => sum + line.reservedKg, 0);
+  const total = skuRows.length;
+  const activeProducts = catalog.filter((product) => product.active).length;
+  const lineLabel = (line: string) => PRODUCT_LINE_LABELS[line as ProductLine] ?? lineMeta[line]?.label ?? line;
+  const kgOne = (value: number) => `${kilograms.format(Math.round(value * 10) / 10)} kg`;
+
   return (
-    <div className="mx-auto max-w-[1600px]">
-      <header className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <p className="flex items-center gap-2 text-[10px] font-extrabold uppercase tracking-[.16em] text-[var(--vnext-green)]">
-            <PackageCheck size={13} /> Cadastro mestre
-          </p>
-          <h1 className="mt-1 text-3xl font-bold tracking-tight">Produtos</h1>
-          <p className="mt-2 max-w-3xl text-sm text-[var(--vnext-text-2)]">
-            Uma única verdade para SKU, custo, preço, produção, estoque e
-            pedido.
-          </p>
-        </div>
-        <div className="flex gap-2">
-          <Link
-            href="/commerce/precos"
-            className="inline-flex items-center gap-2 rounded-xl border bg-white px-4 py-3 text-xs font-bold text-[var(--vnext-text)]"
-          >
-            <Tags size={14} /> Matriz de preços
-          </Link>
-          <button
-            type="button"
-            onClick={openCreateProduct}
-            aria-haspopup="dialog"
-            className="inline-flex items-center gap-2 rounded-xl bg-[#10211D] px-4 py-3 text-xs font-bold text-white"
-          >
-            <Plus size={14} /> Novo produto
-          </button>
-        </div>
-      </header>
+    <div className="mx-auto max-w-[1280px] space-y-3 text-[#1d2d3e]">
+      <LabHeader
+        crumb="Estoque › Produtos"
+        icon={<PackageCheck size={12} />}
+        title="Produtos"
+        actions={
+          <>
+            <LabButton href="/commerce/precos"><Tags size={13} />Matriz de preços</LabButton>
+            <LabButton onClick={openCreateProduct} primary><Plus size={14} />Novo produto</LabButton>
+          </>
+        }
+        kpis={[
+          { label: "Produtos ativos", value: String(activeProducts), note: `em ${linesPresent.length} linha(s)`, action: "ver catálogo", onClick: () => goToSkus("all"), active: skuTab === "all" },
+          { label: "SKUs ativos", value: String(total), note: "apresentações à venda", action: "ver SKUs", onClick: () => goToSkus("all") },
+          { label: "Com custo", value: `${variantsWithCost} / ${total}`, note: total - variantsWithCost ? `${total - variantsWithCost} SKU(s) sem custo` : "todos com custo", tone: total && variantsWithCost === 0 ? "bad" : variantsWithCost < total ? "warn" : "good", action: total - variantsWithCost ? "ver quais" : undefined, onClick: () => goToSkus("nocost"), active: skuTab === "nocost" },
+          { label: "Com preço", value: `${variantsWithPrice} / ${total}`, note: total - variantsWithPrice ? `${total - variantsWithPrice} SKU(s) sem preço` : "todos com preço", tone: total && variantsWithPrice === 0 ? "bad" : variantsWithPrice < total ? "warn" : "good", action: total - variantsWithPrice ? "ver quais" : undefined, onClick: () => goToSkus("noprice"), active: skuTab === "noprice" },
+          { label: "Torrado livre", value: kgOne(roastedFree), note: roastedReserved > 0 ? `${kgOne(roastedReserved)} reservado` : "nada reservado", action: "ver no estoque", href: "/estoque#cafe-torrado" },
+        ]}
+      />
 
       <div aria-live="polite">
         {createdMessage && (
-          <div className="mt-5 flex items-center justify-between gap-4 rounded-2xl border border-emerald-100 bg-emerald-50 p-4 text-sm text-emerald-800">
+          <div className="flex items-center justify-between gap-4 rounded-xl border border-emerald-100 bg-emerald-50 p-3 text-sm text-emerald-800">
             <span>{createdMessage}</span>
-            <button
-              type="button"
-              onClick={() => setCreatedMessage("")}
-              className="rounded-lg p-1"
-              aria-label="Fechar aviso"
-            >
+            <button type="button" onClick={() => setCreatedMessage("")} className="rounded-lg p-1" aria-label="Fechar aviso">
               <X size={15} />
             </button>
           </div>
         )}
       </div>
 
-      <section className="mt-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <Kpi
-          label="Produtos ativos"
-          value={String(catalog.filter((product) => product.active).length)}
-          detail="Catálogo operacional"
-          icon={PackageCheck}
-        />
-        <Kpi
-          label="SKUs ativos"
-          value={String(activeVariants.length)}
-          detail="Apresentações disponíveis"
-          icon={ShieldCheck}
-        />
-        <Kpi
-          label="Com custo calculado"
-          value={`${variantsWithCost}/${activeVariants.length || 0}`}
-          detail="Custo auditável por SKU"
-          icon={CircleDollarSign}
-          tone="blue"
-        />
-        <Kpi
-          label="Com preço vigente"
-          value={`${variantsWithPrice}/${activeVariants.length || 0}`}
-          detail="Ao menos um perfil comercial"
-          icon={Tags}
-          tone="violet"
-        />
-      </section>
-
-      <section className="mt-6 overflow-hidden rounded-[20px] border border-[var(--vnext-border)] bg-white/95 shadow-[var(--vnext-shadow-card)]">
-        <div className="flex flex-wrap items-end justify-between gap-3 border-b border-[var(--vnext-border)] px-5 py-4">
-          <div>
-            <p className="flex items-center gap-2 text-[9px] font-extrabold uppercase tracking-[.14em] text-[var(--vnext-green)]">
-              <Flame size={13} /> Café torrado a granel
-            </p>
-            <h2 className="mt-1 text-lg font-bold">Estoque por linha</h2>
-            <p className="mt-1 text-xs text-[var(--vnext-text-3)]">
-              Saldo em kg; a apresentação é definida somente pelo pedido.
-            </p>
-          </div>
-          <Link
-            href="/estoque#cafe-torrado"
-            className="inline-flex items-center gap-1 text-[10px] font-extrabold text-[var(--vnext-green)]"
-          >
-            Ver perfis e lotes <ArrowRight size={12} />
-          </Link>
-        </div>
-        {roastedStock.length ? (
-          <div className="grid gap-3 p-5 sm:grid-cols-2 xl:grid-cols-4">
-            {roastedStock.map((line) => (
-              <div
-                key={line.lineCode}
-                className="rounded-2xl bg-[var(--vnext-bg-soft)] p-4"
-              >
-                <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <p className="text-[9px] font-bold uppercase tracking-wide text-[var(--vnext-text-3)]">
-                      Linha
-                    </p>
-                    <h3 className="mt-1 text-sm font-bold">{line.lineName}</h3>
-                  </div>
-                  <Badge tone="neutral">
-                    {line.lotCount} {line.lotCount === 1 ? "lote" : "lotes"}
-                  </Badge>
-                </div>
-                <p className="mt-4 text-2xl font-bold tracking-tight text-[var(--vnext-green)]">
-                  {kilograms.format(line.availableKg)} kg
-                </p>
-                <p className="mt-0.5 text-[10px] text-[var(--vnext-text-3)]">
-                  livres para novos pedidos
-                </p>
-                <div className="mt-3 flex gap-4 border-t border-[var(--vnext-border)] pt-3 text-[10px]">
-                  <span>
-                    Físico{" "}
-                    <strong>{kilograms.format(line.physicalKg)} kg</strong>
-                  </span>
-                  <span>
-                    Reservado{" "}
-                    <strong>{kilograms.format(line.reservedKg)} kg</strong>
-                  </span>
-                </div>
-              </div>
-            ))}
-          </div>
-        ) : (
-          <div className="grid place-items-center px-5 py-8 text-center">
-            <Boxes size={20} className="text-[var(--vnext-text-3)]" />
-            <p className="mt-2 text-xs font-bold">
-              Nenhum café torrado com saldo
-            </p>
-            <p className="mt-1 text-[10px] text-[var(--vnext-text-3)]">
-              As linhas aparecerão aqui após a conclusão das torras.
-            </p>
-          </div>
-        )}
-      </section>
-
       {status === "error" && (
-        <div className="mt-5 rounded-2xl border border-red-100 bg-red-50 p-4 text-sm text-red-800">
-          Não foi possível consolidar o cadastro mestre agora. O BBOS não
-          exibirá números estimados.
+        <div className="rounded-xl border border-red-100 bg-red-50 p-3 text-sm text-red-800">
+          Não foi possível consolidar o cadastro mestre agora. O BBOS não exibirá números estimados.
         </div>
       )}
 
-      <section className="mt-6 space-y-5">
-        {Object.keys(lineMeta).map((line) => {
-          const products = catalog.filter(
-            (product) => product.line === line && product.active,
-          );
-          if (!products.length) return null;
-          const meta = lineMeta[line];
-          if (!meta) return null;
-          return (
-            <div
-              key={line}
-              className="overflow-hidden rounded-[20px] border border-[var(--vnext-border)] bg-white/95 shadow-[var(--vnext-shadow-card)]"
-            >
-              <div className="flex items-center justify-between border-b border-[var(--vnext-border)] px-5 py-4">
-                <div className="flex items-center gap-3">
-                  <span
-                    className={`grid size-9 place-items-center rounded-xl ${meta.soft} ${meta.strong}`}
-                  >
-                    <Sparkles size={16} />
-                  </span>
-                  <div>
-                    <p
-                      className={`text-[9px] font-extrabold uppercase tracking-[.14em] ${meta.strong}`}
-                    >
-                      {meta.eyebrow}
-                    </p>
-                    <h2 className="mt-0.5 text-lg font-bold">{meta.label}</h2>
-                  </div>
-                </div>
-                <Badge tone="neutral">
-                  {products.length} produto{products.length === 1 ? "" : "s"}
-                </Badge>
-              </div>
+      <div className="grid gap-3 md:grid-cols-3">
+        <LabCard color={LAB.violet} title="Catálogo por linha" sub="SKUs à venda em cada linha. Clique para filtrar.">
+          <LabColumns
+            items={linesPresent.map((line, i) => ({
+              label: lineLabel(line),
+              value: skuRows.filter((row) => row.product.line === line).length,
+              color: LAB.bars[i % LAB.bars.length],
+              onClick: () => goToSkus(line),
+            }))}
+          />
+        </LabCard>
+        <LabCard color={LAB.green} title="Prontidão para vender" sub="SKUs com custo e preço em dia">
+          <div className="flex items-center gap-4">
+            <LabDonut parts={[[readyBoth, LAB.green], [readyPriceOnly, LAB.orange], [readyCostOnly, LAB.blue], [readyNone, LAB.red]]} total={total} label={`${total} SKUs`} />
+            <LabLegend
+              rows={[
+                { label: "✓ Custo e preço", value: readyBoth, color: LAB.green },
+                { label: "Só preço", value: readyPriceOnly, color: LAB.orange, onClick: () => goToSkus("nocost") },
+                ...(readyCostOnly ? [{ label: "Só custo", value: readyCostOnly, color: LAB.blue, onClick: () => goToSkus("noprice") }] : []),
+                { label: "⛔ Sem custo e sem preço", value: readyNone, color: LAB.red, onClick: () => goToSkus("noprice") },
+              ]}
+            />
+          </div>
+        </LabCard>
+        <LabCard color={LAB.blue} title="Torrado a granel por linha" sub="kg livres para novos pedidos">
+          {roastedStock.length ? (
+            <LabRows
+              rows={roastedStock.map((line) => ({
+                label: line.lineName,
+                solid: line.availableKg,
+                value: kgOne(line.availableKg),
+                onClick: () => { window.location.href = "/estoque#cafe-torrado"; },
+              }))}
+            />
+          ) : (
+            <p className="py-6 text-center text-[12px] text-[#556b82]">Nenhum café torrado com saldo. As linhas aparecem após as torras.</p>
+          )}
+        </LabCard>
+      </div>
 
-              <div className="divide-y divide-[var(--vnext-border)]">
-                {products.map((product) => (
-                  <div key={product.id} className="px-5 py-4">
-                    <div className="flex flex-wrap items-center justify-between gap-3">
-                      <div>
-                        <div className="flex flex-wrap items-center gap-2">
-                          <h3 className="text-base font-bold">
-                            {product.name}
-                          </h3>
-                          {product.commercialKind === "WHITE_LABEL" && (
-                            <Badge
-                              tone={
-                                product.baseCoffeeProductId
-                                  ? "success"
-                                  : "warning"
-                              }
-                            >
-                              White Label
-                            </Badge>
-                          )}
-                        </div>
-                        <p className="mt-1 text-[10px] text-[var(--vnext-text-3)]">
-                          {product.skus.length} apresentação
-                          {product.skus.length === 1 ? "" : "ões"}
-                        </p>
-                        {product.commercialKind === "WHITE_LABEL" && (
-                          <p
-                            className={`mt-1 text-[10px] font-semibold ${product.baseCoffeeProductId ? "text-emerald-700" : "text-amber-700"}`}
-                          >
-                            {product.baseCoffeeProductName
-                              ? `Enquadrado em ${PRODUCT_LINE_LABELS[product.line]} · café-base ${product.baseCoffeeProductName}`
-                              : "Vínculo com o café-base pendente de revisão"}
-                          </p>
-                        )}
-                      </div>
-                      <div className="flex flex-wrap items-center gap-2">
-                        {product.commercialKind === "WHITE_LABEL" && (
-                          <button
-                            type="button"
-                            onClick={() => openWhiteLabelMapping(product)}
-                            className="rounded-lg border border-violet-200 bg-violet-50 px-3 py-2 text-[10px] font-extrabold text-violet-800"
-                          >
-                            {product.baseCoffeeProductId
-                              ? "Alterar enquadramento"
-                              : "Enquadrar White Label"}
-                          </button>
-                        )}
-                        <Link
-                          href={`/produtos/${product.id}`}
-                          className="inline-flex items-center gap-1 text-[10px] font-extrabold text-[var(--vnext-green)]"
-                        >
-                          Abrir ficha <ArrowRight size={12} />
-                        </Link>
-                      </div>
-                    </div>
-
-                    <div className="mt-3 grid gap-2">
-                      {product.skus
-                        .filter((sku) => sku.active)
-                        .map((sku) => {
-                          return (
-                            <div
-                              key={sku.id}
-                              className="grid gap-3 rounded-2xl bg-[var(--vnext-bg-soft)] px-4 py-3 md:grid-cols-[1.4fr_.8fr_.8fr_.8fr_auto] md:items-center"
-                            >
-                              <div>
-                                <p className="text-sm font-bold">
-                                  {formatWeight(sku.packageWeightG)}
-                                </p>
-                                <p className="mt-0.5 text-[10px] text-[var(--vnext-text-3)]">
-                                  {sku.sku}
-                                </p>
-                              </div>
-                              <div>
-                                <p className="text-[9px] font-bold uppercase tracking-wide text-[var(--vnext-text-3)]">
-                                  Preço base
-                                </p>
-                                <p className="mt-1 text-xs font-bold">
-                                  {money.format(sku.retailPrice)}
-                                </p>
-                              </div>
-                              <div>
-                                <p className="text-[9px] font-bold uppercase tracking-wide text-[var(--vnext-text-3)]">
-                                  Desconto máx.
-                                </p>
-                                <p className="mt-1 text-xs font-bold">
-                                  {sku.maxDiscountPercent.toLocaleString(
-                                    "pt-BR",
-                                  )}
-                                  %
-                                </p>
-                              </div>
-                              <div>
-                                <p className="text-[9px] font-bold uppercase tracking-wide text-[var(--vnext-text-3)]">
-                                  Peso bruto
-                                </p>
-                                <p className="mt-1 text-xs font-bold">
-                                  {formatWeight(sku.grossWeightG)}
-                                </p>
-                              </div>
-                              <BlingStatus
-                                status={sku.blingSync}
-                                variantId={sku.id}
-                                onRetried={() => window.location.reload()}
-                              />
-                            </div>
-                          );
-                        })}
-                    </div>
-                  </div>
+      <div id="skus" className="scroll-mt-24">
+        <LabTable title="SKUs" aside={<span className="text-[11.5px] text-[#556b82]">Clique em uma linha para abrir a ficha do produto.</span>}>
+          <LabTabs
+            value={skuTab}
+            onChange={setSkuTab}
+            tabs={[
+              { value: "all", label: "Todos", count: total },
+              { value: "nocost", label: "Sem custo", count: rowsInTab("nocost").length },
+              { value: "noprice", label: "Sem preço", count: rowsInTab("noprice").length },
+              ...linesPresent.map((line) => ({ value: line, label: lineLabel(line), count: rowsInTab(line).length })),
+            ]}
+          />
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[920px] text-[12.5px]">
+              <thead>
+                <tr className={labTh}>
+                  <th className="px-4 py-2 font-bold sm:px-5">Produto</th>
+                  <th className="px-3 py-2 font-bold">SKU</th>
+                  <th className="px-3 py-2 font-bold">Linha</th>
+                  <th className="px-3 py-2 text-right font-bold">Preço base</th>
+                  <th className="px-3 py-2 text-right font-bold">Desc. máx.</th>
+                  <th className="px-3 py-2 font-bold">Custo</th>
+                  <th className="px-3 py-2 font-bold">Preço vigente</th>
+                  <th className="px-3 py-2 font-bold">Bling</th>
+                  <th className="px-4 py-2 sm:px-5" />
+                </tr>
+              </thead>
+              <tbody>
+                {visibleRows.map(({ product, sku, cost, price }) => (
+                  <tr key={sku.id} className={labRow}>
+                    <td className="px-4 py-2.5 sm:px-5">
+                      <Link href={`/produtos/${product.id}`} className="font-bold hover:text-[#0a6ed1]">{product.name}</Link>
+                      <span className="ml-1.5 text-[11px] text-[#556b82]">{formatWeight(sku.packageWeightG)}</span>
+                      {product.commercialKind === "WHITE_LABEL" && (
+                        <button type="button" onClick={() => openWhiteLabelMapping(product)} className={`ml-2 text-[11px] font-bold ${product.baseCoffeeProductId ? "text-[#556b82]" : "text-[#e76500]"} hover:underline`}>
+                          {product.baseCoffeeProductId ? `White Label · ${product.baseCoffeeProductName ?? "enquadrado"}` : "White Label · enquadrar"}
+                        </button>
+                      )}
+                    </td>
+                    <td className="px-3 py-2.5 text-[#556b82]">{sku.sku}</td>
+                    <td className="px-3 py-2.5">{lineLabel(product.line)}</td>
+                    <td className="px-3 py-2.5 text-right font-semibold">{money.format(sku.retailPrice)}</td>
+                    <td className="px-3 py-2.5 text-right">{sku.maxDiscountPercent.toLocaleString("pt-BR")}%</td>
+                    <td className="px-3 py-2.5"><LabPill tone={cost ? "ok" : "bad"}>{cost ? "✓ calculado" : "falta"}</LabPill></td>
+                    <td className="px-3 py-2.5"><LabPill tone={price ? "ok" : "warn"}>{price ? "✓ vigente" : "falta"}</LabPill></td>
+                    <td className="px-3 py-2.5"><BlingStatus status={sku.blingSync} variantId={sku.id} onRetried={() => window.location.reload()} /></td>
+                    <td className="px-4 py-2.5 text-right sm:px-5"><Link href={`/produtos/${product.id}`} className="text-[12px] font-bold text-[#0a6ed1] hover:underline">{cost ? "Abrir ficha" : "Calcular custo"} →</Link></td>
+                  </tr>
                 ))}
-              </div>
-            </div>
-          );
-        })}
-      </section>
+              </tbody>
+            </table>
+            {status === "ready" && visibleRows.length === 0 && (
+              <p className="py-10 text-center text-[12.5px] text-[#556b82]">✓ Nenhum SKU nesta aba.</p>
+            )}
+          </div>
+        </LabTable>
+      </div>
 
       {status === "loading" && (
         <div className="mt-6 rounded-2xl border border-dashed p-8 text-center text-sm text-[var(--vnext-text-3)]">
@@ -1486,19 +1346,21 @@ function BlingStatus({
 
   return (
     <div
-      className="flex min-w-40 flex-col items-start gap-1 md:items-end"
+      className="flex flex-wrap items-center gap-1.5"
       title={status?.lastError ?? undefined}
     >
-      <Badge tone={tone}>{status?.label ?? "Ainda não enviado"}</Badge>
+      <LabPill tone={tone === "success" ? "ok" : tone === "warning" ? "warn" : "neutral"}>{status?.label ?? "Não enviado"}</LabPill>
       {canRetry && (
         <button
           type="button"
           onClick={retry}
           disabled={retrying}
-          className="inline-flex items-center gap-1 text-[10px] font-bold text-[var(--vnext-green)] disabled:opacity-50"
+          title="Tentar enviar ao Bling"
+          aria-label="Tentar enviar ao Bling"
+          className="inline-flex items-center gap-1 text-[11px] font-bold text-[#0a6ed1] disabled:opacity-50"
         >
           <RotateCcw size={11} />
-          {retrying ? "Reagendando…" : "Tentar envio"}
+          {retrying ? "…" : "enviar"}
         </button>
       )}
       {error && (
@@ -1519,39 +1381,6 @@ async function productRequestError(response: Response) {
     // The fallback below keeps the user-facing error useful for non-JSON responses.
   }
   return "Não foi possível cadastrar o produto.";
-}
-
-function Kpi({
-  label,
-  value,
-  detail,
-  icon: Icon,
-  tone = "green",
-}: {
-  label: string;
-  value: string;
-  detail: string;
-  icon: typeof PackageCheck;
-  tone?: "green" | "blue" | "violet";
-}) {
-  const classes =
-    tone === "blue"
-      ? "bg-blue-50 text-blue-700"
-      : tone === "violet"
-        ? "bg-violet-50 text-violet-700"
-        : "bg-emerald-50 text-emerald-700";
-  return (
-    <Card className="p-4">
-      <span className={`grid size-8 place-items-center rounded-xl ${classes}`}>
-        <Icon size={14} />
-      </span>
-      <p className="mt-3 text-[10px] font-semibold text-[var(--vnext-text-2)]">
-        {label}
-      </p>
-      <p className="mt-1 text-2xl font-bold tracking-tight">{value}</p>
-      <p className="mt-1 text-[10px] text-[var(--vnext-text-3)]">{detail}</p>
-    </Card>
-  );
 }
 
 function formatWeight(grams: number) {

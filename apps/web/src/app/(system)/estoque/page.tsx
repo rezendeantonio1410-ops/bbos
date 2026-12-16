@@ -1,31 +1,19 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import {
-  AlertTriangle,
   ArrowDownToLine,
   ArrowRight,
   ArrowUpFromLine,
-  Boxes,
   Check,
-  ChevronRight,
-  CircleDollarSign,
-  Clock3,
-  Filter,
   Flame,
-  LockKeyhole,
-  MapPin,
-  PackageCheck,
-  Plus,
   RefreshCw,
-  Scale,
   Search,
-  ShieldAlert,
   Warehouse,
   X,
 } from "lucide-react";
-import { Badge, Button, Card } from "@bbos/ui";
+import { Badge, Button } from "@bbos/ui";
 import {
   calculateInventorySummary,
   type InventoryAlert,
@@ -37,6 +25,8 @@ import {
 import { getApiBaseUrl } from "@/lib/api-url";
 import { LotLinesEditor } from "@/components/lot-lines-picker";
 import { GreenLotCountDialog } from "@/components/green-lot-count-dialog";
+import { LAB, LabButton, LabCard, LabDonut, LabHeader, LabLegend, LabPill, LabRows, LabTable, LabTabs, labRow, labTh } from "@/components/lab-kit";
+import { greenByLine, LINE_ORDER } from "@/lib/stock-lines";
 
 const currency = new Intl.NumberFormat("pt-BR", {
   style: "currency",
@@ -112,37 +102,6 @@ type RoastedStockLine = {
   lotCount: number;
   profiles: RoastedStockProfile[];
 };
-
-function SummaryCard({
-  label,
-  value,
-  icon: Icon,
-  tone = "normal",
-}: {
-  label: string;
-  value: string;
-  icon: typeof Warehouse;
-  tone?: "normal" | "warning" | "danger";
-}) {
-  return (
-    <Card className="p-5">
-      <div className="flex items-center justify-between gap-3">
-        <p className="text-xs font-medium text-stone-500">{label}</p>
-        <Icon
-          size={16}
-          className={
-            tone === "danger"
-              ? "text-red-700"
-              : tone === "warning"
-                ? "text-amber-700"
-                : "text-forest-700"
-          }
-        />
-      </div>
-      <p className="mt-4 text-xl font-bold tracking-tight">{value}</p>
-    </Card>
-  );
-}
 
 function DataPoint({ label, value }: { label: string; value: string }) {
   return (
@@ -471,6 +430,7 @@ export default function InventoryPage() {
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [locationFilter, setLocationFilter] = useState("all");
+  const [lineTab, setLineTab] = useState("all");
   const [selectedLot, setSelectedLot] = useState<InventoryLot | null>(null);
   const [lotLines, setLotLines] = useState<Record<string, string[]>>({});
   const [selectedAlert, setSelectedAlert] = useState<InventoryAlert | null>(
@@ -487,7 +447,6 @@ export default function InventoryPage() {
   const [stockVariantId, setStockVariantId] = useState("");
   const [stockQuantity, setStockQuantity] = useState("1");
   const [stockBusy, setStockBusy] = useState(false);
-  const inventoryDemoDashboard = { alerts: [] as InventoryAlert[] };
   useEffect(() => {
     const api = getApiBaseUrl();
     void Promise.all([
@@ -743,576 +702,337 @@ export default function InventoryPage() {
     .filter((lot) => lot.status === "awaiting-lab")
     .reduce((sum, lot) => sum + lot.initialQuantityKg, 0);
 
-  const cards = [
-    {
-      label: "Café verde total",
-      value: `${integer.format(summary.totalGreenCoffeeKg)} kg`,
-      icon: Warehouse,
-    },
-    {
-      label: "Disponível para produção",
-      value: `${integer.format(availableKg)} kg`,
-      icon: PackageCheck,
-    },
-    {
-      label: "Aguardando qualidade",
-      value: `${integer.format(awaitingQualityKg)} kg`,
-      icon: Clock3,
-      tone: "warning" as const,
-    },
-    {
-      label: "Lotes ativos",
-      value: summary.activeLots.toString(),
-      icon: Boxes,
-    },
-    {
-      label: "Lotes bloqueados",
-      value: `${integer.format(lots.filter((lot) => lot.status === "blocked").reduce((sum, lot) => sum + lot.initialQuantityKg, 0))} kg`,
-      icon: LockKeyhole,
-      tone: "danger" as const,
-    },
-    {
-      label: "Valor do estoque",
-      value: currency.format(summary.financialStockValue),
-      icon: CircleDollarSign,
-    },
-    {
-      label: "Custo médio/kg",
-      value:
-        summary.totalGreenCoffeeKg > 0
-          ? currency.format(summary.averageCostPerKg)
-          : "Sem dados",
-      icon: ShieldAlert,
-    },
-  ];
+  const blockedKg = lots
+    .filter((lot) => lot.status === "blocked")
+    .reduce((sum, lot) => sum + lot.initialQuantityKg, 0);
+  const green = greenByLine(
+    lots
+      .filter((lot) => lot.status === "approved")
+      .map((lot) => ({ id: lot.id, kg: lot.availableQuantityKg, lines: lotLines[lot.id] ?? [] })),
+  );
+  const approvedCount = lots.filter((lot) => lot.status === "approved" && lot.availableQuantityKg > 0).length;
+  const awaitingCount = lots.filter((lot) => lot.status === "awaiting-lab").length;
+  const blockedCount = lots.filter((lot) => lot.status === "blocked").length;
+  const reservedGreenKg = lots.reduce((sum, lot) => sum + lot.reservedQuantityKg, 0);
+  const lotsInTab = (tab: string) =>
+    tab === "all" ? filteredLots : tab === "blocked" ? filteredLots.filter((lot) => lot.status === "blocked") : filteredLots.filter((lot) => (lotLines[lot.id] ?? []).includes(tab));
+  const visibleLots = lotsInTab(lineTab);
+  const goToLots = (tab: string, status = "all") => {
+    setLineTab(tab);
+    setStatusFilter(status);
+    document.getElementById("lotes")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+  const sacks = Math.round(summary.totalGreenCoffeeKg / 60);
+  const kgShort = (value: number) => `${kilograms.format(Math.round(value * 10) / 10)} kg`;
+  const lineWarnings = green.lines
+    .filter((line) => line.totalKg > 0 && line.exclusiveKg === 0)
+    .map((line) => ({ line, text: line.sharesWith.length === 1 ? `mesmo lote do ${line.sharesWith[0]}` : "sem lote próprio" }));
+  const emptyLines = green.lines.filter((line) => line.totalKg === 0);
+  const okLines = green.lines.filter((line) => line.exclusiveKg > 0);
+
   return (
-    <div className="mx-auto max-w-[1480px]">
-      <div className="flex flex-col justify-between gap-5 sm:flex-row sm:items-end">
-        <div>
-          <div className="mb-2 flex items-center gap-2 text-xs font-bold uppercase tracking-[.14em] text-forest-700">
-            <Warehouse size={14} />
-            Operação Industrial
-          </div>
-          <h1 className="font-[var(--font-manrope)] text-3xl font-semibold tracking-tight">
-            Estoque
-          </h1>
-          <p className="mt-2 text-sm text-stone-500">
-            Café verde, café torrado a granel e produto acabado, com reservas e
-            rastreabilidade
-          </p>
-        </div>
-        <div className="flex flex-col gap-2 sm:flex-row">
-          <Link
-            href="/producao?nova=1"
-            className="flex items-center justify-center gap-2 rounded-xl bg-forest-950 px-5 py-3 text-sm font-semibold text-white transition hover:bg-forest-900"
-          >
-            <Flame size={16} />
-            Iniciar produção
-          </Link>
-          <Button
-            onClick={() => setMovementOpen(true)}
-            className="flex items-center justify-center gap-2 px-5 py-3"
-          >
-            <Plus size={16} />
-            Ajustar pela contagem
-          </Button>
-        </div>
-      </div>
+    <div className="mx-auto max-w-[1280px] space-y-3 text-[#1d2d3e]">
+      <LabHeader
+        crumb="Estoque › Estoque"
+        icon={<Warehouse size={12} />}
+        title="Estoque"
+        actions={
+          <>
+            <LabButton onClick={() => setMovementOpen(true)}>Ajustar pela contagem</LabButton>
+            <LabButton href="/producao?nova=1" primary><Flame size={14} />Iniciar produção</LabButton>
+          </>
+        }
+        kpis={[
+          { label: "Café verde", value: `${integer.format(summary.totalGreenCoffeeKg)} kg`, note: `${summary.activeLots} lote(s)${sacks ? ` · ≈ ${sacks} saca(s)` : ""}`, action: "ver lotes", onClick: () => goToLots("all"), active: lineTab === "all" && statusFilter === "all" },
+          { label: "Livre para torrar", value: `${integer.format(availableKg)} kg`, note: reservedGreenKg > 0 ? `${integer.format(reservedGreenKg)} kg reservado` : "nada reservado", tone: availableKg > 0 ? "good" : "warn", action: "ver disponíveis", onClick: () => goToLots("all", "approved"), active: statusFilter === "approved" },
+          { label: "No laboratório", value: `${integer.format(awaitingQualityKg)} kg`, note: awaitingCount ? `${awaitingCount} lote(s) esperando` : "nada esperando", tone: awaitingCount ? "warn" : undefined, action: "abrir laboratório", href: "/laboratorio" },
+          { label: "Bloqueado", value: `${integer.format(blockedKg)} kg`, note: blockedCount ? `${blockedCount} lote(s) travado(s)` : "nenhum lote travado", tone: blockedCount ? "bad" : undefined, action: "ver bloqueados", onClick: () => goToLots("blocked"), active: lineTab === "blocked" },
+          { label: "Valor em estoque", value: currency.format(summary.financialStockValue), note: summary.totalGreenCoffeeKg > 0 ? `média ${currency.format(summary.averageCostPerKg)}/kg` : "sem custo lançado", action: "ver por lote", onClick: () => goToLots("all") },
+          { label: "Torrado livre", value: kgShort(roastedSummary.availableKg), note: `${integer.format(roastedSummary.lotCount)} lote(s) de torra`, action: "ver torrado", onClick: () => document.getElementById("cafe-torrado")?.scrollIntoView({ behavior: "smooth", block: "start" }) },
+        ]}
+      />
       {result && (
-        <div className="mt-6 flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800">
+        <div className="flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">
           <span className="flex items-center gap-2">
             <Check size={15} />
             {result}
           </span>
-          <button onClick={() => setResult(null)}>
+          <button onClick={() => setResult(null)} aria-label="Fechar aviso">
             <X size={15} />
           </button>
         </div>
       )}
-      <section className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7">
-        {cards.map((card) => (
-          <SummaryCard key={card.label} {...card} />
-        ))}
-      </section>
-      <section id="cafe-torrado" className="mt-8 scroll-mt-24">
-        <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
-          <div>
-            <p className="text-xs font-bold uppercase tracking-[.14em] text-forest-700">
-              Café torrado a granel
-            </p>
-            <h2 className="mt-1 font-[var(--font-manrope)] text-xl font-semibold">
-              Estoque por linha
-            </h2>
-            <p className="mt-2 max-w-3xl text-sm text-stone-500">
-              O saldo permanece em kg. A embalagem de 250 g, 500 g ou 1 kg só é
-              separada quando o pedido for confirmado.
-            </p>
+
+      <div className="grid gap-3 md:grid-cols-3">
+        <LabCard color={LAB.blue} title="Café verde por linha" sub="Quanto café cru cada linha pode usar (kg). Clique para ver os lotes.">
+          <LabRows
+            rows={green.lines.map((line) => ({
+              label: line.name,
+              solid: line.exclusiveKg,
+              striped: line.sharedKg,
+              value: line.totalKg > 0 ? `até ${integer.format(line.totalKg)}` : "0",
+              onClick: () => goToLots(line.code),
+              active: lineTab === line.code,
+            }))}
+          />
+          <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-[#556b82]">
+            <span><i className="mr-1 inline-block h-2 w-3 rounded-sm bg-[#1d5fb0]" />só da linha</span>
+            <span><i className="mr-1 inline-block h-2 w-3 rounded-sm" style={{ background: "repeating-linear-gradient(135deg,#8fb6e3 0 3px,#dbe8f6 3px 6px)" }} />dividido com outras</span>
+            <span>Total real: <b className="text-[#1d2d3e]">{integer.format(green.totalKg)} kg</b></span>
           </div>
-          <Link
-            href="/producao/controle"
-            className="inline-flex items-center gap-2 text-sm font-semibold text-forest-700 hover:text-forest-900"
-          >
-            Ver lotes de torra
-            <ArrowRight size={15} />
-          </Link>
-        </div>
-
-        <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          <SummaryCard
-            label="Torrado físico"
-            value={`${kilograms.format(roastedSummary.physicalKg)} kg`}
-            icon={Scale}
-          />
-          <SummaryCard
-            label="Reservado por pedidos"
-            value={`${kilograms.format(roastedSummary.reservedKg)} kg`}
-            icon={LockKeyhole}
-          />
-          <SummaryCard
-            label="Livre para novos pedidos"
-            value={`${kilograms.format(roastedSummary.availableKg)} kg`}
-            icon={PackageCheck}
-          />
-          <SummaryCard
-            label="Lotes com saldo"
-            value={integer.format(roastedSummary.lotCount)}
-            icon={Boxes}
-          />
-        </div>
-
-        {roastedStock.length ? (
-          <div className="mt-4 grid gap-4 xl:grid-cols-2">
-            {roastedStock.map((line) => (
-              <Card key={line.lineCode} className="overflow-hidden p-0">
-                <div className="border-b border-stone-100 bg-stone-50/70 p-5">
-                  <div className="flex items-start justify-between gap-4">
-                    <div>
-                      <p className="text-[10px] font-bold uppercase tracking-[.16em] text-forest-700">
-                        Linha
-                      </p>
-                      <h3 className="mt-1 text-lg font-semibold">
-                        {line.lineName}
-                      </h3>
-                    </div>
-                    <Badge tone="neutral">
-                      {integer.format(line.lotCount)}{" "}
-                      {line.lotCount === 1 ? "lote" : "lotes"}
-                    </Badge>
-                  </div>
-                  <div className="mt-4 grid grid-cols-3 gap-3 text-xs">
-                    <div>
-                      <p className="text-stone-400">Físico</p>
-                      <strong>{kilograms.format(line.physicalKg)} kg</strong>
-                    </div>
-                    <div>
-                      <p className="text-stone-400">Reservado</p>
-                      <strong>{kilograms.format(line.reservedKg)} kg</strong>
-                    </div>
-                    <div>
-                      <p className="text-stone-400">Livre</p>
-                      <strong className="text-forest-700">
-                        {kilograms.format(line.availableKg)} kg
-                      </strong>
-                    </div>
-                  </div>
-                </div>
-                <div className="divide-y divide-stone-100 px-5">
-                  {line.profiles.map((profile) => (
-                    <div
-                      key={`${profile.productId}-${profile.profileName}`}
-                      className="py-4 first:pt-5 last:pb-5"
-                    >
-                      <div className="flex items-start justify-between gap-3">
-                        <div>
-                          <p className="text-sm font-semibold">
-                            {profile.profileName}
-                          </p>
-                          <p className="mt-1 text-[11px] text-stone-400">
-                            {integer.format(profile.lotCount)}{" "}
-                            {profile.lotCount === 1 ? "lote" : "lotes"}
-                            {profile.lastRoastedAt
-                              ? ` · última torra ${new Date(profile.lastRoastedAt).toLocaleDateString("pt-BR")}`
-                              : ""}
-                          </p>
-                        </div>
-                        <strong className="text-sm text-forest-700">
-                          {kilograms.format(profile.availableKg)} kg livres
-                        </strong>
-                      </div>
-                      <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-[11px] text-stone-500">
-                        <span>
-                          Físico {kilograms.format(profile.physicalKg)} kg
-                        </span>
-                        <span>
-                          Reservado {kilograms.format(profile.reservedKg)} kg
-                        </span>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </Card>
+          {green.withoutLineKg > 0 && (
+            <p className="mt-1 text-[11px] text-[#e76500]">{integer.format(green.withoutLineKg)} kg sem linha definida. Abra o lote para escolher.</p>
+          )}
+        </LabCard>
+        <LabCard color={LAB.green} title="Situação do café verde" sub="Lotes por situação">
+          <div className="flex items-center gap-4">
+            <LabDonut parts={[[approvedCount, LAB.green], [awaitingCount, LAB.orange], [blockedCount, LAB.red]]} total={approvedCount + awaitingCount + blockedCount} label={`${approvedCount + awaitingCount + blockedCount} lotes`} />
+            <LabLegend
+              rows={[
+                { label: "✓ Aprovados com saldo", value: `${approvedCount} · ${integer.format(availableKg)} kg`, color: LAB.green, onClick: () => goToLots("all", "approved") },
+                { label: "⏳ No laboratório", value: awaitingCount, color: LAB.orange, onClick: () => goToLots("all", "awaiting-lab") },
+                { label: "Reservado", value: `${integer.format(reservedGreenKg)} kg`, color: LAB.blue },
+                { label: "⛔ Bloqueados", value: blockedCount, color: LAB.red, onClick: () => goToLots("blocked") },
+              ]}
+            />
+          </div>
+        </LabCard>
+        <LabCard color={LAB.orange} title="Atenção por linha" sub="Linhas sem lote só delas dependem de lote dividido">
+          <div className="text-[12px]">
+            {lineWarnings.map(({ line, text }) => (
+              <button key={line.code} type="button" onClick={() => goToLots(line.code)} className="flex w-full items-center justify-between border-b border-[#eef1f4] py-1.5 text-left hover:text-[#0a6ed1]">
+                <span>{line.name}</span>
+                <LabPill tone="warn">{text}</LabPill>
+              </button>
             ))}
+            {emptyLines.map((line) => (
+              <button key={line.code} type="button" onClick={() => goToLots(line.code)} className="flex w-full items-center justify-between border-b border-[#eef1f4] py-1.5 text-left hover:text-[#0a6ed1]">
+                <span>{line.name}</span>
+                <LabPill tone="bad">sem café verde</LabPill>
+              </button>
+            ))}
+            {okLines.length > 0 && (
+              <div className="flex items-center justify-between py-1.5">
+                <span>{okLines.map((line) => line.name).join(" · ")}</span>
+                <LabPill tone="ok">✓ têm lote próprio</LabPill>
+              </div>
+            )}
           </div>
-        ) : (
-          <Card className="mt-4 py-10 text-center">
-            <Flame size={24} className="mx-auto text-stone-300" />
-            <p className="mt-3 text-sm font-semibold">
-              Nenhum café torrado disponível
-            </p>
-            <p className="mt-1 text-xs text-stone-400">
-              Ao concluir uma torra, o saldo em kg aparecerá aqui na linha
-              correspondente.
-            </p>
-          </Card>
-        )}
-      </section>
+        </LabCard>
+      </div>
 
-      <section id="produto-acabado" className="mt-8 scroll-mt-24">
-        <div>
-          <p className="text-xs font-bold uppercase tracking-[.14em] text-forest-700">
-            Produto acabado
-          </p>
-          <h2 className="mt-1 font-[var(--font-manrope)] text-lg font-semibold">
-            Saldo por linha, produto e apresentação
-          </h2>
-        </div>
-        <Card className="mt-4 p-5">
-          <details className="mb-5 rounded-2xl border border-stone-200 bg-stone-50/60">
-            <summary className="cursor-pointer list-none px-4 py-3 text-xs font-semibold text-stone-600">
-              Ajuste manual de produto acabado · uso excepcional
-            </summary>
-            <div className="grid gap-3 border-t p-4 md:grid-cols-[1fr_130px_auto] md:items-end">
+      <div id="lotes" className="scroll-mt-24">
+        <LabTable
+          title="Lotes de café verde"
+          aside={
+            <div className="flex flex-wrap gap-2">
+              <label className="flex min-w-56 items-center gap-2 rounded-lg border border-[#d9e1e8] bg-white px-2.5 py-1.5">
+                <Search size={14} className="text-[#556b82]" />
+                <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Código, fornecedor, origem..." className="w-full bg-transparent text-[12px] outline-none" />
+              </label>
+              <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} aria-label="Situação" className="rounded-lg border border-[#d9e1e8] bg-white px-2 py-1.5 text-[12px] outline-none">
+                <option value="all">Todas as situações</option>
+                <option value="approved">Disponível</option>
+                <option value="awaiting-lab">Aguardando laboratório</option>
+                <option value="blocked">Bloqueado</option>
+              </select>
+              {locations.length > 1 && (
+                <select value={locationFilter} onChange={(event) => setLocationFilter(event.target.value)} aria-label="Local" className="rounded-lg border border-[#d9e1e8] bg-white px-2 py-1.5 text-[12px] outline-none">
+                  <option value="all">Todos os locais</option>
+                  {locations.map((location) => <option key={location}>{location}</option>)}
+                </select>
+              )}
+            </div>
+          }
+        >
+          <LabTabs
+            value={lineTab}
+            onChange={setLineTab}
+            tabs={[
+              { value: "all", label: "Todas", count: lotsInTab("all").length },
+              ...green.lines.map((line) => ({ value: line.code, label: line.name, count: lotsInTab(line.code).length })),
+              { value: "blocked", label: "Bloqueados", count: lotsInTab("blocked").length },
+            ]}
+          />
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[860px] text-[12.5px]">
+              <thead>
+                <tr className={labTh}>
+                  <th className="px-4 py-2 font-bold sm:px-5">Lote</th>
+                  <th className="px-3 py-2 font-bold">Fornecedor / origem</th>
+                  <th className="px-3 py-2 font-bold">Linhas liberadas</th>
+                  <th className="px-3 py-2 text-right font-bold">Saldo</th>
+                  <th className="px-3 py-2 text-right font-bold">Reservado</th>
+                  <th className="px-3 py-2 text-right font-bold">Custo/kg</th>
+                  <th className="px-3 py-2 text-right font-bold">SCA</th>
+                  <th className="px-3 py-2 font-bold">Situação</th>
+                </tr>
+              </thead>
+              <tbody>
+                {visibleLots.map((lot) => {
+                  const lines = (lotLines[lot.id] ?? []).map((code) => LINE_ORDER.find((line) => line.code === code)?.name ?? code);
+                  return (
+                    <tr key={lot.id} className={`${labRow} cursor-pointer`} onClick={() => setSelectedLot(lot)}>
+                      <td className="px-4 py-2.5 font-bold sm:px-5">{lot.code}</td>
+                      <td className="px-3 py-2.5"><span className="block">{lot.supplier}</span><span className="text-[11px] text-[#556b82]">{[lot.origin, lot.variety].filter((v) => v && v !== "—").join(" · ") || "—"}</span></td>
+                      <td className="px-3 py-2.5">{lines.length ? lines.join(" · ") : <span className="text-[#e76500]">sem linha</span>}</td>
+                      <td className="px-3 py-2.5 text-right font-semibold">{integer.format(lot.status === "approved" ? lot.availableQuantityKg : lot.initialQuantityKg)} kg</td>
+                      <td className="px-3 py-2.5 text-right">{integer.format(lot.reservedQuantityKg)} kg</td>
+                      <td className="px-3 py-2.5 text-right">{lot.realCostPerKg > 0 ? currency.format(lot.realCostPerKg) : "—"}</td>
+                      <td className="px-3 py-2.5 text-right">{lot.quality.scaScore?.toLocaleString("pt-BR") ?? "—"}</td>
+                      <td className="px-3 py-2.5"><LabPill tone={lot.status === "approved" ? "ok" : lot.status === "blocked" ? "bad" : "warn"}>{lot.status === "approved" ? "✓ disponível" : lot.status === "blocked" ? "⛔ bloqueado" : "⏳ laboratório"}</LabPill></td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+            {visibleLots.length === 0 && (
+              <p className="py-10 text-center text-[12.5px] text-[#556b82]">Nenhum lote nesta aba com os filtros atuais.</p>
+            )}
+          </div>
+        </LabTable>
+      </div>
+
+      <div id="cafe-torrado" className="scroll-mt-24">
+        <LabTable
+          title="Café torrado a granel"
+          aside={<Link href="/producao/controle" className="text-[12px] font-bold text-[#0a6ed1] hover:underline">Ver lotes de torra →</Link>}
+        >
+          <p className="px-4 pb-2 text-[11.5px] text-[#556b82] sm:px-5">Saldo em kg. A embalagem (250 g, 500 g ou 1 kg) só é separada quando o pedido é confirmado.</p>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[760px] text-[12.5px]">
+              <thead>
+                <tr className={labTh}>
+                  <th className="px-4 py-2 font-bold sm:px-5">Linha · perfil</th>
+                  <th className="px-3 py-2 text-right font-bold">Lotes</th>
+                  <th className="px-3 py-2 text-right font-bold">Físico</th>
+                  <th className="px-3 py-2 text-right font-bold">Reservado</th>
+                  <th className="px-3 py-2 text-right font-bold">Livre</th>
+                  <th className="px-3 py-2 font-bold">Última torra</th>
+                </tr>
+              </thead>
+              <tbody>
+                {roastedStock.map((line) => (
+                  <Fragment key={line.lineCode}>
+                    <tr className="border-t border-[#d9e1e8] bg-[#fafbfc]">
+                      <td className="px-4 py-2 font-bold sm:px-5">{line.lineName}</td>
+                      <td className="px-3 py-2 text-right">{integer.format(line.lotCount)}</td>
+                      <td className="px-3 py-2 text-right">{kilograms.format(line.physicalKg)} kg</td>
+                      <td className="px-3 py-2 text-right">{kilograms.format(line.reservedKg)} kg</td>
+                      <td className="px-3 py-2 text-right font-bold text-[#256f3a]">{kilograms.format(line.availableKg)} kg</td>
+                      <td className="px-3 py-2" />
+                    </tr>
+                    {line.profiles.map((profile) => (
+                      <tr key={`${profile.productId}-${profile.profileName}`} className="border-t border-[#eef1f4]">
+                        <td className="py-2 pl-8 pr-3 text-[#556b82] sm:pl-9">{profile.profileName}</td>
+                        <td className="px-3 py-2 text-right">{integer.format(profile.lotCount)}</td>
+                        <td className="px-3 py-2 text-right">{kilograms.format(profile.physicalKg)} kg</td>
+                        <td className="px-3 py-2 text-right">{kilograms.format(profile.reservedKg)} kg</td>
+                        <td className="px-3 py-2 text-right font-semibold">{kilograms.format(profile.availableKg)} kg</td>
+                        <td className="px-3 py-2 text-[#556b82]">{profile.lastRoastedAt ? new Date(profile.lastRoastedAt).toLocaleDateString("pt-BR") : "—"}</td>
+                      </tr>
+                    ))}
+                  </Fragment>
+                ))}
+              </tbody>
+            </table>
+            {!roastedStock.length && (
+              <p className="py-10 text-center text-[12.5px] text-[#556b82]">Nenhum café torrado com saldo. Ao concluir uma torra, o saldo aparece aqui na linha dela.</p>
+            )}
+          </div>
+        </LabTable>
+      </div>
+
+      <div id="produto-acabado" className="scroll-mt-24">
+        <LabTable title="Produto acabado" aside={<span className="text-[11.5px] text-[#556b82]">Saldo por produto e apresentação</span>}>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[760px] text-[12.5px]">
+              <thead>
+                <tr className={labTh}>
+                  <th className="px-4 py-2 font-bold sm:px-5">Produto</th>
+                  <th className="px-3 py-2 font-bold">Linha</th>
+                  <th className="px-3 py-2 font-bold">SKU</th>
+                  <th className="px-3 py-2 font-bold">Local</th>
+                  <th className="px-3 py-2 text-right font-bold">Físico</th>
+                  <th className="px-3 py-2 text-right font-bold">Reservado</th>
+                  <th className="px-3 py-2 text-right font-bold">Disponível</th>
+                </tr>
+              </thead>
+              <tbody>
+                {finishedGoodsByLine.flatMap(([, items]) => items).map((item) => (
+                  <tr key={item.finishedProductId} className={labRow}>
+                    <td className="px-4 py-2 sm:px-5"><b>{item.product}</b> <span className="text-[11px] text-[#556b82]">{item.presentationGrams === 1000 ? "1 kg" : `${item.presentationGrams} g`}</span>{item.source === "legacy" && <span className="ml-2"><LabPill tone="neutral">legado</LabPill></span>}</td>
+                    <td className="px-3 py-2">{item.line}</td>
+                    <td className="px-3 py-2 text-[#556b82]">{item.sku}</td>
+                    <td className="px-3 py-2 text-[#556b82]">{item.location}</td>
+                    <td className="px-3 py-2 text-right">{integer.format(item.physicalUnits)} un.</td>
+                    <td className="px-3 py-2 text-right">{integer.format(item.reservedUnits)} un.</td>
+                    <td className="px-3 py-2 text-right font-bold text-[#256f3a]">{integer.format(item.availableUnits)} un.</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {!finishedGoods.length && (
+              <p className="py-10 text-center text-[12.5px] text-[#556b82]">Nenhum saldo de produto acabado. Conclua uma ordem ou use o ajuste abaixo.</p>
+            )}
+          </div>
+          <details className="border-t border-[#d9e1e8]">
+            <summary className="cursor-pointer list-none px-4 py-2.5 text-[12px] font-semibold text-[#556b82] sm:px-5">Ajuste manual de produto acabado · uso excepcional</summary>
+            <div className="grid gap-3 px-4 pb-4 sm:px-5 md:grid-cols-[1fr_130px_auto] md:items-end">
               <label className="text-xs font-semibold">
                 Produto
-                <select
-                  value={stockVariantId}
-                  onChange={(event) => setStockVariantId(event.target.value)}
-                  className={`${inputClass} mt-2`}
-                >
+                <select value={stockVariantId} onChange={(event) => setStockVariantId(event.target.value)} className={`${inputClass} mt-2`}>
                   {finishedGoodsOptions.map((option) => (
                     <option key={option.id} value={option.id}>
-                      {option.product} · {option.sku} ·{" "}
-                      {option.presentationGrams === 1000
-                        ? "1 kg"
-                        : `${option.presentationGrams} g`}
+                      {option.product} · {option.sku} · {option.presentationGrams === 1000 ? "1 kg" : `${option.presentationGrams} g`}
                     </option>
                   ))}
                 </select>
               </label>
               <label className="text-xs font-semibold">
                 Quantidade
-                <input
-                  type="number"
-                  min="1"
-                  step="1"
-                  value={stockQuantity}
-                  onChange={(event) => setStockQuantity(event.target.value)}
-                  className={`${inputClass} mt-2`}
-                />
+                <input type="number" min="1" step="1" value={stockQuantity} onChange={(event) => setStockQuantity(event.target.value)} className={`${inputClass} mt-2`} />
               </label>
-              <Button
-                disabled={stockBusy || !stockVariantId}
-                onClick={() => void stockInFinishedGoods()}
-              >
+              <Button disabled={stockBusy || !stockVariantId} onClick={() => void stockInFinishedGoods()}>
                 {stockBusy ? "Registrando…" : "Registrar ajuste"}
               </Button>
             </div>
           </details>
-          {finishedGoodsByLine.length ? (
-            <div className="space-y-5">
-              {finishedGoodsByLine.map(([lineName, items]) => (
-                <div key={lineName}>
-                  <p className="text-[11px] font-bold uppercase tracking-[.14em] text-stone-400">
-                    {lineName}
-                  </p>
-                  <div className="mt-2 grid gap-2 md:grid-cols-2 xl:grid-cols-3">
-                    {items.map((item) => (
-                      <div
-                        key={item.finishedProductId}
-                        className="rounded-xl bg-stone-50 p-4"
-                      >
-                        <div className="flex items-start justify-between gap-3">
-                          <div>
-                            <p className="text-sm font-semibold">
-                              {item.product}
-                            </p>
-                            <p className="mt-1 text-[11px] text-stone-400">
-                              {item.sku} •{" "}
-                              {item.presentationGrams === 1000
-                                ? "1 kg"
-                                : `${item.presentationGrams} g`}{" "}
-                              • {item.location}
-                            </p>
-                          </div>
-                          {item.source === "legacy" && (
-                            <Badge tone="neutral">Legado</Badge>
-                          )}
-                        </div>
-                        <div className="mt-3 grid grid-cols-3 gap-2 text-xs">
-                          <div>
-                            <p className="text-stone-400">Físico</p>
-                            <strong>
-                              {integer.format(item.physicalUnits)} un.
-                            </strong>
-                          </div>
-                          <div>
-                            <p className="text-stone-400">Reservado</p>
-                            <strong>
-                              {integer.format(item.reservedUnits)} un.
-                            </strong>
-                          </div>
-                          <div>
-                            <p className="text-stone-400">Disponível</p>
-                            <strong className="text-forest-700">
-                              {integer.format(item.availableUnits)} un.
-                            </strong>
-                          </div>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
+        </LabTable>
+      </div>
+
+      <LabTable title="Movimentações recentes" aside={<button type="button" onClick={() => setMovementOpen(true)} className="text-[12px] font-bold text-[#0a6ed1] hover:underline">+ Ajustar pela contagem</button>}>
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[700px] text-[12.5px]">
+            <thead>
+              <tr className={labTh}>
+                <th className="px-4 py-2 font-bold sm:px-5">Tipo</th>
+                <th className="px-3 py-2 font-bold">Lote</th>
+                <th className="px-3 py-2 text-right font-bold">Quantidade</th>
+                <th className="px-3 py-2 font-bold">Motivo</th>
+                <th className="px-3 py-2 font-bold">Quem</th>
+              </tr>
+            </thead>
+            <tbody>
+              {movements.slice(0, 8).map((item) => (
+                <tr key={item.id} className="border-t border-[#eef1f4]">
+                  <td className="px-4 py-2 sm:px-5">
+                    <span className="inline-flex items-center gap-1.5">
+                      {item.type === "entry" ? <ArrowDownToLine size={13} className="text-[#256f3a]" /> : item.type === "exit" ? <ArrowUpFromLine size={13} className="text-[#aa0808]" /> : <RefreshCw size={13} className="text-[#0a6ed1]" />}
+                      {movementLabels[item.type]}
+                    </span>
+                  </td>
+                  <td className="px-3 py-2 font-semibold">{item.lotCode}</td>
+                  <td className="px-3 py-2 text-right">{integer.format(item.quantityKg)} kg</td>
+                  <td className="px-3 py-2 text-[#556b82]">{item.reason}</td>
+                  <td className="px-3 py-2 text-[#556b82]">{item.userName}</td>
+                </tr>
               ))}
-            </div>
-          ) : (
-            <div className="py-7 text-center">
-              <PackageCheck size={22} className="mx-auto text-stone-300" />
-              <p className="mt-3 text-sm font-semibold">
-                Nenhum saldo de produto acabado
-              </p>
-              <p className="mt-1 text-xs text-stone-400">
-                Registre uma entrada acima ou conclua uma OP para criar o saldo
-                por SKU.
-              </p>
-            </div>
-          )}
-        </Card>
-      </section>
-      <section className="mt-8">
-        <div className="flex items-end justify-between">
-          <div>
-            <p className="text-xs font-bold uppercase tracking-[.14em] text-red-700">
-              Dado → ação
-            </p>
-            <h2 className="mt-1 font-[var(--font-manrope)] text-lg font-semibold">
-              Alertas de estoque
-            </h2>
-          </div>
-          <Badge tone="warning">
-            {inventoryDemoDashboard.alerts.length} pontos
-          </Badge>
+            </tbody>
+          </table>
+          {!movements.length && <p className="py-8 text-center text-[12.5px] text-[#556b82]">Nenhuma movimentação registrada.</p>}
         </div>
-        <div className="mt-4 grid gap-4 md:grid-cols-2">
-          {inventoryDemoDashboard.alerts.map((alert) => {
-            const lot = lots.find((item) => item.id === alert.lotId);
-            return (
-              <Card
-                key={alert.id}
-                className={`p-5 ${alert.status === "off-track" ? "border-red-200" : "border-amber-200"}`}
-              >
-                <div className="flex gap-3">
-                  <span
-                    className={`grid size-9 shrink-0 place-items-center rounded-xl ${alert.status === "off-track" ? "bg-red-50 text-red-700" : "bg-amber-50 text-amber-700"}`}
-                  >
-                    <AlertTriangle size={17} />
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-start justify-between gap-3">
-                      <p className="text-sm font-semibold">{alert.alert}</p>
-                      {lot && (
-                        <Badge
-                          tone={
-                            alert.status === "off-track" ? "danger" : "warning"
-                          }
-                        >
-                          {lot.code}
-                        </Badge>
-                      )}
-                    </div>
-                    <p className="mt-2 text-xs leading-5 text-stone-500">
-                      {alert.datum} • impacto {integer.format(alert.impactKg)}{" "}
-                      kg
-                    </p>
-                    <button
-                      onClick={() => setSelectedAlert(alert)}
-                      className="mt-3 flex items-center gap-1 text-xs font-bold text-forest-700"
-                    >
-                      Ver diagnóstico e ação <ChevronRight size={13} />
-                    </button>
-                  </div>
-                </div>
-              </Card>
-            );
-          })}
-        </div>
-      </section>
-      <section className="mt-8">
-        <div className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
-          <div>
-            <p className="text-xs font-bold uppercase tracking-[.14em] text-forest-700">
-              Lotes ativos
-            </p>
-            <h2 className="mt-1 font-[var(--font-manrope)] text-lg font-semibold">
-              Posição do café verde
-            </h2>
-          </div>
-          <div className="flex flex-col gap-2 sm:flex-row">
-            <label className="flex min-w-60 items-center gap-2 rounded-xl border bg-white px-3 py-2.5">
-              <Search size={15} className="text-stone-400" />
-              <input
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                placeholder="Código, fornecedor, origem..."
-                className="w-full bg-transparent text-xs outline-none"
-              />
-            </label>
-            <label className="flex items-center gap-2 rounded-xl border bg-white px-3">
-              <Filter size={14} className="text-stone-400" />
-              <select
-                value={statusFilter}
-                onChange={(event) => setStatusFilter(event.target.value)}
-                className="bg-transparent py-2.5 text-xs outline-none"
-              >
-                <option value="all">Todos os status</option>
-                <option value="approved">Disponível</option>
-                <option value="attention">Atenção</option>
-                <option value="awaiting-lab">Aguardando laboratório</option>
-                <option value="blocked">Bloqueado</option>
-              </select>
-            </label>
-            <select
-              value={locationFilter}
-              onChange={(event) => setLocationFilter(event.target.value)}
-              className="rounded-xl border bg-white px-3 py-2.5 text-xs outline-none"
-            >
-              <option value="all">Todas as localizações</option>
-              {locations.map((location) => (
-                <option key={location}>{location}</option>
-              ))}
-            </select>
-          </div>
-        </div>
-        <div className="mt-4 space-y-3">
-          {filteredLots.map((lot) => {
-            const status = statusMap[lot.status];
-            return (
-              <button
-                key={lot.id}
-                onClick={() => setSelectedLot(lot)}
-                className="w-full text-left"
-              >
-                <Card className="p-5 transition hover:-translate-y-0.5 hover:shadow-lg">
-                  <div className="flex flex-col gap-4 lg:flex-row lg:items-center">
-                    <div className="min-w-48">
-                      <div className="flex items-center gap-2">
-                        <p className="font-bold">{lot.code}</p>
-                        <Badge tone={status.tone}>{status.label}</Badge>
-                      </div>
-                      <p className="mt-2 text-xs font-semibold text-stone-600">
-                        {lot.supplier}
-                      </p>
-                      <p className="mt-1 text-[11px] text-stone-400">
-                        {lot.origin} • {lot.harvest} • {lot.variety}
-                      </p>
-                    </div>
-                    <div className="grid flex-1 grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-6">
-                      <DataPoint
-                        label="Inicial"
-                        value={`${integer.format(lot.initialQuantityKg)} kg`}
-                      />
-                      <DataPoint
-                        label="Disponível"
-                        value={`${integer.format(lot.availableQuantityKg)} kg`}
-                      />
-                      <DataPoint
-                        label="Reservado"
-                        value={`${integer.format(lot.reservedQuantityKg)} kg`}
-                      />
-                      <DataPoint
-                        label="Custo/kg"
-                        value={currency.format(lot.realCostPerKg)}
-                      />
-                      <DataPoint
-                        label="Valor atual"
-                        value={currency.format(lot.currentStockValue)}
-                      />
-                      <DataPoint
-                        label="SCA / Umidade"
-                        value={`${lot.quality.scaScore?.toLocaleString("pt-BR") ?? "—"} / ${lot.quality.moisturePercent !== undefined ? `${lot.quality.moisturePercent}%` : "—"}`}
-                      />
-                    </div>
-                    <div className="flex min-w-44 items-center justify-between gap-3 lg:justify-end">
-                      <span className="flex items-center gap-1 text-xs text-stone-500">
-                        <MapPin size={13} />
-                        {lot.location}
-                      </span>
-                      <ChevronRight size={15} className="text-stone-300" />
-                    </div>
-                  </div>
-                </Card>
-              </button>
-            );
-          })}
-          {filteredLots.length === 0 && (
-            <div className="rounded-2xl border border-dashed py-14 text-center">
-              <p className="text-sm font-semibold">Nenhum lote encontrado</p>
-              <p className="mt-1 text-xs text-stone-400">
-                Revise a busca ou os filtros aplicados.
-              </p>
-            </div>
-          )}
-        </div>
-      </section>
-      <section className="mt-8">
-        <Card className="p-6">
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="text-xs font-bold uppercase tracking-[.14em] text-forest-700">
-                Movimentações
-              </p>
-              <h2 className="mt-1 text-base font-semibold">
-                Atividade recente
-              </h2>
-            </div>
-            <button
-              onClick={() => setMovementOpen(true)}
-              className="text-xs font-bold text-forest-700"
-            >
-              Registrar nova
-            </button>
-          </div>
-          <div className="mt-5 grid gap-3 lg:grid-cols-3">
-            {movements.slice(0, 3).map((item) => (
-              <div
-                key={item.id}
-                className="flex items-start gap-3 rounded-xl bg-stone-50 p-4"
-              >
-                <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-forest-50 text-forest-700">
-                  {item.type === "entry" ? (
-                    <ArrowDownToLine size={15} />
-                  ) : item.type === "exit" ? (
-                    <ArrowUpFromLine size={15} />
-                  ) : (
-                    <RefreshCw size={15} />
-                  )}
-                </span>
-                <div>
-                  <p className="text-xs font-semibold">
-                    {movementLabels[item.type]} •{" "}
-                    {integer.format(item.quantityKg)} kg
-                  </p>
-                  <p className="mt-1 text-[11px] text-stone-400">
-                    {item.lotCode} • {item.userName}
-                  </p>
-                  <p className="mt-1 text-[11px] text-stone-500">
-                    {item.reason}
-                  </p>
-                </div>
-              </div>
-            ))}
-          </div>
-        </Card>
-      </section>
+      </LabTable>
       {selectedLot && (
         <LotDrawer
           lot={selectedLot}
