@@ -53,3 +53,9 @@ test("link do pedido gera o Pix mesmo depois de confirmado, faturado ou entregue
   assert.match(due, /row\.paymentType !== "CASH"/);
   assert.match(due, /NOT IN \('PAID','CANCELLED'\)/);
 });
+
+test("banco aceita o Pix próprio nas tentativas de pagamento do pedido e da loja", () => {
+  const sql = readFileSync(join(__dirname, "../../../packages/database/prisma/migrations/20261217130000_allow_pix_cnpj_provider/migration.sql"), "utf8");
+  for (const table of ["SalesOrderPaymentAttempt", "StorefrontPaymentAttempt"])
+    assert.match(sql, new RegExp(`"${table}"\\s+ADD CONSTRAINT "${table}_provider_check" CHECK \\(provider IN \\('MERCADO_PAGO','${PIX_DIRECT_PROVIDER}'\\)\\)`));
+});
