@@ -4799,10 +4799,20 @@ function OrderDrawer({
     order.status === "DELIVERED" &&
     (fulfillment?.status === "EXCEPTION" ||
       fulfillment?.hasUnresolvedDeliveryException === true);
+  // O vendedor não confirma expedição; num pedido faturado com entrega pela
+  // Bispo (fora do Melhor Envio) ele marca "Entregue ao cliente" direto: a API
+  // registra expedição e entrega juntas, com o nome dele no histórico.
+  const sellerDirectDelivery =
+    !canOperate &&
+    !isPickup &&
+    order.shippingProvider !== "MELHOR_ENVIO" &&
+    ["INVOICED", "READY_TO_SHIP"].includes(order.status) &&
+    fulfillment?.fiscalStatus === "AUTHORIZED";
   const canFinalizeDelivery =
     canCompleteDelivery &&
     !(order.shippingProvider === "MELHOR_ENVIO" && !isPickup && (fulfillment?.labelUrl || fulfillment?.trackingCode)) &&
     (canReconcileDeliveredException ||
+      sellerDirectDelivery ||
       (isPickup
         ? ["INVOICED", "READY_TO_SHIP"].includes(order.status) &&
           fulfillment?.fiscalStatus === "AUTHORIZED"
@@ -5413,7 +5423,9 @@ function OrderDrawer({
                           ? "Confirmar entrega e encerrar pendência"
                           : isPickup
                             ? "Confirmar retirada e concluir"
-                            : "Confirmar entrega e concluir"}
+                            : sellerDirectDelivery
+                              ? "Entregue ao cliente"
+                              : "Confirmar entrega e concluir"}
                     </button>
                   )}
                 </div>
