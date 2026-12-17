@@ -231,42 +231,45 @@ function Results({ data, big }: { data: Live; big: boolean }) {
 function ClosingScreen({ data, big, closed }: { data: Live; big: boolean; closed: boolean }) {
   const noted = data.answeredByStage[FINAL - 1] ?? 0;
   const cities = data.map?.cities.length ?? data.cities.length;
+  // Dezembro e começo de janeiro: a despedida leva os votos de fim de ano.
+  const now = new Date();
+  const holidays = now.getMonth() === 11 || (now.getMonth() === 0 && now.getDate() <= 6);
+  const wishes = holidays ? `Desejamos a você e à sua família um Feliz Natal e um ${now.getMonth() === 11 ? now.getFullYear() + 1 : now.getFullYear()} de muita saúde, paz e bons cafés.` : "Desejamos a você e à sua família muitos bons cafés pela frente.";
   const steps = closed
-    ? ["Sua roda dos sabores e o relatório continuam no seu celular.", "Os cafés que você mais gostou estão indicados no relatório.", "Até a próxima mesa de prova."]
-    : ["Abra o celular: sua roda dos sabores e o relatório da aula já estão lá.", "Agora o José revela a ficha de cada café: origem, processo e notas.", "Última chance: mande sua pergunta no chat."];
+    ? ["Sua roda dos sabores e o relatório continuam no seu celular.", "Os cafés que você mais gostou estão indicados no relatório."]
+    : ["Sua roda dos sabores e o relatório da aula já estão no seu celular.", "A seguir, a ficha de cada café: origem, processo e notas.", "Se ficou alguma dúvida, envie sua pergunta pelo chat."];
   if (!big) {
     return (
       <div>
         <p className="text-[12px] font-bold uppercase tracking-[.12em] text-[#e76500]">{closed ? "Aula encerrada" : "Encerramento"}</p>
-        <h2 className="text-2xl font-bold">{closed ? "Obrigado. A aula foi encerrada." : "Obrigado por provar com a gente."}</h2>
+        <h2 className="text-2xl font-bold">Muito obrigado pela presença.</h2>
+        <p className="mt-1 text-sm text-[#1d2d3e]">{wishes}</p>
         <p className="mt-1 text-sm text-[#556b82]">{data.participants} na sala · {noted} anotaram a rodada 2{cities ? ` · ${cities} cidades` : ""}</p>
-        <ol className="mt-3 grid gap-2 md:grid-cols-3">{steps.map((s, i) => <li key={s} className="rounded-xl border border-[#d9e1e8] p-3 text-sm"><b className="mr-1 text-[#e76500]">{i + 1}</b>{s}</li>)}</ol>
+        <ol className="mt-3 grid gap-2 md:grid-cols-3">{steps.map((s, i) => <li key={s} className="rounded-xl border border-[#d9e1e8] p-3 text-sm"><b className="mr-1 text-[#556b82]">{String(i + 1).padStart(2, "0")}</b>{s}</li>)}</ol>
         {!closed && <p className="mt-3 rounded-xl bg-[#fff4e5] p-3 text-sm text-[#8a4b00]"><b>Próximo passo:</b> toque em “Revelar ficha dos cafés”. Depois das perguntas, toque em “Encerrar a aula”.</p>}
       </div>
     );
   }
   return (
-    <div key={closed ? "fim" : "encerramento"} className="mx-auto grid w-full max-w-[1500px] grid-cols-[1fr_auto] items-center gap-16 pt-4">
+    <div key={closed ? "fim" : "encerramento"} className="mx-auto grid w-full max-w-[1500px] grid-cols-[1fr_auto] items-center gap-20 pt-6">
       <div>
-        <p className="aula-up text-xl font-bold uppercase tracking-[.16em] text-[#e76500]">{closed ? "Aula encerrada" : "Encerramento"}</p>
-        <h2 className="aula-up mt-3 text-7xl font-extrabold leading-[1.05] tracking-tight text-[#1d2d3e]">Obrigado por provar<br />com a gente.</h2>
-        <div className="aula-up mt-8 flex gap-10 text-[#556b82]" style={{ animationDelay: "250ms" }}>
-          <p className="text-2xl"><b className="block text-5xl text-[#1d2d3e] tabular-nums"><CountUp value={data.participants} ms={1500} /></b>na sala</p>
-          <p className="text-2xl"><b className="block text-5xl text-[#1d2d3e] tabular-nums"><CountUp value={noted} ms={1500} /></b>anotaram a rodada 2</p>
-          {cities > 0 && <p className="text-2xl"><b className="block text-5xl text-[#1d2d3e] tabular-nums"><CountUp value={cities} ms={1500} /></b>cidades</p>}
-        </div>
-        <ol className="mt-10 space-y-5">{steps.map((s, i) => <li key={s} style={{ animationDelay: `${700 + i * 450}ms` }} className="aula-up flex items-start gap-5 text-3xl leading-snug text-[#1d2d3e]"><span className="grid h-14 w-14 shrink-0 place-items-center rounded-full text-2xl font-extrabold text-white" style={{ background: "#e76500" }}>{i + 1}</span><span className="pt-2">{s}</span></li>)}</ol>
-        <div className="aula-up mt-12 flex items-center gap-4 border-t border-[#d9e1e8] pt-6" style={{ animationDelay: "2200ms" }}>
+        <p className="aula-up text-lg font-bold uppercase tracking-[.22em] text-[#e76500]">{closed ? "Aula encerrada" : "Encerramento"}</p>
+        <h2 className="aula-up mt-4 text-7xl font-bold leading-[1.06] tracking-tight text-[#1d2d3e]" style={{ animationDelay: "150ms" }}>Muito obrigado<br />pela presença.</h2>
+        <p className="aula-up mt-6 max-w-[900px] text-3xl leading-snug text-[#1d2d3e]" style={{ animationDelay: "450ms" }}>{wishes}</p>
+        <div className="aula-up mt-10 h-px w-24 bg-[#e76500]" style={{ animationDelay: "700ms" }} />
+        <ol className="mt-8 space-y-4">{steps.map((s, i) => <li key={s} style={{ animationDelay: `${900 + i * 300}ms` }} className="aula-up flex items-baseline gap-6 text-2xl leading-snug text-[#1d2d3e]"><span className="w-10 shrink-0 font-semibold tabular-nums text-[#556b82]">{String(i + 1).padStart(2, "0")}</span><span>{s}</span></li>)}</ol>
+        <p className="aula-up mt-8 text-xl text-[#556b82]" style={{ animationDelay: "1800ms" }}><CountUp value={data.participants} ms={1500} /> pessoas na sala · <CountUp value={noted} ms={1500} /> anotaram a rodada 2{cities > 0 && <> · <CountUp value={cities} ms={1500} /> cidades</>}</p>
+        <div className="aula-up mt-10 flex items-center gap-4 border-t border-[#d9e1e8] pt-6" style={{ animationDelay: "2100ms" }}>
           <img src="/brand/founders/suzi-ninov.jpg" alt="Suzi Ninov" className="h-16 w-16 rounded-full object-cover" />
           <img src="/brand/founders/jose-rezende.jpg" alt="José Rezende" className="-ml-7 h-16 w-16 rounded-full border-4 border-white object-cover" />
-          <p className="text-2xl text-[#556b82]"><b className="text-[#1d2d3e]">Suzi e José</b> · Bispo True Coffee</p>
+          <p className="text-2xl text-[#556b82]"><span className="font-semibold text-[#1d2d3e]">Suzi Ninov e José Rezende</span><br />Bispo True Coffee</p>
         </div>
       </div>
       {data.qrCodeDataUrl && (
-        <div className="aula-pop flex w-[380px] flex-col items-center rounded-3xl border border-[#d9e1e8] p-6 text-center shadow-xl" style={{ background: "#ffffff", animationDelay: "1200ms" }}>
-          <img src={data.qrCodeDataUrl} alt="QR da aula" className="h-[320px] w-[320px]" />
-          <b className="mt-3 text-2xl text-[#1d2d3e]">Fechou a página?</b>
-          <span className="text-xl text-[#556b82]">Aponte a câmera e volte para o seu relatório</span>
+        <div className="aula-up flex w-[360px] flex-col items-center rounded-3xl border border-[#d9e1e8] p-6 text-center" style={{ background: "#ffffff", animationDelay: "1200ms" }}>
+          <img src={data.qrCodeDataUrl} alt="QR da aula" className="h-[300px] w-[300px]" />
+          <b className="mt-3 text-xl font-semibold text-[#1d2d3e]">Seu relatório da aula</b>
+          <span className="text-lg text-[#556b82]">Fechou a página? Aponte a câmera para voltar.</span>
         </div>
       )}
     </div>
