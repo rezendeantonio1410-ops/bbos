@@ -3,7 +3,8 @@
 import * as React from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
-import { AlertTriangle, ArrowLeft, Check, ChevronDown, Info, Landmark, Plus, X } from "lucide-react";
+import { ArrowLeft, Check, Download, Plus, RefreshCw, X } from "lucide-react";
+import { CASH, CashBalanceChart, CashLegend, milBrl } from "@/components/cash-balance-chart";
 import { getApiBaseUrl } from "@/lib/api-url";
 import {
   buildCashFlowLines,
@@ -12,13 +13,13 @@ import {
   type GreenCoffeeProjectionSource,
   type TaxProjectionSource,
 } from "@/lib/finance-cashflow";
-import { buildForecast, cashBufferDays, paidLast30Days, type ForecastDay, type RecurringExpense } from "@/lib/cash-forecast";
+import { applyAdjustments, bridgeSteps, buildForecast, cashBufferDays, cashScenarios, categoryMatrix, paidLast30Days, type ForecastDay, type RecurringExpense } from "@/lib/cash-forecast";
 
 /**
- * Fluxo de caixa (rascunho aprovado em 26/11): quanto tem no banco hoje, o que
- * entra e sai, e onde o caixa aperta. Saldo do extrato + títulos do BBOS +
- * despesas fixas previstas. Interativo: o gráfico mostra cada dia ao passar o
- * dedo/mouse, as semanas abrem e as despesas fixas são corrigidas aqui mesmo.
+ * Fluxo de caixa (rascunho aprovado em 16/12): o melhor de SAP (saldo previsto
+ * e caixa mínimo), Power BI (tabela por categoria com cor), Salesforce/Oracle
+ * (leitura e cenários) e um simulador "E se…?". Saldo do extrato + títulos do
+ * BBOS + despesas fixas previstas.
  */
 
 type Summary = {
@@ -38,11 +39,7 @@ const SUGGESTED_MINIMUM = 5000;
 const brl = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
 const brl2 = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
 const num = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 0 });
-const WEEKDAYS = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
 const dm = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
-const weekday = (iso: string) => WEEKDAYS[new Date(`${iso}T12:00:00Z`).getUTCDay()]!;
-const COLORS = { green: "#1f6b4f", greenSoft: "#e6f1ec", red: "#b42318", redSoft: "#fdecea", amber: "#9a5b00", amberSoft: "#fdf3e1", line: "#e3e8e4", muted: "#5d6b67" };
-const card = "rounded-[14px] border border-[var(--bbos-border,#e3e8e4)] bg-white";
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const response = await fetch(url, { credentials: "include", cache: "no-store", ...init });
@@ -55,12 +52,15 @@ export default function CashFlowPage() {
   const [summary, setSummary] = React.useState<Summary | null>(null);
   const [recurring, setRecurring] = React.useState<RecurringExpense[]>([]);
   const [status, setStatus] = React.useState<"loading" | "ready" | "error">("loading");
-  const [horizon, setHorizon] = React.useState<30 | 60 | 90>(30);
-  const [openWeek, setOpenWeek] = React.useState<string | null>(null);
-  const [showAll, setShowAll] = React.useState(false);
+  const [horizon, setHorizon] = React.useState<Horizon>(14);
   const [editing, setEditing] = React.useState(false);
+  const [showTable, setShowTable] = React.useState(false);
+  const [showAll, setShowAll] = React.useState(false);
+  const [flowFilter, setFlowFilter] = React.useState<"all" | "in" | "out">("all");
+  const [sim, setSim] = React.useState({ collect: true, postpone: false, payOverdue: false });
 
   const load = React.useCallback(async () => {
+    setStatus((s) => (s === "ready" ? s : "loading"));
     try {
       const [s, r] = await Promise.all([
         request<Summary>(`${API}/summary`),
@@ -78,6 +78,7 @@ export default function CashFlowPage() {
   const cashKnown = Boolean(summary?.settings?.cashStartDate);
   const minimum = summary?.settings?.minimumCashBalance || SUGGESTED_MINIMUM;
   const minimumSuggested = !summary?.settings?.minimumCashBalance;
+  const start = cashKnown ? summary?.cash ?? 0 : 0;
   const forecast = React.useMemo(() => {
     if (!summary) return null;
     const lines = buildCashFlowLines({
@@ -86,157 +87,211 @@ export default function CashFlowPage() {
       payables: summary.payableProjection,
       purchases: summary.greenCoffeePurchaseProjection,
       taxes: summary.taxProjection,
-            marketplace: summary?.marketplaceProjection,
+      marketplace: summary.marketplaceProjection,
     });
-    return buildForecast({ startBalance: cashKnown ? summary.cash : 0, lines, recurring, horizonDays: horizon, minimum });
-  }, [summary, recurring, horizon, minimum, cashKnown]);
+    return buildForecast({ startBalance: start, lines, recurring, horizonDays: horizon, minimum });
+  }, [summary, recurring, horizon, minimum, start]);
+  const bufferDays = React.useMemo(() => (summary && cashKnown ? cashBufferDays(summary.cash, paidLast30Days(summary)) : null), [summary, cashKnown]);
 
-  // Dias de caixa: saldo ÷ média de saídas pagas nos últimos 30 dias.
-  const bufferDays = React.useMemo(() => {
-    if (!summary || !cashKnown) return null;
-    const paid = paidLast30Days(summary);
-    return cashBufferDays(summary.cash, paid);
-  }, [summary, cashKnown]);
+  if (status === "loading") return <Skeleton />;
+  if (status === "error" || !forecast || !summary) return <p className="mx-auto mt-10 max-w-[1400px] rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">Não foi possível carregar o fluxo de caixa. Nenhum valor substituto foi exibido. <button type="button" onClick={() => void load()} className="ml-2 font-bold underline">Tentar de novo</button></p>;
 
-  if (status === "loading") return <div className="mx-auto max-w-[1180px] animate-pulse space-y-4 pt-6"><div className="h-10 w-64 rounded bg-stone-200" /><div className="grid gap-3 sm:grid-cols-4">{[0, 1, 2, 3].map((i) => <div key={i} className="h-28 rounded-[14px] bg-stone-200/70" />)}</div><div className="h-72 rounded-[14px] bg-stone-200/70" /></div>;
-  if (status === "error" || !forecast || !summary) return <p className="mx-auto mt-10 max-w-[1180px] rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">Não foi possível carregar o fluxo de caixa. Nenhum valor substituto foi exibido.</p>;
+  const days = forecast.days;
+  const scen = cashScenarios(days, start, forecast.overdueReceivable);
+  const worst = forecast.worst;
+  const endIso = forecast.end;
+  const outTotal = forecast.outflow;
+  const ratio = forecast.inflow > 0 ? outTotal / forecast.inflow : null;
+  const biggestOut = [...forecast.events].filter((e) => e.amount < 0).sort((a, b) => a.amount - b.amount)[0];
+  const bridge = bridgeSteps(days, start);
+  const matrix = categoryMatrix(days, { inflow: forecast.overdueIn, outflow: forecast.overdueOut }, horizon > 31 ? "month" : "week");
 
-  const finalTone = forecast.final < minimum ? COLORS.amber : COLORS.green;
+  // Simulação: não muda nada no sistema, só recalcula a linha.
+  const adjustments: Array<{ date: string; amount: number }> = [];
+  if (sim.collect && forecast.overdueReceivable > 0) adjustments.push({ date: days[Math.min(3, days.length - 1)]!.date, amount: forecast.overdueReceivable });
+  if (sim.payOverdue && forecast.overduePayable > 0) adjustments.push({ date: days[Math.min(1, days.length - 1)]!.date, amount: -forecast.overduePayable });
+  let postponedTo: string | null = null;
+  if (sim.postpone && biggestOut) {
+    postponedTo = addDaysIso(biggestOut.date, 14);
+    adjustments.push({ date: biggestOut.date, amount: -biggestOut.amount });
+    if (postponedTo <= endIso) adjustments.push({ date: postponedTo, amount: biggestOut.amount });
+  }
+  const simLine = applyAdjustments(days, start, adjustments);
+  const simLow = Math.min(...simLine);
+  const simEnd = simLine.at(-1)!;
+  const simBuffer = bufferDays !== null && summary.cash > 0 ? Math.round((bufferDays * (summary.cash + (sim.collect ? forecast.overdueReceivable : 0))) / summary.cash) : null;
+
+  const below = worst.balance < minimum;
+  const worstCause = [...worst.events].sort((a, b) => a.amount - b.amount)[0];
+  const movementDays = days.filter((d) => d.events.some((e) => flowFilter === "all" || (flowFilter === "in" ? e.amount > 0 : e.amount < 0)));
+  const statementBalance = summary.settings?.cashStartBalance ?? null;
 
   return (
-    <div className="mx-auto max-w-[1180px] pb-24 sm:pb-20">
-      <Link href="/financeiro" className="inline-flex min-h-11 items-center gap-2 text-xs font-bold text-forest-700"><ArrowLeft size={14} /> Financeiro</Link>
-      <div className="mt-1 flex flex-wrap items-end justify-between gap-3">
+    <div data-bbos-theme className="mx-auto max-w-[1400px] bg-[#fff] pb-24 text-[#1d2d3e] tabular-nums sm:pb-16" style={PLEX}>
+      <Link href="/financeiro" className="inline-flex min-h-10 items-center gap-1.5 text-[12.5px] font-semibold text-[#0a6ed1]"><ArrowLeft size={14} /> Financeiro</Link>
+      <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-3xl font-bold">Fluxo de caixa</h1>
-          <p className="mt-1 text-sm text-[var(--bbos-text-secondary)]">Quanto tem no banco hoje, o que entra e sai, e onde o caixa aperta.</p>
+          <h1 className="text-[26px] font-semibold tracking-tight">Fluxo de caixa</h1>
+          <p className="mt-0.5 text-[13px] text-[#556b82]">Quanto dinheiro a Bispo tem hoje e quanto vai ter em cada dia · {longDate(forecast.today)}</p>
         </div>
-        <Segmented value={horizon} options={[[30, "30 dias"], [60, "60"], [90, "90"]]} onChange={(v) => setHorizon(v as 30 | 60 | 90)} />
+        <div className="flex flex-wrap gap-2">
+          <button type="button" onClick={() => exportCsv(days)} className={BTN}><Download size={14} /> Exportar</button>
+          <button type="button" onClick={() => setEditing(true)} className={BTN}><Plus size={14} /> Despesas fixas</button>
+          {forecast.overdueReceivable > 0 && <Link href="/financeiro/receber" className={BTN_PRIMARY}>Cobrar vencidos</Link>}
+        </div>
+      </div>
+
+      {/* Filtros numa linha (Fiori): período, mínimo e de quando é o saldo. */}
+      <div className="mt-4 flex flex-wrap items-center gap-2.5">
+        <div className="inline-flex h-9 overflow-hidden rounded-lg border border-[#8396a8]" role="group" aria-label="Período">
+          {HORIZONS.map((h) => (
+            <button key={h} type="button" aria-pressed={horizon === h} onClick={() => setHorizon(h)} className={`border-l border-[#8396a8] px-3.5 text-[13px] font-semibold first:border-0 ${horizon === h ? "bg-[#1d2d3e] text-white" : "hover:bg-[#f5f9fe]"}`}>{h} dias</button>
+          ))}
+        </div>
+        <Link href="/financeiro/parametros" className="inline-flex h-9 items-center gap-2 rounded-lg border border-[#8396a8] px-3 text-[13px] font-medium hover:bg-[#f5f9fe]"><span className="text-[12px] text-[#556b82]">Caixa mínimo</span>{brl.format(minimum)}{minimumSuggested && <span className="text-[11px] text-[#e76500]">sugerido</span>}</Link>
+        <span className="inline-flex h-9 items-center gap-2 rounded-lg border border-[#d9e1e8] px-3 text-[13px]"><span className="text-[12px] text-[#556b82]">Conta</span>Itaú</span>
+        <span className="ml-auto inline-flex items-center gap-2 text-[12px] text-[#556b82]">
+          <i className={`inline-block size-[7px] rounded-full ${cashKnown ? "bg-[#256f3a]" : "bg-[#e76500]"}`} />
+          {cashKnown ? `extrato de ${dm(summary.settings!.cashStartDate!)}` : "sem extrato"}
+          <button type="button" onClick={() => void load()} aria-label="Atualizar" className="grid size-8 place-items-center rounded-lg border border-[#d9e1e8] hover:bg-[#f5f9fe]"><RefreshCw size={13} /></button>
+        </span>
       </div>
 
       {!cashKnown && (
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-[14px] border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
-          <span><b>Falta o saldo do banco.</b> Importe o extrato do Itaú: o saldo dele vira o ponto de partida e as despesas fixas entram na previsão. Até lá, a linha começa em zero.</span>
-          <Link href="/financeiro/conciliacao/importar" className="inline-flex min-h-10 items-center rounded-xl bg-[var(--bbos-text-primary,#0E191D)] px-4 font-bold text-white">Importar extrato</Link>
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#f3c9a6] bg-[#fdf3ec] p-3.5 text-[13px]">
+          <span><b>Falta o saldo do banco.</b> Importe o extrato do Itaú: o saldo dele vira o ponto de partida. Até lá, a linha começa em zero.</span>
+          <Link href="/financeiro/conciliacao/importar" className={BTN_PRIMARY}>Importar extrato</Link>
         </div>
       )}
 
-      {/* 4 números */}
-      <div className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Kpi label="No banco hoje" value={cashKnown ? brl2.format(summary.cash) : "—"}
-          note={cashKnown ? <>saldo de {dm(summary.settings!.cashStartDate!)} + movimentos{bufferDays !== null && <> · <b style={{ color: bufferDays < 15 ? COLORS.amber : COLORS.green }}>~{bufferDays} dias de caixa</b></>}</> : "importe o extrato"}
-          icon={<Landmark size={15} />} />
-        <Kpi label={`Entra em ${horizon} dias`} value={`+${brl.format(forecast.inflow)}`} tone={COLORS.green}
-          note={forecast.overdueReceivable > 0 ? <>+{brl.format(forecast.overdueReceivable)} vencidos à parte</> : "títulos a receber no prazo"} />
-        <Kpi label={`Sai em ${horizon} dias`} value={`−${brl.format(forecast.outflow)}`} tone={COLORS.red}
-          note={forecast.outflowRecurring > 0 ? <>{brl.format(forecast.outflowRecurring)} em despesas fixas <b>previstas</b></> : "contas a pagar lançadas"} />
-        <Kpi label={`Em ${dm(forecast.end)}`} value={brl.format(forecast.final)} tone={finalTone}
-          note={<>pior dia: <b style={{ color: forecast.worst.balance < minimum ? COLORS.red : COLORS.green }}>{brl.format(forecast.worst.balance)} em {dm(forecast.worst.date)}</b></>} />
+      {/* 5 números */}
+      <div className="mt-3.5 grid grid-cols-2 overflow-hidden rounded-xl border border-[#d9e1e8] sm:grid-cols-3 lg:grid-cols-5">
+        <Kpi first label="Caixa agora" value={cashKnown ? milBrl(summary.cash) : "—"} dot={CASH.green}
+          note={cashKnown && statementBalance !== null ? <><span className="text-[#556b82]">extrato {milBrl(statementBalance)} + lançado depois</span></> : <span className="text-[#556b82]">importe o extrato</span>} />
+        <Kpi label={`Menor saldo em ${horizon} dias`} value={milBrl(worst.balance)} dot={below ? CASH.red : CASH.green}
+          note={<><span className="text-[#556b82]">{wdLong(worst.date)} {dm(worst.date)} · </span>{below ? <b className="text-[#aa0808]">{milBrl(minimum - worst.balance)} abaixo do mínimo</b> : <b className="text-[#256f3a]">{milBrl(worst.balance - minimum)} acima do mínimo</b>}</>} />
+        <Kpi label={`Saldo em ${dm(endIso)}`} value={milBrl(forecast.final)} dot={forecast.final < start ? CASH.orange : CASH.green}
+          note={<>{forecast.final < start ? <b className="text-[#aa0808]">▼ {milBrl(start - forecast.final)}</b> : <b className="text-[#256f3a]">▲ {milBrl(forecast.final - start)}</b>} <span className="text-[#556b82]">vs hoje</span></>} />
+        <Kpi label={`Entra × sai em ${horizon} dias`} value={<>+{milShort(forecast.inflow)} <small className="text-[12.5px] font-medium text-[#556b82]">×</small> −{milShort(outTotal)}</>} dot={ratio !== null && ratio > 1 ? CASH.orange : CASH.green}
+          note={<span className="text-[#556b82]">{ratio === null ? "nada previsto para entrar" : ratio > 1 ? `sai ${ratio.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}× o que entra` : "entra mais do que sai"}</span>} />
+        <Kpi label="Fôlego" value={bufferDays === null ? "—" : <>{bufferDays} <small className="text-[12.5px] font-medium text-[#556b82]">dias</small></>} dot={bufferDays !== null && bufferDays < 15 ? CASH.red : CASH.green}
+          note={<span className="text-[#556b82]">pagando no ritmo dos últimos 30 dias, sem receber</span>} />
       </div>
 
-      {/* Alertas: no máximo 3, em ordem de urgência */}
-      {forecast.alerts.length > 0 && (
-        <div className="mt-3 grid gap-2">
-          {forecast.alerts.map((alert) => {
-            const color = alert.tone === "red" ? COLORS.red : alert.tone === "amber" ? COLORS.amber : "#9fb2ab";
-            const Icon = alert.tone === "info" ? Info : AlertTriangle;
-            const onClick = alert.href === "#previstas" ? () => setEditing(true) : alert.href.startsWith("#dia-") ? () => focusDay(alert.href.slice(5)) : undefined;
-            return (
-              <div key={alert.key} className={`${card} grid grid-cols-[5px_1fr] items-center gap-x-3 gap-y-2 p-3 transition hover:shadow-sm sm:grid-cols-[5px_auto_1fr_auto]`}>
-                <span className="self-stretch rounded" style={{ background: color }} />
-                <Icon size={17} className="hidden sm:block" style={{ color }} />
-                <div className="min-w-0"><p className="font-bold">{alert.title}</p><p className="text-[12.5px] text-[var(--bbos-text-secondary)]">{alert.detail}</p></div>
-                {onClick
-                  ? <button type="button" onClick={onClick} className="col-start-2 inline-flex min-h-10 items-center justify-self-start rounded-xl border px-3.5 text-[13px] font-bold transition hover:bg-stone-50 sm:col-start-4">{alert.action}</button>
-                  : <Link href={alert.href} className={`col-start-2 inline-flex min-h-10 items-center justify-self-start rounded-xl px-3.5 text-[13px] font-bold transition sm:col-start-4 ${alert.tone === "red" ? "bg-[var(--bbos-text-primary,#0E191D)] text-white hover:opacity-90" : "border hover:bg-stone-50"}`}>{alert.action}</Link>}
-              </div>
-            );
-          })}
-        </div>
-      )}
-
-      {/* Saldo dia a dia */}
-      <section className={`${card} mt-3 p-4 sm:p-5`}>
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h2 className="text-[16px] font-semibold">Saldo dia a dia</h2>
-          <span className="text-xs text-[var(--bbos-text-secondary)]">passe o dedo ou o mouse para ver cada dia</span>
-        </div>
-        <BalanceChart days={forecast.days} minimum={minimum} minimumSuggested={minimumSuggested} onPick={focusDay} />
-      </section>
-
-      <div className="mt-3 grid gap-3 lg:grid-cols-[1.25fr_1fr]">
-        {/* Semana a semana */}
-        <section className={`${card} p-4 sm:p-5`}>
-          <div className="flex items-baseline justify-between gap-2"><h2 className="text-[16px] font-semibold">Semana a semana</h2><span className="text-xs text-[var(--bbos-text-secondary)]">toque para abrir</span></div>
-          <div className="mt-2 grid grid-cols-[1.3fr_1fr_1fr_1fr_1.1fr] gap-x-2 px-2 pb-1 text-right text-[11px] font-bold uppercase tracking-wide text-[var(--bbos-text-secondary)]"><span className="text-left">Semana</span><span>Começa</span><span>Entra</span><span>Sai</span><span>Termina</span></div>
-          {forecast.weeks.map((week) => {
-            const open = openWeek === week.from;
-            return (
-              <div key={week.from} className={`rounded-xl transition-colors ${week.low ? "bg-[#fdf3e1]" : ""} ${open ? "ring-1 ring-stone-300" : ""}`}>
-                <button type="button" aria-expanded={open} onClick={() => setOpenWeek(open ? null : week.from)} className="grid w-full grid-cols-[1.3fr_1fr_1fr_1fr_1.1fr] items-center gap-x-2 border-t border-stone-100 px-2 py-2.5 text-right text-[13px] tabular-nums hover:bg-stone-50/70">
-                  <span className="flex items-center gap-1 text-left font-semibold"><ChevronDown size={14} className={`transition-transform ${open ? "rotate-180" : ""}`} />{dm(week.from)}–{dm(week.to)}</span>
-                  <span>{num.format(week.start)}</span>
-                  <span style={{ color: week.inflow ? COLORS.green : undefined }}>{week.inflow ? `+${num.format(week.inflow)}` : "—"}</span>
-                  <span style={{ color: week.outflow ? COLORS.red : undefined }}>{week.outflow ? `−${num.format(week.outflow)}` : "—"}</span>
-                  <span className="font-bold">{num.format(week.end)}{week.low && <AlertTriangle size={12} className="ml-1 inline" style={{ color: COLORS.amber }} />}</span>
-                </button>
-                <div className={`grid transition-all duration-300 ease-out ${open ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"}`}>
-                  <div className="overflow-hidden">
-                    <ul className="px-3 pb-2 text-[13px]">
-                      {week.events.length ? week.events.map((e) => (
-                        <li key={e.id} className="flex justify-between gap-2 py-1"><span>{dm(e.date)} · {e.label}{e.kind === "previsto" && <Chip tone="amber">previsto</Chip>}</span><span className="tabular-nums font-semibold" style={{ color: e.amount > 0 ? COLORS.green : COLORS.red }}>{e.amount > 0 ? "+" : "−"}{brl2.format(Math.abs(e.amount))}</span></li>
-                      )) : <li className="py-1 text-[var(--bbos-text-secondary)]">Nada previsto nesta semana.</li>}
-                    </ul>
-                  </div>
-                </div>
-              </div>
-            );
-          })}
-        </section>
-
-        {/* Como se chega ao saldo final */}
-        <section className={`${card} p-4 sm:p-5`}>
-          <h2 className="text-[16px] font-semibold">Como se chega a {brl.format(forecast.final)}</h2>
-          <Bridge rows={[
-            ["No banco hoje", cashKnown ? summary.cash : 0, cashKnown ? "" : "falta o extrato"],
-            ["+ Clientes a receber no prazo", forecast.inflow, ""],
-            ["− Despesas fixas previstas", -forecast.outflowRecurring, ""],
-            ["− Contas a pagar e compras", -forecast.outflowLaunched, ""],
-          ]} total={forecast.final} />
-          <p className="mt-3 text-xs text-[var(--bbos-text-secondary)]">Fora da conta: vencidos a receber {brl.format(forecast.overdueReceivable)} · vencidos a pagar {brl.format(forecast.overduePayable)}</p>
-        </section>
+      {/* Leitura (Salesforce / Copilot): o que os números querem dizer. */}
+      <div className="mt-3.5 flex flex-col gap-2 rounded-xl border border-[#c9dcf3] bg-[#f5f9fe] px-4 py-3 text-[13.5px] leading-[1.55] sm:flex-row sm:items-start sm:gap-3">
+        <span className="w-fit shrink-0 rounded-full border border-[#c9dcf3] bg-white px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-[.06em] text-[#0a6ed1]">Leitura</span>
+        <p>
+          {below ? <>O caixa <b className="text-[#aa0808]">fica abaixo do mínimo</b> {worst.date === forecast.today ? "já hoje" : <>em <b>{wdLong(worst.date)} {dm(worst.date)}</b></>}: chega a <b>{brl.format(worst.balance)}</b>{worstCause && worstCause.amount < 0 && worst.date !== forecast.today ? <> com {worstCause.title ?? worstCause.label} ({brl.format(-worstCause.amount)})</> : null}. </>
+            : <>O caixa <b>fica sempre acima do mínimo</b> nos próximos {horizon} dias. O ponto mais baixo é <b>{wdLong(worst.date)} {dm(worst.date)} ({milBrl(worst.balance)})</b>{worstCause && worstCause.amount < 0 ? <>, dia de {worstCause.title ?? worstCause.label} ({milBrl(-worstCause.amount)})</> : null}. </>}
+          {ratio !== null && ratio > 1 && <>Sai <b>{ratio.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}× mais do que entra</b>. </>}
+          {forecast.overdueReceivable > 0 && <>Cobrando os <b>{milBrl(forecast.overdueReceivable)} vencidos</b>, o saldo de {dm(endIso)} sobe para <b>{milBrl(scen.collect.at(-1)!)}</b>. <Link href="/financeiro/receber" className="font-semibold text-[#0a6ed1]">Ver vencidos →</Link></>}
+        </p>
       </div>
 
-      {/* Próximos movimentos */}
-      <section className={`${card} mt-3 p-4 sm:p-5`}>
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h2 className="text-[16px] font-semibold">Próximos movimentos</h2>
-          <span className="text-xs text-[var(--bbos-text-secondary)]"><Chip tone="gray">lançado</Chip> título no BBOS · <Chip tone="amber">previsto</Chip> repete todo mês ou estimado</span>
-        </div>
-        <ul className="mt-1">
-          {forecast.days.filter((d) => d.events.length).slice(0, showAll ? undefined : 6).map((day) => (
-            <li key={day.date} id={`dia-${day.date}`} className={`scroll-mt-24 rounded-xl border-t border-stone-100 px-2 py-2.5 transition-colors first:border-0 ${day.balance < minimum ? "bg-[#fdf3e1]/60" : ""}`}>
-              <div className="flex items-baseline justify-between gap-2">
-                <b className="text-[14px]">{day.date === forecast.today ? "Hoje" : `${weekday(day.date)}, ${dm(day.date)}`}</b>
-                <span className="text-xs text-[var(--bbos-text-secondary)]">saldo no fim do dia <b style={{ color: day.balance < minimum ? COLORS.red : undefined }}>{brl.format(day.balance)}</b></span>
-              </div>
-              {day.events.map((e) => (
-                <div key={e.id} className="flex justify-between gap-2 py-0.5 text-[13px]">
-                  <span className="min-w-0 truncate">{e.label}{e.kind === "previsto" ? <Chip tone="amber">previsto</Chip> : <Chip tone="gray">lançado</Chip>}</span>
-                  <span className="tabular-nums font-semibold" style={{ color: e.amount > 0 ? COLORS.green : COLORS.red }}>{e.amount > 0 ? "+" : "−"}{brl2.format(Math.abs(e.amount))}</span>
-                </div>
-              ))}
-            </li>
-          ))}
-        </ul>
-        {forecast.days.filter((d) => d.events.length).length > 6 && (
-          <button type="button" onClick={() => setShowAll(!showAll)} className="mt-2 text-[13px] font-bold text-forest-700">{showAll ? "Mostrar menos" : "Ver todos os dias"}</button>
-        )}
-      </section>
+      <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-12">
+        {/* Saldo dia a dia com cenários */}
+        <section className={`${CARD} lg:col-span-12`}>
+          <CardHead title="Saldo previsto dia a dia" sub="Extrato do Itaú + títulos a receber e a pagar + despesas fixas · passe o mouse num dia para ver o que entra e sai"
+            right={<CashLegend scenarios={forecast.overdueReceivable > 0} />} />
+          <div className="px-3 pb-1 sm:px-4">
+            <CashBalanceChart days={days} minimum={minimum} scenarios={forecast.overdueReceivable > 0 ? { collect: scen.collect, none: scen.none } : { collect: scen.expected, none: scen.none }} onPick={focusDay} />
+          </div>
+          {showTable && (
+            <div className="overflow-x-auto px-4 pb-3">
+              <table className="w-full min-w-[560px] text-[12.5px]">
+                <thead><tr className="border-b border-[#d9e1e8] bg-[#f7f9fb] text-left text-[11px] font-semibold text-[#556b82]"><th className="px-2 py-1.5">Dia</th><th className="px-2 py-1.5 text-right">Entra</th><th className="px-2 py-1.5 text-right">Sai</th><th className="px-2 py-1.5 text-right">Saldo esperado</th><th className="px-2 py-1.5 text-right">Se cobrar</th><th className="px-2 py-1.5 text-right">Se ninguém pagar</th></tr></thead>
+                <tbody>{days.map((d, i) => (
+                  <tr key={d.date} className="border-b border-[#eef1f4]"><td className="px-2 py-1.5">{wdLong(d.date)} {dm(d.date)}</td><td className="px-2 py-1.5 text-right text-[#256f3a]">{d.inflow ? `+${num.format(d.inflow)}` : "—"}</td><td className="px-2 py-1.5 text-right text-[#aa0808]">{d.outflow ? `−${num.format(d.outflow)}` : "—"}</td><td className={`px-2 py-1.5 text-right font-semibold ${d.balance < minimum ? "text-[#aa0808]" : ""}`}>{num.format(d.balance)}</td><td className="px-2 py-1.5 text-right">{num.format(scen.collect[i]!)}</td><td className="px-2 py-1.5 text-right">{num.format(scen.none[i]!)}</td></tr>
+                ))}</tbody>
+              </table>
+            </div>
+          )}
+          <CardFoot left={<button type="button" onClick={() => setShowTable(!showTable)} className="font-semibold text-[#0a6ed1]">{showTable ? "Esconder tabela" : "Ver como tabela"}</button>}
+            right={forecast.overdueReceivable > 0 ? "faixa azul clara = entre o melhor e o pior caso · cinza = fim de semana" : "cinza = fim de semana"} />
+        </section>
 
-      <p className="mt-3 text-xs text-[var(--bbos-text-secondary)]">
-        Mínimo de caixa: {brl.format(minimum)}{minimumSuggested && <> (sugerido · <Link href="/financeiro/parametros" className="font-bold text-forest-700 underline">definir em Parâmetros</Link>)</>}. Despesas fixas: <button type="button" onClick={() => setEditing(true)} className="font-bold text-forest-700 underline">revisar previstas</button>.
-      </p>
+        {/* Degraus: de onde vem e para onde vai */}
+        <section className={`${CARD} lg:col-span-6`}>
+          <CardHead title="De onde vem e para onde vai" sub={`Hoje até ${dm(endIso)} · caixa de hoje → saldo previsto`} right={<Badge>{horizon} dias</Badge>} />
+          <div className="px-4 pb-2"><Waterfall bridge={bridge} overdue={forecast.overdueReceivable} /></div>
+          <CardFoot left={<a href="#por-categoria" className="font-semibold text-[#0a6ed1]">Ver por categoria</a>}
+            right={bridge.outflows[0] ? `${bridge.outflows[0].group} é ${Math.round(bridge.outflows[0].share * 100)}% das saídas` : "nenhuma saída prevista"} />
+        </section>
+
+        {/* E se…? */}
+        <section className={`${CARD} lg:col-span-6`}>
+          <CardHead title="E se…?" sub="Simule antes de decidir · não muda nada no sistema" right={<Badge tone="info">simulação</Badge>} />
+          <div className="px-4 pb-3">
+            <SimRow on={sim.collect} disabled={forecast.overdueReceivable <= 0} onToggle={() => setSim({ ...sim, collect: !sim.collect })}
+              title={`Cobrar os vencidos até ${wdLong(days[Math.min(3, days.length - 1)]!.date)}`}
+              detail={forecast.overdueReceivable > 0 ? `${forecast.overdueIn.length} ${forecast.overdueIn.length === 1 ? "título" : "títulos"} · ${topNames(forecast.overdueIn)}` : "nenhum título vencido"}
+              effect={forecast.overdueReceivable > 0 ? `+${milBrl(forecast.overdueReceivable)}` : "—"} good />
+            <SimRow on={sim.postpone} disabled={!biggestOut} onToggle={() => setSim({ ...sim, postpone: !sim.postpone })}
+              title={biggestOut ? `Adiar ${biggestOut.title ?? biggestOut.label} de ${dm(biggestOut.date)} para ${dm(addDaysIso(biggestOut.date, 14))}` : "Adiar a maior saída"}
+              detail={biggestOut ? `${brl.format(-biggestOut.amount)} · a maior saída do período · precisa combinar com quem recebe` : "nenhuma saída prevista"}
+              effect={biggestOut ? `+${milBrl(-biggestOut.amount)}` : "—"} />
+            <SimRow on={sim.payOverdue} disabled={forecast.overduePayable <= 0} onToggle={() => setSim({ ...sim, payOverdue: !sim.payOverdue })}
+              title="Pagar amanhã as contas vencidas"
+              detail={forecast.overduePayable > 0 ? `${forecast.overdueOut.length} ${forecast.overdueOut.length === 1 ? "conta" : "contas"} em atraso · ficam fora da linha esperada` : "nenhuma conta em atraso"}
+              effect={forecast.overduePayable > 0 ? `−${milBrl(forecast.overduePayable)}` : "—"} bad />
+            <div className="mt-3 grid grid-cols-3 gap-2 rounded-[10px] border border-[#c9dcf3] bg-[#f5f9fe] px-3 py-2.5">
+              <SimResult label="Menor saldo" value={milBrl(simLow)} delta={simLow - worst.balance} />
+              <SimResult label={`Saldo em ${dm(endIso)}`} value={milBrl(simEnd)} delta={simEnd - forecast.final} />
+              <SimResult label="Fôlego" value={simBuffer === null ? "—" : `${simBuffer} dias`} delta={0} />
+            </div>
+            {postponedTo && postponedTo > endIso && <p className="mt-1.5 text-[11.5px] text-[#556b82]">O pagamento adiado cai em {dm(postponedTo)}, depois do período mostrado.</p>}
+          </div>
+          <CardFoot left={<button type="button" onClick={() => setSim({ collect: false, postpone: false, payOverdue: false })} className="font-semibold text-[#0a6ed1]">Limpar simulação</button>} right="a linha verde do gráfico = só cobrar os vencidos" />
+        </section>
+
+        {/* Por categoria e semana (Power BI) */}
+        <section id="por-categoria" className={`${CARD} scroll-mt-24 lg:col-span-12`}>
+          <CardHead title={`Por categoria e ${horizon > 31 ? "mês" : "semana"}`} sub="Quanto entra e sai em cada período · cor mais forte = valor maior"
+            right={<button type="button" onClick={() => exportMatrixCsv(matrix)} className={BTN}><Download size={13} /> Excel</button>} />
+          <div className="overflow-x-auto px-4 pb-2"><Matrix m={matrix} /></div>
+          <p className="px-4 pb-3 text-[11.5px] text-[#556b82]">Vencidos (a receber e a pagar) ficam fora da linha esperada: aparecem na coluna “Vencido” e na simulação.</p>
+        </section>
+
+        {/* Próximos lançamentos */}
+        <section className={`${CARD} lg:col-span-8`}>
+          <CardHead title="Próximos lançamentos" sub="Dia a dia, o que entra e o que sai"
+            right={<div className="inline-flex overflow-hidden rounded-md border border-[#d9e1e8] text-[12px] font-semibold">{([["all", "Tudo"], ["in", "Entra"], ["out", "Sai"]] as const).map(([k, t]) => <button key={k} type="button" aria-pressed={flowFilter === k} onClick={() => setFlowFilter(k)} className={`border-l border-[#d9e1e8] px-2.5 py-1 first:border-0 ${flowFilter === k ? "bg-[#eaf3fc] text-[#0a6ed1]" : "text-[#556b82]"}`}>{t}</button>)}</div>} />
+          <div className="px-4">
+            {forecast.overdueOut.length > 0 && flowFilter !== "in" && (
+              <DayBlock id="vencidos" top="atraso" big="!" bottom="" events={forecast.overdueOut.map((l) => ({ id: l.id, label: l.counterparty, detail: `venceu em ${dm(l.dueDate.slice(0, 10))}`, amount: l.signedAmount, chip: ["vencido", "red"] as const }))} />
+            )}
+            {movementDays.slice(0, showAll ? undefined : 6).map((d) => (
+              <DayBlock key={d.date} id={`dia-${d.date}`} top={wdLong(d.date)} big={d.date.slice(8, 10)} bottom={MONTHS[Number(d.date.slice(5, 7)) - 1]!} balance={d.balance} low={d.balance < minimum}
+                events={d.events.filter((e) => flowFilter === "all" || (flowFilter === "in" ? e.amount > 0 : e.amount < 0)).map((e) => ({ id: e.id, label: e.title ?? e.label, detail: e.title ? e.label : e.detail, amount: e.amount, chip: (e.kind === "previsto" ? ["previsto", "amber"] : d.date === forecast.today ? ["hoje", "amber"] : ["lançado", "gray"]) as readonly [string, ChipTone] }))} />
+            ))}
+            {!movementDays.length && <p className="py-6 text-center text-[13px] text-[#556b82]">Nada previsto neste período.</p>}
+          </div>
+          <CardFoot left={movementDays.length > 6 ? <button type="button" onClick={() => setShowAll(!showAll)} className="font-semibold text-[#0a6ed1]">{showAll ? "Mostrar menos" : `Ver todos (${movementDays.length} dias)`}</button> : <Link href="/financeiro/pagar" className="font-semibold text-[#0a6ed1]">Contas a pagar</Link>}
+            right={<span className="inline-flex gap-1"><Chip tone="gray">lançado</Chip> título no BBOS · <Chip tone="amber">previsto</Chip> estimado ou fixo</span>} />
+        </section>
+
+        {/* Contas e conferência */}
+        <section className={`${CARD} lg:col-span-4`}>
+          <CardHead title="Contas e conferência" sub="De onde sai o “caixa agora”" />
+          <div className="px-4 pb-3 text-[12.5px]">
+            {cashKnown ? (
+              <>
+                {statementBalance !== null && <Row label={`Itaú · saldo do extrato ${dm(summary.settings!.cashStartDate!)}`} value={brl2.format(statementBalance)} />}
+                {statementBalance !== null && <Row label="Lançado depois do extrato" value={`${summary.cash - statementBalance >= 0 ? "+" : "−"}${brl2.format(Math.abs(summary.cash - statementBalance))}`} tone={summary.cash - statementBalance >= 0 ? "good" : "bad"} />}
+                <div className="flex justify-between border-t-[1.5px] border-[#1d2d3e] py-2 font-bold"><span>Caixa agora</span><span>{brl2.format(summary.cash)}</span></div>
+              </>
+            ) : <p className="py-2 text-[#556b82]">Sem extrato importado.</p>}
+            <p className="mt-2 text-[12px] font-semibold">Fora da linha esperada</p>
+            <Row label={`Vencido a receber (${forecast.overdueIn.length})`} value={brl.format(forecast.overdueReceivable)} tone={forecast.overdueReceivable > 0 ? "warn" : undefined} />
+            <Row label={`Vencido a pagar (${forecast.overdueOut.length})`} value={brl.format(forecast.overduePayable)} tone={forecast.overduePayable > 0 ? "bad" : undefined} />
+            <p className="mt-2 text-[12px] font-semibold">Previsões</p>
+            <Row label="Despesas fixas ativas" value={<button type="button" onClick={() => setEditing(true)} className="font-semibold text-[#0a6ed1]">{recurring.filter((r) => r.active).length} · revisar</button>} />
+            <Row label="Caixa mínimo" value={<Link href="/financeiro/parametros" className="font-semibold text-[#0a6ed1]">{brl.format(minimum)}{minimumSuggested ? " (sugerido)" : ""}</Link>} />
+          </div>
+          <CardFoot left={<Link href="/financeiro/conciliacao/importar" className="font-semibold text-[#0a6ed1]">Importar ou conciliar extrato</Link>} right="Itaú" />
+        </section>
+      </div>
 
       {editing && <RecurringEditor items={recurring} onClose={() => setEditing(false)} onSaved={(next) => setRecurring(next)} />}
     </div>
@@ -244,141 +299,212 @@ export default function CashFlowPage() {
 
   function focusDay(date: string) {
     setShowAll(true);
+    setFlowFilter("all");
     window.setTimeout(() => {
       const target = document.getElementById(`dia-${date}`) ?? [...document.querySelectorAll<HTMLElement>("[id^='dia-']")].find((el) => el.id.slice(4) >= date);
       target?.scrollIntoView({ behavior: "smooth", block: "center" });
-      target?.animate?.([{ backgroundColor: "#e6f1ec" }, { backgroundColor: "transparent" }], { duration: 1400 });
+      target?.animate?.([{ backgroundColor: "#eaf3fc" }, { backgroundColor: "transparent" }], { duration: 1400 });
     }, 60);
   }
 }
 
-function Segmented<T extends number | string>({ value, options, onChange }: { value: T; options: Array<[T, string]>; onChange: (value: T) => void }) {
+type Horizon = 7 | 14 | 30 | 90;
+const HORIZONS: Horizon[] = [7, 14, 30, 90];
+type ChipTone = "amber" | "gray" | "red";
+const MONTHS = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
+const WD_LONG = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
+const wdLong = (iso: string) => WD_LONG[new Date(`${iso}T12:00:00Z`).getUTCDay()]!;
+const longDate = (iso: string) => new Date(`${iso}T12:00:00Z`).toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" }).replace("-feira", "");
+const addDaysIso = (iso: string, n: number) => new Date(Date.parse(`${iso}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+const milShort = (v: number) => (Math.abs(v) >= 1000 ? `${(v / 1000).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} mil` : num.format(v));
+const PLEX = { fontFamily: '"IBM Plex Sans", Inter, ui-sans-serif, system-ui, sans-serif' };
+const CARD = "flex flex-col rounded-xl border border-[#d9e1e8] bg-[#fff]";
+const BTN_PRIMARY = "inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#0a6ed1] bg-[#0a6ed1] px-3 text-[12.5px] font-semibold text-white transition hover:bg-[#0859ab]";
+const BTN = "inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#d9e1e8] bg-[#fff] px-3 text-[12.5px] font-semibold text-[#0a6ed1] transition hover:bg-[#f5f9fe]";
+
+function topNames(lines: Array<{ counterparty: string; amount: number }>) {
+  const by = new Map<string, number>();
+  for (const l of lines) by.set(l.counterparty, (by.get(l.counterparty) ?? 0) + l.amount);
+  const top = [...by.entries()].sort((a, b) => b[1] - a[1])[0];
+  return top ? `maior: ${top[0]} ${milBrl(top[1])}` : "";
+}
+
+function Skeleton() {
+  return <div className="mx-auto max-w-[1400px] animate-pulse space-y-4 pt-6"><div className="h-10 w-64 rounded bg-[#eef1f4]" /><div className="h-24 rounded-xl bg-[#eef1f4]" /><div className="h-80 rounded-xl bg-[#eef1f4]" /></div>;
+}
+
+function Kpi({ label, value, note, dot, first }: { label: string; value: React.ReactNode; note: React.ReactNode; dot: string; first?: boolean }) {
   return (
-    <div className="inline-flex rounded-xl border border-[var(--bbos-border,#e3e8e4)] bg-white p-0.5">
-      {options.map(([key, label]) => (
-        <button key={String(key)} type="button" aria-pressed={value === key} onClick={() => onChange(key)}
-          className={`min-h-9 rounded-[10px] px-3 text-xs font-bold transition-all duration-200 ${value === key ? "bg-[var(--bbos-text-primary,#0E191D)] text-white shadow-sm" : "text-[var(--bbos-text-secondary)] hover:text-[var(--bbos-text-primary)]"}`}>{label}</button>
-      ))}
+    <div className={`border-[#eef1f4] px-4 py-3 ${first ? "shadow-[inset_0_-3px_0_#0a6ed1]" : "border-l"} [&:nth-child(odd)]:max-sm:border-l-0`}>
+      <p className="flex items-center justify-between text-[12px] font-medium text-[#556b82]">{label}<i className="inline-block size-2 rounded-full" style={{ background: dot }} /></p>
+      <p className="mt-1 text-[20px] font-semibold sm:whitespace-nowrap sm:text-[24px]">{value}</p>
+      <p className="mt-0.5 text-[12px] leading-snug">{note}</p>
     </div>
   );
 }
 
-function Kpi({ label, value, note, tone, icon }: { label: string; value: string; note: React.ReactNode; tone?: string; icon?: React.ReactNode }) {
+function CardHead({ title, sub, right }: { title: string; sub?: string; right?: React.ReactNode }) {
   return (
-    <div className={`${card} p-4 transition hover:-translate-y-0.5 hover:shadow-sm`}>
-      <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[.08em] text-[var(--bbos-text-secondary)]">{icon}{label}</p>
-      <p className="mt-1 whitespace-nowrap text-[clamp(20px,2.4vw,26px)] font-bold tabular-nums" style={{ color: tone }}>{value}</p>
-      <p className="mt-0.5 text-xs text-[var(--bbos-text-secondary)]">{note}</p>
+    <div className="flex flex-wrap items-start justify-between gap-2.5 px-4 pb-2 pt-3.5">
+      <div><h2 className="text-[14.5px] font-semibold">{title}</h2>{sub && <p className="text-[12.5px] text-[#556b82]">{sub}</p>}</div>
+      {right}
     </div>
   );
 }
 
-function Chip({ tone, children }: { tone: "amber" | "gray"; children: React.ReactNode }) {
-  return <span className={`ml-1.5 inline-block rounded-md px-1.5 align-[1px] text-[10.5px] font-bold ${tone === "amber" ? "bg-[#fdf3e1] text-[#9a5b00]" : "bg-stone-100 text-stone-600"}`}>{children}</span>;
+function CardFoot({ left, right }: { left: React.ReactNode; right?: React.ReactNode }) {
+  return <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-[#eef1f4] px-4 py-2.5 text-[12.5px] text-[#556b82]">{left}<span>{right}</span></div>;
 }
 
-function Bridge({ rows, total }: { rows: Array<[string, number, string]>; total: number }) {
-  const max = Math.max(1, ...rows.map(([, v]) => Math.abs(v)), Math.abs(total));
+function Badge({ children, tone }: { children: React.ReactNode; tone?: "info" }) {
+  return <span className={`rounded-full px-2 py-0.5 text-[11.5px] font-semibold ${tone === "info" ? "bg-[#eaf3fc] text-[#0a6ed1]" : "bg-[#eef1f4] text-[#556b82]"}`}>{children}</span>;
+}
+
+function Row({ label, value, tone }: { label: string; value: React.ReactNode; tone?: "good" | "warn" | "bad" }) {
+  const color = tone === "good" ? "text-[#256f3a]" : tone === "warn" ? "text-[#e76500]" : tone === "bad" ? "text-[#aa0808]" : "";
+  return <div className="flex justify-between gap-3 border-b border-[#eef1f4] py-[7px] last:border-0"><span className="text-[#556b82]">{label}</span><b className={`font-semibold ${color}`}>{value}</b></div>;
+}
+
+function SimRow({ on, disabled, onToggle, title, detail, effect, good, bad }: { on: boolean; disabled?: boolean; onToggle: () => void; title: string; detail: string; effect: string; good?: boolean; bad?: boolean }) {
   return (
-    <div className="mt-2 space-y-1.5">
-      {rows.map(([label, value, note]) => (
-        <div key={label} className="grid grid-cols-[1fr_90px] items-center gap-2 text-[13px]">
-          <div><span>{label}</span><div className="mt-1 h-2 rounded bg-stone-100"><div className="h-2 rounded transition-[width] duration-700 ease-out" style={{ width: `${(Math.abs(value) / max) * 100}%`, background: value >= 0 ? COLORS.green : COLORS.red, opacity: label.startsWith("No banco") ? 0.55 : 0.85 }} /></div></div>
-          <span className="text-right font-bold tabular-nums" style={{ color: value > 0 && !label.startsWith("No banco") ? COLORS.green : value < 0 ? COLORS.red : undefined }}>{note || (value ? `${value > 0 && !label.startsWith("No banco") ? "+" : value < 0 ? "−" : ""}${num.format(Math.abs(value))}` : "—")}</span>
-        </div>
-      ))}
-      <div className="grid grid-cols-[1fr_90px] border-t-2 border-[var(--bbos-text-primary,#0E191D)] pt-1.5 text-[14px] font-bold"><span>Saldo final</span><span className="text-right tabular-nums">{num.format(total)}</span></div>
+    <div className={`grid grid-cols-[auto_1fr_auto] items-center gap-3 border-b border-[#eef1f4] py-2.5 text-[12.5px] ${disabled ? "opacity-50" : ""}`}>
+      <button type="button" role="switch" aria-checked={on && !disabled} disabled={disabled} onClick={onToggle} aria-label={title}
+        className={`relative h-5 w-[34px] shrink-0 rounded-full transition-colors ${on && !disabled ? "bg-[#0a6ed1]" : "bg-[#c5cfd8]"}`}>
+        <i className={`absolute top-0.5 size-4 rounded-full bg-white transition-all ${on && !disabled ? "left-[16px]" : "left-0.5"}`} />
+      </button>
+      <div className="min-w-0"><b className="font-semibold">{title}</b><p className="text-[11.5px] text-[#556b82]">{detail}</p></div>
+      <b className={on && !disabled ? (bad ? "text-[#aa0808]" : good || !bad ? "text-[#256f3a]" : "") : "text-[#556b82]"}>{effect}</b>
     </div>
   );
 }
 
-/** Gráfico em degraus do saldo no fim de cada dia, com linha do mínimo e leitura ao passar o dedo. */
-function BalanceChart({ days, minimum, minimumSuggested, onPick }: { days: ForecastDay[]; minimum: number; minimumSuggested: boolean; onPick: (date: string) => void }) {
-  const [hover, setHover] = React.useState<number | null>(null);
-  const [drawn, setDrawn] = React.useState(false);
-  React.useEffect(() => { const t = window.setTimeout(() => setDrawn(true), 30); return () => window.clearTimeout(t); }, [days]);
-  // Mede a largura real para o texto do gráfico não esticar no celular.
-  const box = React.useRef<HTMLDivElement>(null);
-  const [width, setWidth] = React.useState(1000);
-  React.useEffect(() => {
-    const el = box.current;
-    if (!el) return;
-    const update = () => setWidth(Math.max(300, Math.round(el.clientWidth)));
-    update();
-    const observer = new ResizeObserver(update);
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, []);
-  const W = width, H = width < 640 ? 230 : 300, L = 52, R = 12, T = 18, B = 34;
-  const values = days.map((d) => d.balance);
-  const top = Math.max(minimum * 1.3, ...values) * 1.08;
-  const bottom = Math.min(0, ...values) * 1.1;
-  const x = (i: number) => L + (i * (W - L - R)) / Math.max(1, days.length - 1);
-  const y = (v: number) => T + ((top - v) * (H - T - B)) / (top - bottom || 1);
-  let step = `M${x(0)},${y(values[0]!)}`;
-  for (let i = 1; i < days.length; i++) step += ` L${x(i)},${y(values[i - 1]!)} L${x(i)},${y(values[i]!)}`;
-  const area = `${step} L${x(days.length - 1)},${y(bottom)} L${x(0)},${y(bottom)} Z`;
-  // Faixa vermelha só entre a linha do mínimo e o saldo, nos dias abaixo dele.
-  const clamp = (v: number) => Math.min(v, minimum);
-  let below = `M${x(0)},${y(minimum)} L${x(0)},${y(clamp(values[0]!))}`;
-  for (let i = 1; i < days.length; i++) below += ` L${x(i)},${y(clamp(values[i - 1]!))} L${x(i)},${y(clamp(values[i]!))}`;
-  below += ` L${x(days.length - 1)},${y(minimum)} Z`;
-  const ticks = niceTicks(bottom, top);
-  const labelEvery = Math.ceil(days.length / (W < 640 ? 4 : 6));
-  const worst = days.reduce((m, d, i) => (d.balance < days[m]!.balance ? i : m), 0);
-  const pick = (clientX: number, rect: DOMRect) => {
-    const px = ((clientX - rect.left) / rect.width) * W;
-    return Math.max(0, Math.min(days.length - 1, Math.round(((px - L) / (W - L - R)) * (days.length - 1))));
+function SimResult({ label, value, delta }: { label: string; value: string; delta: number }) {
+  return (
+    <div>
+      <p className="text-[11.5px] text-[#556b82]">{label}</p>
+      <p className="text-[14.5px] font-semibold sm:text-[17px]"><span className="whitespace-nowrap">{value}</span>{Math.abs(delta) >= 1 && <small className={`ml-1 text-[11px] ${delta > 0 ? "text-[#256f3a]" : "text-[#aa0808]"}`}>{delta > 0 ? "+" : "−"}{milShort(Math.abs(delta))}</small>}</p>
+    </div>
+  );
+}
+
+function Waterfall({ bridge, overdue }: { bridge: ReturnType<typeof bridgeSteps>; overdue: number }) {
+  type Step = { label: string; from: number; to: number; color: string; text: string; hatch?: boolean };
+  const steps: Step[] = [{ label: "Caixa hoje", from: 0, to: bridge.start, color: CASH.ink, text: milBrl(bridge.start) }];
+  let level = bridge.start;
+  if (bridge.inflow > 0) { steps.push({ label: "Entradas", from: level, to: level + bridge.inflow, color: CASH.green, text: `+${milBrl(bridge.inflow)}` }); level += bridge.inflow; }
+  for (const o of bridge.outflows) { steps.push({ label: o.group, from: level, to: level - o.value, color: CASH.red, text: `−${milBrl(o.value)}` }); level -= o.value; }
+  steps.push({ label: "Saldo final", from: 0, to: bridge.end, color: CASH.blue, text: milBrl(bridge.end) });
+  if (overdue > 0) steps.push({ label: "Vencidos", from: bridge.end, to: bridge.end + overdue, color: CASH.green, text: `+${milBrl(overdue)}`, hatch: true });
+  const W = 600, H = 250, top = 30, base = 200;
+  const max = Math.max(1, ...steps.flatMap((s) => [s.from, s.to])) * 1.05;
+  const min = Math.min(0, ...steps.flatMap((s) => [s.from, s.to]));
+  const y = (v: number) => top + ((max - v) / (max - min || 1)) * (base - top);
+  const slot = (W - 20) / steps.length;
+  const bw = Math.min(64, slot * 0.62);
+  return (
+    <svg viewBox={`0 0 ${W} ${H}`} className="block h-auto w-full" role="img" aria-label="Do caixa de hoje ao saldo previsto">
+      <defs><pattern id="cf-hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="#eef7f1" /><line x1="0" y1="0" x2="0" y2="6" stroke={CASH.green} strokeWidth="2" /></pattern></defs>
+      <line x1="10" x2={W - 10} y1={y(0)} y2={y(0)} stroke={CASH.rule} />
+      {steps.map((s, i) => {
+        const cx = 10 + slot * i + slot / 2;
+        const y1 = y(Math.max(s.from, s.to));
+        const y2 = y(Math.min(s.from, s.to));
+        const next = steps[i + 1];
+        return (
+          <g key={`${s.label}${i}`}>
+            <rect x={cx - bw / 2} y={y1} width={bw} height={Math.max(2, y2 - y1)} rx="3" fill={s.hatch ? "url(#cf-hatch)" : s.color} stroke={s.hatch ? CASH.green : undefined} strokeDasharray={s.hatch ? "3 2" : undefined} />
+            <text x={cx} y={y1 - 6} textAnchor="middle" fontSize="12" fontWeight="600" fill={CASH.ink}>{s.text}</text>
+            <text x={cx} y={H - 26} textAnchor="middle" fontSize="11.5" fill={CASH.mute}>{s.label.length > 13 ? `${s.label.slice(0, 12)}…` : s.label}</text>
+            {s.hatch && <text x={cx} y={H - 10} textAnchor="middle" fontSize="10.5" fill={CASH.green}>se cobrar</text>}
+            {next && !s.hatch && next.label !== "Saldo final" && <line x1={cx + bw / 2} x2={cx + slot - bw / 2} y1={y(s.to)} y2={y(s.to)} stroke="#8396a8" strokeDasharray="2 2" />}
+          </g>
+        );
+      })}
+    </svg>
+  );
+}
+
+function Matrix({ m }: { m: ReturnType<typeof categoryMatrix> }) {
+  const maxIn = Math.max(1, ...m.inflow.flatMap((r) => r.values));
+  const maxOut = Math.max(1, ...m.outflow.flatMap((r) => [...r.values, r.overdue]));
+  const totalOut = Math.max(1, ...m.outflow.map((r) => r.total));
+  const totalIn = Math.max(1, ...m.inflow.map((r) => r.total));
+  const heat = (v: number, max: number, sign: 1 | -1) => {
+    if (!v) return undefined;
+    const k = v / max;
+    if (sign > 0) return k > 0.66 ? "#c4e3cd" : k > 0.33 ? "#d6ecdd" : "#eef7f1";
+    return k > 0.66 ? "#f1bab3" : k > 0.33 ? "#f8d9d5" : "#fdf0ee";
   };
-  const h = hover !== null ? days[hover]! : null;
+  const sumCol = (rows: typeof m.inflow, i: number) => rows.reduce((s, r) => s + r.values[i]!, 0);
+  const cell = "px-2 py-2 text-right whitespace-nowrap";
+  const body = (rows: typeof m.inflow, sign: 1 | -1, title: string) => (
+    <>
+      <tr className="bg-[#f7f9fb] text-[12px] font-semibold"><td className="px-2 py-2">{title}</td><td className={`${cell} ${sign > 0 ? "text-[#e76500]" : ""}`}>{fmt(rows.reduce((s, r) => s + r.overdue, 0))}</td>{m.columns.map((c, i) => <td key={c.key} className={cell}>{fmt(sumCol(rows, i))}</td>)}<td className={cell}>{fmt(rows.reduce((s, r) => s + r.total, 0))}</td><td /></tr>
+      {rows.map((r) => (
+        <tr key={`${title}${r.group}`} className="border-b border-[#eef1f4]">
+          <td className="py-2 pl-4 pr-2">{r.group}</td>
+          <td className={cell} style={{ background: sign < 0 ? heat(r.overdue, maxOut, -1) : undefined, color: sign > 0 && r.overdue ? "#e76500" : undefined }}>{fmt(r.overdue)}</td>
+          {r.values.map((v, i) => <td key={m.columns[i]!.key} className={cell} style={{ background: heat(v, sign > 0 ? maxIn : maxOut, sign) }}>{fmt(v)}</td>)}
+          <td className={`${cell} font-semibold`}>{fmt(r.total)}</td>
+          <td className="px-2 py-2"><span className="block h-2 w-[110px] rounded-sm bg-[#eef1f4]"><i className="block h-full rounded-sm" style={{ width: `${(r.total / (sign > 0 ? totalIn : totalOut)) * 100}%`, background: sign > 0 ? CASH.green : CASH.red }} /></span></td>
+        </tr>
+      ))}
+    </>
+  );
   return (
-    <div ref={box} className="relative mt-2 select-none">
-      <svg viewBox={`0 0 ${W} ${H}`} width={W} height={H} className="block w-full touch-pan-y" role="img" aria-label="Saldo previsto dia a dia"
-        onMouseMove={(e) => setHover(pick(e.clientX, e.currentTarget.getBoundingClientRect()))}
-        onMouseLeave={() => setHover(null)}
-        onTouchMove={(e) => setHover(pick(e.touches[0]!.clientX, e.currentTarget.getBoundingClientRect()))}
-        onClick={(e) => onPick(days[pick(e.clientX, e.currentTarget.getBoundingClientRect())]!.date)}>
-        <defs>
-          <linearGradient id="cf-area" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stopColor={COLORS.green} stopOpacity=".16" /><stop offset="1" stopColor={COLORS.green} stopOpacity="0" /></linearGradient>
-        </defs>
-        {ticks.map((t) => <g key={t}><line x1={L} x2={W - R} y1={y(t)} y2={y(t)} stroke={COLORS.line} vectorEffect="non-scaling-stroke" /><text x={L - 8} y={y(t) + 4} textAnchor="end" fontSize="11" fill={COLORS.muted}>{num.format(t / 1000)} mil</text></g>)}
-        <path d={area} fill="url(#cf-area)" className="transition-opacity duration-500" style={{ opacity: drawn ? 1 : 0 }} />
-        <path d={below} fill={COLORS.red} opacity={0.12} />
-        <line x1={L} x2={W - R} y1={y(minimum)} y2={y(minimum)} stroke={COLORS.red} strokeDasharray="6 5" vectorEffect="non-scaling-stroke" />
-        <text x={W - R - 2} y={y(minimum) - 6} textAnchor="end" fontSize="11" fill={COLORS.red}>mínimo {brl.format(minimum)}{minimumSuggested ? " (sugerido)" : ""}</text>
-        <path d={step} fill="none" stroke={COLORS.green} strokeWidth="2.6" vectorEffect="non-scaling-stroke" pathLength={1} strokeDasharray="1" strokeDashoffset={drawn ? 0 : 1} style={{ transition: "stroke-dashoffset 900ms ease-out" }} />
-        {days.map((d, i) => d.events.length ? <circle key={d.date} cx={x(i)} cy={y(d.balance)} r={hover === i ? 6 : 4} fill={d.inflow >= d.outflow ? COLORS.green : COLORS.red} className="transition-all" /> : null)}
-        {days.map((d, i) => i % labelEvery === 0 || i === days.length - 1 ? <text key={`l${d.date}`} x={x(i)} y={H - 10} textAnchor="middle" fontSize="11" fill={COLORS.muted}>{dm(d.date)}</text> : null)}
-        {days[worst]!.balance < minimum && <text x={Math.min(x(worst) + 8, W - 200)} y={Math.min(y(days[worst]!.balance) + 18, H - B - 4)} fontSize="12" fontWeight="700" fill={COLORS.red}>pior dia {dm(days[worst]!.date)} · {brl.format(days[worst]!.balance)}</text>}
-        {hover !== null && <line x1={x(hover)} x2={x(hover)} y1={T} y2={H - B} stroke="#0E191D" strokeOpacity=".25" vectorEffect="non-scaling-stroke" />}
-      </svg>
-      {h && (
-        <div className="pointer-events-none absolute top-2 z-10 w-[230px] rounded-xl border border-stone-200 bg-white/95 p-3 text-[12.5px] shadow-lg backdrop-blur transition-all duration-150"
-          style={{ left: `clamp(0px, calc(${(x(hover!) / W) * 100}% - 115px), calc(100% - 230px))` }}>
-          <p className="font-bold">{weekday(h.date)}, {dm(h.date)}</p>
-          <p>Saldo no fim do dia: <b style={{ color: h.balance < minimum ? COLORS.red : COLORS.green }}>{brl2.format(h.balance)}</b></p>
-          {h.events.slice(0, 4).map((e) => <p key={e.id} className="flex justify-between gap-2 text-[12px]"><span className="truncate">{e.label}</span><span style={{ color: e.amount > 0 ? COLORS.green : COLORS.red }}>{e.amount > 0 ? "+" : "−"}{num.format(Math.abs(e.amount))}</span></p>)}
-          {!h.events.length && <p className="text-[var(--bbos-text-secondary)]">Sem movimento.</p>}
-        </div>
-      )}
-      <div className="mt-1 flex flex-wrap gap-4 text-xs text-[var(--bbos-text-secondary)]">
-        <span className="inline-flex items-center gap-1.5"><i className="inline-block size-2.5 rounded-full" style={{ background: COLORS.green }} />entrada</span>
-        <span className="inline-flex items-center gap-1.5"><i className="inline-block size-2.5 rounded-full" style={{ background: COLORS.red }} />saída</span>
-        <span className="inline-flex items-center gap-1.5"><i className="inline-block h-0 w-4 border-t-2 border-dashed" style={{ borderColor: COLORS.red }} />mínimo</span>
-        <span>toque num dia para ver os lançamentos</span>
+    <table className="w-full min-w-[720px] text-[12.5px]">
+      <thead><tr className="border-b border-[#d9e1e8] bg-[#f7f9fb] text-[11px] font-semibold text-[#556b82]"><th className="px-2 py-1.5 text-left">Categoria</th><th className={cell}>Vencido</th>{m.columns.map((c) => <th key={c.key} className={cell}>{c.label}</th>)}<th className={cell}>Total</th><th className="px-2 py-1.5 text-left">Peso</th></tr></thead>
+      <tbody>
+        {body(m.inflow, 1, "Entradas")}
+        {body(m.outflow, -1, "Saídas")}
+        <tr className="border-t-[1.5px] border-[#1d2d3e] font-bold"><td className="px-2 py-2">Saldo no fim do período</td><td />{m.ends.map((v, i) => <td key={m.columns[i]!.key} className={cell}>{brl.format(v)}</td>)}<td className={cell}>{brl.format(m.ends.at(-1) ?? 0)}</td><td /></tr>
+      </tbody>
+    </table>
+  );
+}
+const fmt = (v: number) => (v ? brl.format(v) : "—");
+
+function DayBlock({ id, top, big, bottom, balance, low, events }: { id: string; top: string; big: string; bottom: string; balance?: number; low?: boolean; events: Array<{ id: string; label: string; detail: string; amount: number; chip: readonly [string, ChipTone] }> }) {
+  if (!events.length) return null;
+  return (
+    <div id={id} className="grid scroll-mt-24 grid-cols-[52px_1fr] gap-3 border-b border-[#eef1f4] py-2.5 last:border-0 sm:grid-cols-[64px_1fr]">
+      <div className="text-[12px] leading-tight text-[#556b82]">{top}<b className="block text-[20px] font-semibold text-[#1d2d3e]">{big}</b>{bottom}</div>
+      <div>
+        {events.map((e) => (
+          <div key={e.id} className="grid grid-cols-[1fr_auto] items-center gap-x-3 py-[3px] text-[12.5px] sm:grid-cols-[1fr_auto_auto]">
+            <div className="min-w-0"><p className="truncate">{e.label}</p><p className="truncate text-[11.5px] text-[#556b82]">{e.detail}</p></div>
+            <span className="hidden sm:inline"><Chip tone={e.chip[1]}>{e.chip[0]}</Chip></span>
+            <b className={`text-right ${e.amount > 0 ? "text-[#256f3a]" : "text-[#aa0808]"}`}>{e.amount > 0 ? "+" : "−"}{brl2.format(Math.abs(e.amount))}</b>
+          </div>
+        ))}
+        {balance !== undefined && <p className="mt-0.5 text-right text-[11.5px] text-[#556b82]">saldo no fim do dia <b className={low ? "text-[#aa0808]" : "text-[#1d2d3e]"}>{brl.format(balance)}</b></p>}
       </div>
     </div>
   );
 }
 
-function niceTicks(min: number, max: number) {
-  const span = max - min || 1;
-  const raw = span / 4;
-  const pow = 10 ** Math.floor(Math.log10(raw));
-  const step = [1, 2, 2.5, 5, 10].map((m) => m * pow).find((s) => s >= raw) ?? raw;
-  const out: number[] = [];
-  for (let v = Math.ceil(min / step) * step; v <= max; v += step) out.push(Math.round(v));
-  return out;
+function Chip({ tone, children }: { tone: ChipTone; children: React.ReactNode }) {
+  const cls = tone === "amber" ? "bg-[#fff3e6] text-[#b04f00]" : tone === "red" ? "bg-[#fbe9e9] text-[#aa0808]" : "bg-[#eef1f4] text-[#556b82]";
+  return <span className={`inline-block rounded-full px-2 py-px text-[11px] font-semibold ${cls}`}>{children}</span>;
+}
+
+function download(name: string, rows: string[][]) {
+  const csv = "\ufeff" + rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(";")).join("\n");
+  const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+const dec = (v: number) => v.toFixed(2).replace(".", ",");
+function exportCsv(days: ForecastDay[]) {
+  download("fluxo-de-caixa.csv", [["Dia", "Lançamento", "Valor", "Saldo no fim do dia"], ...days.flatMap((d) => (d.events.length ? d.events.map((e) => [d.date, e.title ?? e.label, dec(e.amount), dec(d.balance)]) : [[d.date, "", "", dec(d.balance)]]))]);
+}
+function exportMatrixCsv(m: ReturnType<typeof categoryMatrix>) {
+  const head = ["Categoria", "Vencido", ...m.columns.map((c) => c.label), "Total"];
+  const line = (sign: string, r: (typeof m.inflow)[number]) => [`${sign} ${r.group}`, dec(r.overdue), ...r.values.map(dec), dec(r.total)];
+  download("fluxo-por-categoria.csv", [head, ...m.inflow.map((r) => line("Entra", r)), ...m.outflow.map((r) => line("Sai", r)), ["Saldo no fim", "", ...m.ends.map(dec), dec(m.ends.at(-1) ?? 0)]]);
 }
 
 /** Despesas fixas: corrigir valor e dia (ex.: aluguel vence dia 10), desligar ou cadastrar. */
@@ -418,7 +544,7 @@ function RecurringEditor({ items, onClose, onSaved }: { items: RecurringExpense[
   if (typeof document === "undefined") return null;
   // Portal: a página fica numa camada abaixo da barra do celular.
   return createPortal(
-    <div className="fixed inset-0 z-[90] grid place-items-end bg-stone-950/40 sm:place-items-center sm:p-4" role="dialog" aria-modal="true" aria-label="Despesas fixas previstas" onClick={onClose}>
+    <div data-bbos-theme className="fixed inset-0 z-[90] grid place-items-end bg-stone-950/40 sm:place-items-center sm:p-4" role="dialog" aria-modal="true" aria-label="Despesas fixas previstas" onClick={onClose}>
       <div className="max-h-[92dvh] w-full max-w-2xl overflow-y-auto rounded-t-2xl bg-white p-5 shadow-xl sm:rounded-2xl" onClick={(e) => e.stopPropagation()} style={{ animation: "cf-rise .22s ease-out" }}>
         <style>{"@keyframes cf-rise{from{transform:translateY(12px);opacity:0}to{transform:none;opacity:1}}"}</style>
         <div className="flex items-start justify-between gap-3">

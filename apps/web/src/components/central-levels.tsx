@@ -5,11 +5,12 @@ import * as React from "react";
 import Link from "next/link";
 import { getApiBaseUrl } from "@/lib/api-url";
 import type { SnoozeAction } from "@/lib/command-center-v6";
-import type { ForecastWeek } from "@/lib/cash-forecast";
+import { cashScenarios, type ForecastDay, type ForecastWeek } from "@/lib/cash-forecast";
+import type { CashFlowLine } from "@/lib/finance-cashflow";
+import { CASH, CashBalanceChart, CashLegend, milBrl } from "./cash-balance-chart";
 import {
   GROUP_SHORT,
   cashFreshness,
-  cashScenario,
   cautiousProjection,
   closedAverage,
   dayReference,
@@ -79,7 +80,7 @@ export function CentralLevels(props: {
     percent: number | null; coverage: number;
     full?: { contribution: number; missing: string[]; parts: Array<{ key: string; label: string; amount: number | null; note?: string }> } | null;
   };
-  cash: { balance: number | null; asOf: string | null; statementBalance?: number | null; weeks: ForecastWeek[] | null; minimum: number };
+  cash: { balance: number | null; asOf: string | null; statementBalance?: number | null; weeks: ForecastWeek[] | null; minimum: number; /** undefined = sem acesso ao Financeiro; null = sem extrato. */ forecast?: CashForecastView | null };
   week: { green: { days: number | null | undefined; freeKg: number }; receive14: { amount: number; count: number }; pay14: { amount: number; count: number }; overdue: { amount: number; count: number; oldestDays?: number } };
   journey: { greenDays: number | null | undefined; roastBehindKg: number; late: number };
   canSeeBi: boolean;
@@ -135,6 +136,8 @@ export function CentralLevels(props: {
         </div>
       </header>
 
+      <CashStrip cash={props.cash} />
+
       {canSeeBi && show("E") && (
         <Band icon="E" color="#2d7a4c" name="Estratégico" question="Como está a empresa no mês?" when="mês e ano" live>
           <Strategic {...props} groups={groups} />
@@ -143,6 +146,12 @@ export function CentralLevels(props: {
       )}
       {show("T") && (
         <Band icon="T" color="#c7881b" name="Tático" question="O que precisa da minha atenção?" when="esta semana e os próximos 14 dias">
+          {props.cash.forecast !== undefined && (
+            <div className={`mb-3 grid gap-3 ${props.cash.forecast ? "xl:grid-cols-[1.75fr_1fr]" : ""}`}>
+              <DailyCash cash={props.cash} />
+              <OverdueCard cash={props.cash} />
+            </div>
+          )}
           <div className={`grid gap-3 ${canSeeBi && groups ? "xl:grid-cols-[1.55fr_1fr]" : ""}`}>
             {canSeeBi && groups && <Commercial data={groups} />}
             <ThisWeek week={props.week} />
@@ -155,6 +164,7 @@ export function CentralLevels(props: {
             <Decisions tasks={props.tasks} onAct={props.onAct} />
             <TodaySales today={props.today} partner={photos.partner} reference={groups ? dayReference(groups.days, todayIsoSp()) : null} />
           </div>
+          <CashToday cash={props.cash} />
           <OnlineShip />
           <Journey stations={stations} />
         </Band>
@@ -422,7 +432,7 @@ function Strategic(props: Parameters<typeof CentralLevels>[0] & { groups: Groups
       </div>
       <Goals {...props} revenue={revenue} />
       <div className="mt-3 grid gap-3 xl:grid-cols-[1.55fr_1fr]">
-        <CashFlow cash={cash} weeklySales={revenue / Math.max(1, month.dayOfMonth) * 7} marginPercent={margin.percent} />
+        <DailyCash cash={cash} />
         {groups && <WhereFrom months={groups.months} />}
       </div>
     </>
@@ -645,77 +655,152 @@ function GoalChart({ period, groups, month, goal, projection, simple }: { period
   );
 }
 
-function CashFlow({ cash, weeklySales, marginPercent }: { cash: Parameters<typeof CentralLevels>[0]["cash"]; weeklySales: number; marginPercent: number | null }) {
-  const [n, setN] = React.useState(8);
-  const [hover, setHover] = React.useState<{ i: number; x: number; y: number } | null>(null);
-  const box = React.useRef<HTMLDivElement>(null);
-  if (!cash.weeks || cash.balance === null) {
-    return <Link href="/financeiro/conciliacao/importar" className={`${card} block p-4`}><h3 className="text-[15px] font-semibold">Fluxo de caixa</h3><p className="mt-2 text-[13px] text-stone-500">Importe o extrato do Itaú para ver o saldo previsto semana a semana.</p></Link>;
+/** Previsão dia a dia (a mesma do Fluxo de caixa) para os cartões de caixa da Central. */
+export type CashForecastView = { days: ForecastDay[]; overdueReceivable: number; overduePayable: number; overdueIn: CashFlowLine[]; overdueOut: CashFlowLine[] };
+type CashProp = Parameters<typeof CentralLevels>[0]["cash"];
+const lowest = (days: ForecastDay[]) => days.reduce((m, d) => (d.balance < m.balance ? d : m), days[0]!);
+const WD3 = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
+const wd3 = (iso: string) => WD3[new Date(`${iso}T12:00:00Z`).getUTCDay()]!;
+
+/** Atalho fixo do caixa em todas as abas (rascunho de 16/12): caixa agora, menor saldo em 14 dias e o botão do fluxo. */
+function CashStrip({ cash }: { cash: CashProp }) {
+  const f = cash.forecast;
+  // Sem acesso ao Financeiro (undefined): a faixa não aparece.
+  if (f === undefined) return null;
+  if (cash.balance === null || !f?.days.length) {
+    return (
+      <div className="mt-3 flex justify-end">
+        <Link href="/financeiro/conciliacao/importar" className="inline-flex items-center gap-2 rounded-[10px] border border-[#f3c9a6] bg-[#fdf3ec] px-3 py-1.5 text-[13px] text-[#1d2d3e]">Caixa: importe o extrato do Itaú para ver o saldo aqui <b className="text-[#b04f00]">Importar →</b></Link>
+      </div>
+    );
   }
-  const S = cash.weeks.slice(0, n);
-  const ends = S.map((w) => w.end);
-  const tr = trendLine(ends);
-  const scen = cashScenario(cash.weeks.map((w) => w.end), weeklySales, marginPercent);
-  const sc = scen?.values.slice(0, n) ?? null;
-  const W = 720, H = 260, L = 44, B = 24, T = 16, bw = (W - L - 10) / S.length;
-  const vals = S.flatMap((w, i) => [w.inflow, -w.outflow, w.end, tr.at(i), sc?.[i] ?? 0]);
-  const mx = Math.max(...vals) * 1.12, mn = Math.min(0, ...vals) * 1.15;
-  const yy = (v: number) => T + ((mx - v) / (mx - mn || 1)) * (H - B - T);
-  const xAt = (i: number) => L + i * bw + bw / 2;
-  const step = (mx - mn) > 40000 ? 10000 : (mx - mn) > 16000 ? 4000 : 2000;
-  const ticks: number[] = [];
-  for (let t = Math.ceil(mn / step) * step; t <= mx; t += step) ticks.push(t);
-  const low = S.reduce((a, w, i) => (w.end < S[a]!.end ? i : a), 0);
-  const firstNeg = S.findIndex((w) => w.end < 0);
-  const peak = S.reduce((a, w, i) => (w.end > S[a]!.end ? i : a), 0);
+  const low = lowest(f.days.slice(0, 15));
+  const below = low.balance < cash.minimum;
   return (
-    <div ref={box} className={`${card} relative p-4`}>
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div><h3 className="text-[15px] font-semibold">Fluxo de caixa</h3><p className="text-[13px] text-stone-500">saldo previsto semana a semana, com o que já está lançado e as despesas fixas</p></div>
-        <div className="inline-flex rounded-[10px] bg-stone-100 p-[3px]">{[8, 5].map((v) => <button key={v} type="button" onClick={() => setN(v)} className={`rounded-lg px-2.5 py-1 text-[12.5px] font-bold ${n === v ? "bg-white shadow-sm" : "text-stone-500"}`}>{v} semanas</button>)}</div>
+    <div className="mt-3 flex justify-end">
+      <Link href="/financeiro/fluxo-caixa" aria-label="Abrir o fluxo de caixa"
+        className={`group flex flex-wrap items-center gap-x-3 gap-y-1 rounded-[10px] border py-1.5 pl-3 pr-1.5 text-[13px] text-[#1d2d3e] transition hover:shadow-sm ${below ? "border-[#f3c9a6] bg-[#fdf3ec]" : "border-[#b9d7c3] bg-[#f3faf5]"}`}>
+        <span>Caixa agora <b className="text-[14px]">{milBrl(cash.balance)}</b></span>
+        <span className="text-[#556b82]">menor saldo em 14 dias <b className={`text-[13.5px] ${below ? "text-[#aa0808]" : "text-[#1d2d3e]"}`}>{milBrl(low.balance)}</b> ({ddmm(low.date)}){below ? " · abaixo do mínimo" : ""}</span>
+        <span className={`rounded-[7px] px-2.5 py-1 font-semibold text-white transition group-hover:opacity-90 ${below ? "bg-[#b04f00]" : "bg-[#256f3a]"}`}>Fluxo de caixa →</span>
+      </Link>
+    </div>
+  );
+}
+
+/** Cartão grande do fluxo de caixa: saldo dia a dia, cenários, menor saldo e maior saída. */
+function DailyCash({ cash }: { cash: CashProp }) {
+  const [n, setN] = React.useState<14 | 30>(14);
+  const f = cash.forecast;
+  if (f === undefined) return null;
+  if (cash.balance === null || !f?.days.length) {
+    return <Link href="/financeiro/conciliacao/importar" className={`${card} block p-4`}><h3 className="text-[15px] font-semibold">Fluxo de caixa</h3><p className="mt-2 text-[13px] text-stone-500">Importe o extrato do Itaú para ver o saldo previsto dia a dia.</p></Link>;
+  }
+  const days = f.days.slice(0, n + 1);
+  const sc = cashScenarios(days, cash.balance, f.overdueReceivable);
+  const low = lowest(days);
+  const final = days.at(-1)!;
+  const inflow = days.reduce((s, d) => s + d.inflow, 0);
+  const outflow = days.reduce((s, d) => s + d.outflow, 0);
+  const biggest = days.flatMap((d) => d.events).filter((e) => e.amount < 0).sort((a, b) => a.amount - b.amount)[0];
+  const below = low.balance < cash.minimum;
+  return (
+    <div className={`${card} flex flex-col`}>
+      <div className="flex flex-wrap items-start justify-between gap-2 px-4 pt-3.5">
+        <div><h3 className="text-[15px] font-semibold">Fluxo de caixa · próximos {n} dias</h3><p className="text-[13px] text-stone-500">saldo previsto dia a dia · barras = o que entra e o que sai</p></div>
+        <div className="inline-flex rounded-[10px] bg-stone-100 p-[3px]">{([14, 30] as const).map((v) => <button key={v} type="button" onClick={() => setN(v)} className={`rounded-lg px-2.5 py-1 text-[12.5px] font-bold ${n === v ? "bg-white shadow-sm" : "text-stone-500"}`}>{v} dias</button>)}</div>
       </div>
-      <div className="mt-2 flex flex-wrap gap-x-3.5 gap-y-1 text-[12.5px] text-stone-700">
-        <span><i className="mr-1.5 inline-block size-2.5 rounded-[3px] align-[-1px] bg-[#1f8a5c]" />entra</span>
-        <span><i className="mr-1.5 inline-block size-2.5 rounded-[3px] align-[-1px] bg-[#c2410c]" />sai</span>
-        <span><i className="mr-1.5 inline-block h-[3px] w-4 rounded align-middle bg-stone-900" />saldo previsto</span>
-        <span><i className="mr-1.5 inline-block h-[3px] w-4 rounded align-middle" style={{ background: "repeating-linear-gradient(90deg,#8a908d 0 4px,transparent 4px 7px)" }} />tendência do saldo</span>
-        {sc && <span><i className="mr-1.5 inline-block h-[3px] w-4 rounded align-middle" style={{ background: "repeating-linear-gradient(90deg,#1f6b4f 0 6px,transparent 6px 9px)" }} />cenário: vendas no ritmo do mês</span>}
+      <div className="flex flex-wrap items-end gap-x-4 gap-y-1 px-4 pt-2">
+        <p className="text-[30px] font-semibold leading-none tracking-tight" style={{ color: below ? CASH.red : CASH.ink }}>{milBrl(low.balance)}</p>
+        <p className="text-[12px] leading-[1.4]"><b className={below ? "text-[#aa0808]" : "text-[#256f3a]"}>{below ? "abaixo do mínimo" : "acima do mínimo"}</b><br /><span className="text-stone-500">menor saldo previsto · {wd3(low.date)} {ddmm(low.date)}</span></p>
+        {biggest && <p className="ml-auto text-right text-[12px] leading-[1.5] text-stone-500">Maior saída: <b className="text-[#1d2d3e]">{ddmm(biggest.date)} · {milBrl(-biggest.amount)}</b><br />{biggest.title ?? biggest.label}</p>}
       </div>
-      <svg viewBox={`0 0 ${W} ${H}`} className="mt-1 block h-auto w-full" onMouseLeave={() => setHover(null)} role="img" aria-label="Fluxo de caixa semana a semana, em R$ mil">
-        <text x={L + 2} y={10} fontSize="10.5" fill="#8a908d">R$ mil</text>
-        {ticks.map((t) => <g key={t}><line x1={L} x2={W} y1={yy(t)} y2={yy(t)} stroke={t === 0 ? "#9aa09d" : "#eceeed"} /><text x={L - 6} y={yy(t) + 4} textAnchor="end" fontSize="11" fill="#8a908d">{mil(t)}</text></g>)}
-        {S.map((w, i) => {
-          const cx = xAt(i), bwid = bw * 0.26;
-          return (
-            <g key={w.from}>
-              {w.inflow > 0 && <rect x={cx - bwid - 1} y={yy(w.inflow)} width={bwid} height={Math.max(1, yy(0) - yy(w.inflow))} rx="3" fill="#1f8a5c" />}
-              {w.outflow > 0 && <rect x={cx + 1} y={yy(0)} width={bwid} height={Math.max(1, yy(-w.outflow) - yy(0))} rx="3" fill="#c2410c" />}
-              <text x={cx} y={H - 6} textAnchor="middle" fontSize="10.5" fill="#8a908d">{ddmm(w.from)}</text>
-            </g>
-          );
-        })}
-        <line x1={xAt(0)} y1={yy(tr.at(0))} x2={xAt(S.length - 1)} y2={yy(tr.at(S.length - 1))} stroke="#8a908d" strokeWidth="1.6" strokeDasharray="4 3" />
-        {sc && <><polyline points={sc.map((v, i) => `${xAt(i)},${yy(v)}`).join(" ")} fill="none" stroke="#1f6b4f" strokeWidth="2" strokeDasharray="6 3" /><text x={xAt(sc.length - 1) - 4} y={yy(sc[sc.length - 1]!) - 8} textAnchor="end" fontSize="11" fontWeight="800" fill="#1f6b4f">{brl.format(sc[sc.length - 1]!)}</text></>}
-        <polyline points={S.map((w, i) => `${xAt(i)},${yy(w.end)}`).join(" ")} fill="none" stroke="#111413" strokeWidth="2.2" strokeLinejoin="round" />
-        {S.map((w, i) => <circle key={i} cx={xAt(i)} cy={yy(w.end)} r={w.end < 0 ? 5 : 3.5} fill={w.end < 0 ? "#c62828" : "#111413"} stroke="#fff" strokeWidth="2" />)}
-        {S[low]!.end < 0 && <text x={xAt(low) - 12} y={yy(S[low]!.end) - 10} textAnchor="end" fontSize="11.5" fontWeight="800" fill="#c62828">{brl.format(S[low]!.end)}</text>}
-        {S.map((w, i) => <rect key={`h${i}`} x={L + i * bw} y={T} width={bw} height={H - B - T} fill="transparent" onMouseMove={(e) => { const r = box.current!.getBoundingClientRect(); setHover({ i, x: e.clientX - r.left, y: e.clientY - r.top }); }} />)}
-      </svg>
-      {hover && S[hover.i] && (
-        <div className="pointer-events-none absolute z-10 max-w-[320px] rounded-[10px] bg-stone-900 px-2.5 py-2 text-[12.5px] text-white" style={{ left: hover.x > (box.current?.clientWidth ?? 600) - 330 ? hover.x - 320 : hover.x + 14, top: hover.y - 30 }}>
-          <b className="block">semana de {ddmm(S[hover.i]!.from)}</b>
-          {S[hover.i]!.events.length ? S[hover.i]!.events.slice(0, 8).map((e) => <div key={e.id} className="flex justify-between gap-3"><span className="truncate">{ddmm(e.date)} · {e.label}</span><span>{e.amount > 0 ? "+" : "−"}{brl2.format(Math.abs(e.amount))}</span></div>) : <div>nada lançado</div>}
-          <div className="mt-1 flex justify-between gap-3 border-t border-stone-700 pt-1 font-bold"><span>Saldo previsto</span><span>{brl2.format(S[hover.i]!.end)}</span></div>
-          {sc && <div className="flex justify-between gap-3"><span>no cenário de vendas</span><span>{brl2.format(sc[hover.i]!)}</span></div>}
-        </div>
-      )}
-      <p className={`mt-2.5 rounded-xl px-3 py-2 text-[13px] ${firstNeg >= 0 ? "bg-red-50 text-red-900" : "bg-stone-50 text-stone-700"}`}>
-        {firstNeg >= 0
-          ? <><b>Atenção:</b> com o que está lançado, o saldo chega a <b>{brl.format(S[peak]!.end)}</b> na semana de {ddmm(S[peak]!.from)} e <b>fica negativo na semana de {ddmm(S[firstNeg]!.from)}</b> ({brl.format(S[firstNeg]!.end)}).</>
-          : <>O saldo previsto fica positivo nas próximas {S.length} semanas; o menor é {brl.format(S[low]!.end)} na semana de {ddmm(S[low]!.from)}.</>}
-        {sc && <> No <b className="text-[#1f6b4f]">cenário com vendas no ritmo do mês</b> ({brl.format(weeklySales)} por semana × margem de {Math.round(marginPercent!)}%), chega a <b>{brl.format(sc[sc.length - 1]!)}</b>.</>}
-        {" "}<Link href="/financeiro/fluxo-caixa" className="font-semibold text-[#9a4a22]">Abrir o fluxo de caixa ›</Link>
-      </p>
+      <div className="px-4 pt-2"><CashLegend scenarios={f.overdueReceivable > 0} /></div>
+      <div className="px-2 pt-1 sm:px-3">
+        <CashBalanceChart days={days} minimum={cash.minimum} height={300} scenarios={f.overdueReceivable > 0 ? { collect: sc.collect, none: sc.none } : null} ariaLabel={`Fluxo de caixa dos próximos ${n} dias`} />
+      </div>
+      <div className="mx-4 mt-1 grid grid-cols-2 gap-px overflow-hidden rounded-[8px] border border-[#eef1f4] bg-[#eef1f4] sm:grid-cols-4">
+        {([["Caixa agora", milBrl(cash.balance), CASH.ink], [`Entra em ${n} dias`, `+${milBrl(inflow)}`, CASH.green], [`Sai em ${n} dias`, `−${milBrl(outflow)}`, CASH.red], [`Saldo em ${ddmm(final.date)}`, milBrl(final.balance), CASH.ink]] as const).map(([l, v, c]) => (
+          <div key={l} className="bg-white px-3 py-2"><p className="text-[11.5px] text-stone-500">{l}</p><p className="text-[18px] font-semibold" style={{ color: c }}>{v}</p></div>
+        ))}
+      </div>
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-stone-100 px-4 py-2.5 text-[12.5px] text-stone-500">
+        <Link href="/financeiro/fluxo-caixa" className="font-semibold text-[#0a6ed1]">Abrir fluxo de caixa completo →</Link>
+        {f.overdueReceivable > 0 && <span>não conta {milBrl(f.overdueReceivable)} vencidos a receber</span>}
+      </div>
+    </div>
+  );
+}
+
+/** Vencidos a receber, do mais antigo ao mais novo, com dias de atraso. */
+function OverdueCard({ cash }: { cash: CashProp }) {
+  const f = cash.forecast;
+  if (!f) return null;
+  const today = todayIsoSp();
+  const late = (due: string) => Math.max(1, Math.round((Date.parse(`${today}T12:00:00Z`) - Date.parse(`${due.slice(0, 10)}T12:00:00Z`)) / 86_400_000));
+  const rows = [...f.overdueIn].sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+  return (
+    <div className={`${card} flex flex-col`}>
+      <div className="flex items-start justify-between gap-2 px-4 pt-3.5">
+        <div><h3 className="text-[15px] font-semibold">Vencido a receber</h3><p className="text-[13px] text-stone-500">do mais antigo para o mais novo</p></div>
+        {rows.length > 0 && <span className="whitespace-nowrap rounded-full bg-[#fff3e6] px-2 py-0.5 text-[12px] font-semibold text-[#b04f00]">{rows.length} · {milBrl(f.overdueReceivable)}</span>}
+      </div>
+      <div className="flex-1 px-4 pt-2">
+        {rows.length === 0 && <p className="py-6 text-center text-[13px] text-stone-500">Nenhum título vencido.</p>}
+        {rows.length > 0 && (
+          <table className="w-full text-[12.5px]">
+            <thead><tr className="border-b border-[#d9e1e8] bg-[#f7f9fb] text-left text-[11px] font-semibold text-[#556b82]"><th className="px-2 py-1.5">Cliente</th><th className="px-2 py-1.5">Atraso</th><th className="px-2 py-1.5 text-right">Valor</th></tr></thead>
+            <tbody>
+              {rows.slice(0, 8).map((l) => {
+                const d = late(l.dueDate);
+                return (
+                  <tr key={l.id} className="border-b border-[#eef1f4]">
+                    <td className="max-w-[160px] truncate px-2 py-2">{l.counterparty}</td>
+                    <td className="px-2 py-2"><span className={`rounded-full px-2 py-px text-[11px] font-semibold ${d > 7 ? "bg-[#fbe9e9] text-[#aa0808]" : "bg-[#fff3e6] text-[#b04f00]"}`}>{d} {d === 1 ? "dia" : "dias"}</span></td>
+                    <td className="px-2 py-2 text-right">{brl.format(l.amount)}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        )}
+        {rows.length > 8 && <p className="pt-1.5 text-[12px] text-stone-500">+ {rows.length - 8} títulos · {brl.format(rows.slice(8).reduce((s, l) => s + l.amount, 0))}</p>}
+      </div>
+      <div className="mt-3 flex items-center justify-between gap-2 border-t border-stone-100 px-4 py-2.5 text-[12.5px] text-stone-500">
+        <Link href="/financeiro/receber" className="font-semibold text-[#0a6ed1]">Cobrar vencidos →</Link>
+        {f.overduePayable > 0 && <span>a pagar vencido: <b className="text-[#aa0808]">{milBrl(f.overduePayable)}</b></span>}
+      </div>
+    </div>
+  );
+}
+
+/** Operacional: quanto tem, o que entra e o que sai até amanhã, e o saldo previsto amanhã à noite. */
+function CashToday({ cash }: { cash: CashProp }) {
+  const f = cash.forecast;
+  if (cash.balance === null || !f || f.days.length < 2) return null;
+  const tomorrow = f.days[1]!;
+  const inTomorrow = tomorrow.inflow;
+  const inCount = tomorrow.events.filter((e) => e.amount > 0).length;
+  const outUntil = f.days[0]!.outflow + tomorrow.outflow;
+  const outAll = outUntil + f.overduePayable;
+  const max = Math.max(1, cash.balance, inTomorrow, outAll);
+  const bar = (v: number, color: string) => <span className="h-3 rounded-[3px] bg-[#eef1f4]"><i className="block h-full rounded-[3px]" style={{ width: `${Math.max(v > 0 ? 1.5 : 0, (v / max) * 100)}%`, background: color }} /></span>;
+  return (
+    <div className={`${card} mt-3 grid gap-x-6 gap-y-3 p-4 lg:grid-cols-[minmax(0,260px)_1fr_auto] lg:items-center`}>
+      <div>
+        <h3 className="text-[15px] font-semibold">Caixa de hoje e amanhã</h3>
+        <p className="text-[13px] text-stone-500">para pagar e receber sem surpresa</p>
+        <p className="mt-2 text-[28px] font-semibold leading-none">{milBrl(cash.balance)} <small className="text-[12px] font-medium text-stone-500">saldo agora</small></p>
+      </div>
+      <div className="grid grid-cols-[110px_1fr_auto] items-center gap-x-3 gap-y-2 text-[12.5px]">
+        <span className="text-stone-500">entra amanhã</span>{bar(inTomorrow, CASH.green)}<b className="text-right text-[#256f3a]">+{brl.format(inTomorrow)}{inCount ? ` (${inCount})` : ""}</b>
+        <span className="text-stone-500">sai até amanhã</span>{bar(outUntil, CASH.red)}<b className="text-right text-[#aa0808]">−{brl.format(outUntil)}</b>
+        {f.overduePayable > 0 && <><span className="text-stone-500">contas vencidas</span>{bar(f.overduePayable, "#d97a7a")}<b className="text-right text-[#aa0808]">−{brl.format(f.overduePayable)}</b></>}
+      </div>
+      <div className="flex flex-wrap items-center gap-3 lg:flex-col lg:items-end">
+        <p className="text-[12.5px] text-stone-500">saldo previsto amanhã à noite <b className="block text-[18px] text-[#1d2d3e] lg:text-right">{milBrl(tomorrow.balance - f.overduePayable)}</b></p>
+        <Link href="/financeiro/fluxo-caixa" className="rounded-[7px] border border-[#d9e1e8] px-3 py-1.5 text-[12.5px] font-semibold text-[#0a6ed1] hover:bg-[#f5f9fe]">Abrir fluxo de caixa →</Link>
+      </div>
     </div>
   );
 }
