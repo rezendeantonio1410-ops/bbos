@@ -181,6 +181,11 @@ test("orders screen exposes explicit shipment and completion actions", () => {
   assert.match(page, /Confirmar retirada e concluir/);
   assert.match(page, /Confirmar entrega e concluir/);
   assert.match(page, /const canFinalizeDelivery/);
+  // Vendedor (sem expedição) marca "Entregue ao cliente" direto do pedido
+  // faturado com NF-e autorizada, fora do Melhor Envio.
+  assert.match(page, /const sellerDirectDelivery =\s*!canOperate &&\s*!isPickup &&\s*order\.shippingProvider !== "MELHOR_ENVIO" &&\s*\["INVOICED", "READY_TO_SHIP"\]\.includes\(order\.status\) &&\s*fulfillment\?\.fiscalStatus === "AUTHORIZED"/);
+  assert.match(page, /sellerDirectDelivery \|\|/);
+  assert.match(page, /"Entregue ao cliente"/);
   assert.match(page, /const canReconcileDeliveredException/);
   assert.match(page, /Confirmar entrega e encerrar pendência/);
   assert.match(page, /overflow-y-auto overscroll-contain/);
