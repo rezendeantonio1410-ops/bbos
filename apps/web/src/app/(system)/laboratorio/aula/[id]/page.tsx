@@ -224,15 +224,24 @@ function LobbyScreen({ data, big, onStart }: { data: Live; big: boolean; onStart
   const [i, setI] = useState(0);
   useEffect(() => { const t = setInterval(() => setI((v) => (v + 1) % LOBBY_SLIDES.length), 12000); return () => clearInterval(t); }, []);
   const slide = LOBBY_SLIDES[i]!;
+  const qrCenter = i === 0;
   // A faixa de baixo ocupa 96 de 1080 px do slide; a barra ao vivo é desenhada por cima dela.
   return (
-    <div className={big ? "flex h-full w-full items-center justify-center gap-[2vw] px-[2vw]" : ""}>
-      <div className={`relative overflow-hidden ${big ? "min-w-0 flex-1 max-w-[calc((100vh-90px)*16/9)]" : "rounded-2xl border border-stone-200"}`} style={{ containerType: "inline-size" }}>
+    <div className={big ? "mx-auto w-full max-w-[calc(100vh*16/9)]" : ""}>
+      <div className={`relative overflow-hidden ${big ? "" : "rounded-2xl border border-stone-200"}`} style={{ containerType: "inline-size" }}>
         <img src={slide.src} alt={slide.alt} className="block aspect-video w-full object-cover" />
+        {qrCenter && data.qrCodeDataUrl && (
+          // Primeira tela: QR grande no centro, entre as fotos, para ler do fundo da sala.
+          <div className="absolute left-1/2 top-[43%] flex -translate-x-1/2 -translate-y-1/2 flex-col items-center rounded-[1.2cqw] text-center shadow-2xl" style={{ background: "#ffffff", padding: "1.1cqw 1.1cqw .9cqw" }}>
+            <img src={data.qrCodeDataUrl} alt="QR da aula" style={{ width: "15.5cqw", height: "15.5cqw" }} />
+            <b className="text-[#1d2d3e]" style={{ fontSize: "1.45cqw", marginTop: ".5cqw" }}>📱 Aponte a câmera</b>
+            <span className="text-[#556b82]" style={{ fontSize: "1cqw" }}>e entre na aula</span>
+          </div>
+        )}
         <div className="absolute inset-x-0 bottom-0 flex items-center" style={{ background: "#ffffff", height: "5cqw", gap: "1.15cqw", padding: "0 2.1cqw", borderTop: "1px solid #eee" }}>
-          {!big && data.qrCodeDataUrl && <img src={data.qrCodeDataUrl} alt="QR da aula" style={{ width: "3.75cqw", height: "3.75cqw" }} />}
+          {!qrCenter && data.qrCodeDataUrl && <img src={data.qrCodeDataUrl} alt="QR da aula" style={{ width: "3.75cqw", height: "3.75cqw" }} />}
           <div className="min-w-0 flex-1 leading-tight" style={{ fontSize: "1.15cqw" }}>
-            <p>{big ? "Ou entre em" : "Aponte a câmera ou entre em"} <b className="text-[#0a6ed1]">{data.publicUrl.replace(/^https?:\/\//, "")}</b></p>
+            <p>{qrCenter ? "Ou entre em" : "Aponte a câmera ou entre em"} <b className="text-[#0a6ed1]">{data.publicUrl.replace(/^https?:\/\//, "")}</b></p>
             <p className="text-stone-500" style={{ fontSize: "0.95cqw" }}>Confira seu kit: {data.coffees.length} cafés moídos, filtros drip, copinhos e sachês</p>
           </div>
           <div className="flex" style={{ gap: "0.5cqw" }}>{LOBBY_SLIDES.map((s, j) => <button key={s.src} type="button" onClick={() => setI(j)} aria-label={`Tela ${j + 1}`} className="rounded-full" style={{ width: "0.7cqw", height: "0.7cqw", background: j === i ? "#1d2d3e" : "#d6d0c6" }} />)}</div>
@@ -240,15 +249,6 @@ function LobbyScreen({ data, big, onStart }: { data: Live; big: boolean; onStart
           {onStart && <button type="button" onClick={onStart} className="whitespace-nowrap rounded-xl font-bold text-white" style={{ background: "#0b3d2e", fontSize: "1.15cqw", padding: "0.6cqw 1.4cqw" }}>Começar a aula ›</button>}
         </div>
       </div>
-      {big && data.qrCodeDataUrl && (
-        // QR grande numa coluna própria: dá para ler do fundo da sala e não cobre o slide.
-        <aside className="flex w-[22vw] shrink-0 flex-col items-center rounded-[1.4vw] text-center" style={{ background: "#ffffff", border: "1px solid #d9e1e8", padding: "1.6vw 1.4vw" }}>
-          <p className="font-bold uppercase text-[#e76500]" style={{ fontSize: "1vw", letterSpacing: ".14em" }}>Entre na aula</p>
-          <img src={data.qrCodeDataUrl} alt="QR da aula" className="mt-[.8vw] w-full" style={{ aspectRatio: "1 / 1" }} />
-          <b className="mt-[.8vw] text-[#1d2d3e]" style={{ fontSize: "1.7vw", lineHeight: 1.2 }}>📱 Aponte a câmera do celular</b>
-          <span className="mt-[.6vw] text-[#556b82]" style={{ fontSize: "1.05vw" }}>{data.participants} {data.participants === 1 ? "pessoa já entrou" : "pessoas já entraram"}</span>
-        </aside>
-      )}
       {!big && (
         <div className="mt-3 flex flex-wrap items-start gap-4">
           <button onClick={() => void navigator.clipboard?.writeText(data.publicUrl)} className="rounded-xl border border-stone-200 px-3 py-2 text-sm font-bold">Copiar link para o chat</button>
