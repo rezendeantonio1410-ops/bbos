@@ -38,7 +38,7 @@ export default function AulasPage() {
       <h1 className="mt-1 flex items-center gap-2 text-2xl font-bold text-[#1d2d3e]"><GraduationCap size={24} /> Aula de apreciação</h1>
       <p className="mt-1 max-w-2xl text-sm text-stone-600">Você conduz etapa por etapa: copinhos dos 5 gostos, juntando gostos, cheiro do pó, cheiro da xícara, sabor, acidez, doçura, corpo, o que fica, gostou?, como eu tomaria e qual levaria. A turma entra pelo celular com um link ou QR, sem cadastro, e cada pessoa recebe o relatório da aula no final.</p>
 
-      <section className="mt-5 rounded-2xl border border-stone-200 bg-white p-4">
+      <section className="mt-5 rounded-2xl border border-stone-200 bg-[#fff] p-4">
         <h2 className="font-bold">Nova aula</h2>
         <div className="mt-3 flex flex-wrap items-end gap-3">
           <label className="min-w-[260px] flex-1 text-sm font-semibold">Nome da aula<input value={title} onChange={(e) => setTitle(e.target.value)} className="mt-1 w-full rounded-xl border border-stone-200 p-2.5 font-normal" /></label>
@@ -55,7 +55,7 @@ export default function AulasPage() {
         {error && <p className="mt-2 rounded-xl bg-red-50 p-2 text-sm text-red-700">{error}</p>}
       </section>
 
-      <section className="mt-5 overflow-hidden rounded-2xl border border-stone-200 bg-white">
+      <section className="mt-5 overflow-hidden rounded-2xl border border-stone-200 bg-[#fff]">
         <table className="w-full text-sm">
           <thead className="bg-stone-50 text-left text-[12px] uppercase tracking-wide text-stone-500"><tr><th className="px-4 py-2">Aula</th><th className="px-4 py-2">Cafés</th><th className="px-4 py-2 text-right">Pessoas</th><th className="px-4 py-2">Etapa</th><th className="px-4 py-2" /></tr></thead>
           <tbody>

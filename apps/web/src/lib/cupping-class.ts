@@ -289,7 +289,7 @@ export const FAMILY_LABEL: Record<string, string> = {
 };
 
 const ALL_NOTES = [...AROMA_NOTES, ...NOTE_ACIDS, ...ACID_TYPES, ...FINAL_NOTES, ...SWEET_NOTES, ...BODY_TEXTURES];
-export const noteOf = (key: string) => ALL_NOTES.find((n) => n.key === key) ?? { key, label: key };
+export const noteOf = (key: string) => ALL_NOTES.find((n) => n.key === key) ?? { key, label: (key.charAt(0).toUpperCase() + key.slice(1)).replace(/-/g, " ") };
 
 /* ---------- Introdução: como o sabor funciona (para leigos) ---------- */
 

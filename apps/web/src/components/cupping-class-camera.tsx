@@ -50,7 +50,7 @@ export function CameraBubble({ host }: { host?: string }) {
     return (
       <div className="fixed bottom-4 left-4 z-[1001] flex items-center gap-2 opacity-30 transition hover:opacity-100">
         <button onClick={() => void start()} className="inline-flex items-center gap-1.5 rounded-xl bg-white/90 px-3 py-2 text-sm font-bold shadow"><Camera size={16} />Ligar câmera</button>
-        {error && <span className="rounded-lg bg-white px-2 py-1 text-xs text-[#aa0808] shadow">{error}</span>}
+        {error && <span className="rounded-lg bg-[#fff] px-2 py-1 text-xs text-[#aa0808] shadow">{error}</span>}
       </div>
     );
   }
@@ -65,11 +65,11 @@ export function CameraBubble({ host }: { host?: string }) {
         </div>
       </div>
       <div className="absolute -top-11 right-0 flex gap-1 opacity-0 transition group-hover:opacity-100">
-        {(["s", "m", "l"] as const).map((s) => <button key={s} onClick={() => set({ size: s })} className={`rounded-lg px-2 py-1 text-xs font-bold shadow ${prefs.size === s ? "bg-[#1d2d3e] text-white" : "bg-white"}`}>{s === "s" ? "P" : s === "m" ? "M" : "G"}</button>)}
-        <button onClick={() => set({ round: !prefs.round })} className="rounded-lg bg-white px-2 py-1 text-xs font-bold shadow">{prefs.round ? "▢" : "◯"}</button>
-        <button onClick={() => set({ left: !prefs.left })} className="rounded-lg bg-white px-2 py-1 text-xs font-bold shadow">⇄</button>
-        <button onClick={() => set({ who: prefs.who === 0 ? 1 : 0 })} className="rounded-lg bg-white px-2 py-1 text-xs font-bold shadow">{prefs.who === 0 ? "Maikon" : "José"}</button>
-        <button onClick={stop} className="rounded-lg bg-white px-2 py-1 shadow" aria-label="Desligar câmera"><CameraOff size={14} /></button>
+        {(["s", "m", "l"] as const).map((s) => <button key={s} onClick={() => set({ size: s })} className={`rounded-lg px-2 py-1 text-xs font-bold shadow ${prefs.size === s ? "bg-[#1d2d3e] text-white" : "bg-[#fff]"}`}>{s === "s" ? "P" : s === "m" ? "M" : "G"}</button>)}
+        <button onClick={() => set({ round: !prefs.round })} className="rounded-lg bg-[#fff] px-2 py-1 text-xs font-bold shadow">{prefs.round ? "▢" : "◯"}</button>
+        <button onClick={() => set({ left: !prefs.left })} className="rounded-lg bg-[#fff] px-2 py-1 text-xs font-bold shadow">⇄</button>
+        <button onClick={() => set({ who: prefs.who === 0 ? 1 : 0 })} className="rounded-lg bg-[#fff] px-2 py-1 text-xs font-bold shadow">{prefs.who === 0 ? "Maikon" : "José"}</button>
+        <button onClick={stop} className="rounded-lg bg-[#fff] px-2 py-1 shadow" aria-label="Desligar câmera"><CameraOff size={14} /></button>
       </div>
     </div>
   );

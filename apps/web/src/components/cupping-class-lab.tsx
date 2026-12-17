@@ -44,7 +44,7 @@ export function TasteLab({ storeKey }: { storeKey: string }) {
   };
   const toggle = (n: number) => setPick((p) => (p.includes(n) ? p.filter((x) => x !== n) : [...p, n].slice(-2)));
   const btn = "mt-3 block w-full rounded-2xl bg-[#1d2d3e] p-3.5 text-base font-bold text-white disabled:opacity-35";
-  const btn2 = "mt-2 block w-full rounded-2xl border border-[#d9d4cc] bg-white p-3.5 text-base font-bold";
+  const btn2 = "mt-2 block w-full rounded-2xl border border-[#d9d4cc] bg-[#fff] p-3.5 text-base font-bold";
   const m = mix ? LAB_MIXES[mix]! : null;
 
   return (
@@ -54,7 +54,7 @@ export function TasteLab({ storeKey }: { storeKey: string }) {
           <p className="text-[11px] font-extrabold uppercase tracking-[.12em] text-[#e76500]">Exercício · laboratório dos gostos</p>
           <h2 className="mt-1 text-xl font-bold">Misture dois copinhos</h2>
           <p className="mt-1 text-sm text-stone-500">Descubra o que acontece quando os gostos se encontram.</p>
-          <div className="mt-3 rounded-2xl bg-white p-3">
+          <div className="mt-3 rounded-2xl bg-[#fff] p-3">
             <b>{done.length} de {TOTAL} misturas feitas</b>
             <div className="mt-2 h-2 overflow-hidden rounded-full bg-[#ece6dc]"><i className="block h-full bg-[#e76500]" style={{ width: `${(done.length / TOTAL) * 100}%` }} /></div>
             {done.length > 0 && <div className="mt-2 flex flex-wrap gap-1.5">{done.map((d) => <span key={d} className="rounded-full bg-[#eef7f0] px-2.5 py-1 text-xs font-bold text-[#256f3a]">{d.split("-").map((n) => cup(+n).emoji).join(" + ")} ✓</span>)}</div>}
@@ -70,7 +70,7 @@ export function TasteLab({ storeKey }: { storeKey: string }) {
           <h2 className="mt-1 text-xl font-bold">Escolha 2 copinhos</h2>
           <div className="mt-3 grid grid-cols-2 gap-2.5">
             {CUPS.map((c) => (
-              <button key={c.n} onClick={() => toggle(c.n)} className={`relative rounded-2xl border-2 bg-white p-3 text-left ${pick.includes(c.n) ? "border-[#e76500] bg-[#fff6ee]" : "border-[#e6e0d6]"}`}>
+              <button key={c.n} onClick={() => toggle(c.n)} className={`relative rounded-2xl border-2 bg-[#fff] p-3 text-left ${pick.includes(c.n) ? "border-[#e76500] bg-[#fff6ee]" : "border-[#e6e0d6]"}`}>
                 <span className="absolute right-2.5 top-2 text-xs font-extrabold text-stone-400">{c.n}</span>
                 <span className="text-3xl">{c.emoji}</span>
                 <b className="mt-1 block">{TASTE[c.taste]}</b>
@@ -78,7 +78,7 @@ export function TasteLab({ storeKey }: { storeKey: string }) {
               </button>
             ))}
           </div>
-          {pick.length === 2 && <p className="mt-3 rounded-2xl bg-white p-3 text-center"><span className="text-3xl">{cup(pick[0]!).emoji} + {cup(pick[1]!).emoji}</span><b className="block">{TASTE[cup(pick[0]!).taste]} + {TASTE[cup(pick[1]!).taste]}</b>{done.includes(keyOf(pick[0]!, pick[1]!)) && <small className="text-stone-500">Você já fez essa. Pode repetir!</small>}</p>}
+          {pick.length === 2 && <p className="mt-3 rounded-2xl bg-[#fff] p-3 text-center"><span className="text-3xl">{cup(pick[0]!).emoji} + {cup(pick[1]!).emoji}</span><b className="block">{TASTE[cup(pick[0]!).taste]} + {TASTE[cup(pick[1]!).taste]}</b>{done.includes(keyOf(pick[0]!, pick[1]!)) && <small className="text-stone-500">Você já fez essa. Pode repetir!</small>}</p>}
           <button className={btn} disabled={pick.length < 2} onClick={() => { setMix(keyOf(pick[0]!, pick[1]!)); setAnswer(null); setScreen("how"); }}>Misturar</button>
           <button className={btn2} onClick={() => setScreen("home")}>Voltar</button>
         </>
@@ -88,7 +88,7 @@ export function TasteLab({ storeKey }: { storeKey: string }) {
         <>
           <p className="text-[11px] font-extrabold uppercase tracking-[.12em] text-[#e76500]">Exercício · passo 2 de 3</p>
           <h2 className="mt-1 text-xl font-bold">Como misturar</h2>
-          <div className="mt-3 rounded-2xl bg-white p-4">
+          <div className="mt-3 rounded-2xl bg-[#fff] p-4">
             <p className="text-center text-4xl">{cup(m.add).emoji} <span className="text-2xl text-stone-300">→</span> {cup(m.base).emoji}</p>
             {[<>Prove um golinho do <b>copinho {m.base}</b> ({TASTE[cup(m.base).taste]!.toLowerCase()}) sozinho. Guarde o gosto na memória.</>,
               <>Despeje <b>umas gotas do copinho {m.add}</b> ({TASTE[cup(m.add).taste]!.toLowerCase()}) dentro do copinho {m.base}. Pouquinho mesmo.</>,
@@ -106,7 +106,7 @@ export function TasteLab({ storeKey }: { storeKey: string }) {
           <p className="text-[11px] font-extrabold uppercase tracking-[.12em] text-[#e76500]">Exercício · passo 3 de 3</p>
           <h2 className="mt-1 text-xl font-bold">{m.question}</h2>
           <p className="text-sm text-stone-500">Não existe certo ou errado: marque o que você sentiu.</p>
-          {m.options.map((o, i) => <button key={o} onClick={() => setAnswer(i)} className={`mt-2 block w-full rounded-2xl border-2 bg-white p-3 text-left ${answer === i ? "border-[#e76500] bg-[#fff6ee]" : "border-[#e6e0d6]"}`}>{o}</button>)}
+          {m.options.map((o, i) => <button key={o} onClick={() => setAnswer(i)} className={`mt-2 block w-full rounded-2xl border-2 bg-[#fff] p-3 text-left ${answer === i ? "border-[#e76500] bg-[#fff6ee]" : "border-[#e6e0d6]"}`}>{o}</button>)}
           <button className={btn} disabled={answer === null} onClick={() => finish(mix)}>Ver o que acontece</button>
         </>
       )}
@@ -116,10 +116,10 @@ export function TasteLab({ storeKey }: { storeKey: string }) {
           <p className="text-[11px] font-extrabold uppercase tracking-[.12em] text-[#e76500]">{cup(m.add).emoji} + {cup(m.base).emoji} · resultado</p>
           <h2 className="mt-1 text-xl font-bold">{m.result}</h2>
           <div className={`mt-3 rounded-2xl p-3 ${answer === 0 ? "bg-[#eef7f0]" : "bg-[#fff4d6]"}`}>
-            <span className="inline-block rounded-full bg-white px-2.5 py-0.5 text-xs font-bold">Você marcou: {m.options[answer]}</span>
+            <span className="inline-block rounded-full bg-[#fff] px-2.5 py-0.5 text-xs font-bold">Você marcou: {m.options[answer]}</span>
             <p className="mt-1.5 text-sm">{answer === 0 ? <><b>Isso mesmo!</b> É o que a maioria das pessoas sente.</> : <><b>Normal sentir diferente.</b> Cada língua tem sua sensibilidade, e a quantidade da mistura muda o efeito.</>}</p>
           </div>
-          <div className="mt-3 rounded-2xl bg-white p-3">
+          <div className="mt-3 rounded-2xl bg-[#fff] p-3">
             <b>Por que acontece</b>
             <p className="mt-1 text-sm text-stone-600">{m.why}</p>
             <p className="mt-2 rounded-xl bg-[#faf7f2] p-2.5 text-sm">🍳 <b>Na cozinha:</b> {m.kitchen}</p>

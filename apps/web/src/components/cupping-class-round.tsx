@@ -59,7 +59,7 @@ export function GuidedRound({ round, coffees, answered, participants }: { round:
   const acids = NOTE_ACIDS.filter((a) => a.key !== "nao-senti");
 
   return (
-    <div className="relative bg-white text-[#1d2d3e]" style={{ containerType: "inline-size" }}>
+    <div className="relative bg-[#fff] text-[#1d2d3e]" style={{ containerType: "inline-size" }}>
       <div style={{ padding: "1.2cqw 1.6cqw 1.6cqw" }}>
         <div className="flex flex-wrap items-center justify-between" style={{ gap: "1cqw" }}>
           <div className="flex flex-wrap" style={{ gap: ".5cqw" }}>
@@ -179,7 +179,7 @@ export function GuidedRound({ round, coffees, answered, participants }: { round:
         <div className="flex items-center justify-between" style={{ marginTop: "1.4cqw" }}>
           <p className="rounded-[1cqw] bg-[#1d2d3e] text-white" style={{ fontSize: "1.15cqw", padding: ".7cqw 1.2cqw" }}>📱 <b className="text-[#ffd27a]">No celular:</b> marque o que sentiu em cada café · {answered} de {participants} já marcaram</p>
           <div className="flex" style={{ gap: ".5cqw" }}>
-            <button type="button" disabled={step === 0} onClick={() => setStep(step - 1)} className="rounded-[.8cqw] border border-stone-300 bg-white font-bold disabled:opacity-40" style={{ fontSize: "1.1cqw", padding: ".6cqw 1.2cqw" }}>‹ Voltar</button>
+            <button type="button" disabled={step === 0} onClick={() => setStep(step - 1)} className="rounded-[.8cqw] border border-stone-300 bg-[#fff] font-bold disabled:opacity-40" style={{ fontSize: "1.1cqw", padding: ".6cqw 1.2cqw" }}>‹ Voltar</button>
             <button type="button" disabled={step === STEP_NAMES.length - 1} onClick={() => setStep(step + 1)} className="rounded-[.8cqw] bg-[#e76500] font-bold text-white disabled:opacity-40" style={{ fontSize: "1.1cqw", padding: ".6cqw 1.2cqw" }}>Próximo passo ›</button>
           </div>
         </div>

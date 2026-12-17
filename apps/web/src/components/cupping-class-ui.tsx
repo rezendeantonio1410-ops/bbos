@@ -37,7 +37,7 @@ export function NoteChip({ noteKey, selected, onClick, color }: { noteKey: strin
     <Tag
       type={onClick ? "button" : undefined}
       onClick={onClick}
-      className={`inline-flex items-center gap-1.5 rounded-full border py-1 pl-1 pr-3 text-[13px] transition ${selected ? "border-transparent text-white" : "border-stone-200 bg-white text-stone-800"}`}
+      className={`inline-flex items-center gap-1.5 rounded-full border py-1 pl-1 pr-3 text-[13px] transition ${selected ? "border-transparent text-white" : "border-stone-200 bg-[#fff] text-stone-800"}`}
       style={selected ? { background: color ?? "#1d2d3e" } : undefined}
       aria-pressed={onClick ? Boolean(selected) : undefined}
     >
