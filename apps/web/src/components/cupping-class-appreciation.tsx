@@ -35,7 +35,7 @@ export function KitChecklist({ coffees, big }: { coffees: Array<{ code: string; 
         {KIT_ITEMS.map((item) => {
           const on = checked.includes(item.key);
           return (
-            <button key={item.key} type="button" disabled={big} onClick={() => toggle(item.key)} aria-pressed={on} className={`flex w-full items-center gap-3 rounded-xl text-left ${big ? "bg-white p-4 text-2xl" : `border p-2.5 text-[14px] ${on ? "border-[#256f3a] bg-[#eef7f0]" : "border-stone-200 bg-white"}`}`}>
+            <button key={item.key} type="button" disabled={big} onClick={() => toggle(item.key)} aria-pressed={on} className={`flex w-full items-center gap-3 rounded-xl text-left ${big ? "bg-[#fff] p-4 text-2xl" : `border p-2.5 text-[14px] ${on ? "border-[#256f3a] bg-[#eef7f0]" : "border-stone-200 bg-[#fff]"}`}`}>
               <span className={big ? "text-4xl" : "text-xl"}>{item.emoji}</span>
               <span className="flex-1">{item.label}</span>
               {!big && <span className={`grid h-6 w-6 place-items-center rounded-full text-[13px] font-bold ${on ? "bg-[#256f3a] text-white" : "border border-stone-300"}`}>{on ? "✓" : ""}</span>}
@@ -45,7 +45,7 @@ export function KitChecklist({ coffees, big }: { coffees: Array<{ code: string; 
       </div>
       <div className={cx(big, "mt-3 grid grid-cols-4 gap-1.5", "mt-6 grid grid-cols-4 gap-4")}>
         {CUPS.map((cup) => (
-          <div key={cup.n} className={`rounded-xl bg-white text-center ${big ? "p-4" : "p-1.5"}`}>
+          <div key={cup.n} className={`rounded-xl bg-[#fff] text-center ${big ? "p-4" : "p-1.5"}`}>
             <span className={`mx-auto grid place-items-center rounded-full font-extrabold text-white ${big ? "h-14 w-14 text-2xl" : "h-7 w-7 text-[13px]"}`} style={{ background: cup.color }}>{cup.n}</span>
             <span className={`mt-1 block leading-tight text-stone-700 ${big ? "text-xl" : "text-[10.5px]"}`}>{cup.label}</span>
           </div>
@@ -119,7 +119,7 @@ export function TastesInput({ value, onChange }: { value: TastesAnswer; onChange
         <div className="mt-2 grid grid-cols-4 gap-1.5">
           {CUPS.map((cup) => {
             const on = value.favorite === cup.taste;
-            return <button key={cup.taste} type="button" onClick={() => onChange({ ...value, favorite: cup.taste })} aria-pressed={on} className={`rounded-xl p-2 text-[12.5px] font-bold ${on ? "text-white" : "bg-white text-[#5c3300]"}`} style={on ? { background: ORANGE } : undefined}><span className="block text-xl">{cup.emoji}</span>{TASTE_LABEL[cup.taste]}</button>;
+            return <button key={cup.taste} type="button" onClick={() => onChange({ ...value, favorite: cup.taste })} aria-pressed={on} className={`rounded-xl p-2 text-[12.5px] font-bold ${on ? "text-white" : "bg-[#fff] text-[#5c3300]"}`} style={on ? { background: ORANGE } : undefined}><span className="block text-xl">{cup.emoji}</span>{TASTE_LABEL[cup.taste]}</button>;
           })}
         </div>
       </div>
@@ -292,7 +292,7 @@ export function HowtoInput({ codes, label, value, onChange }: { codes: string[];
                 <div className="mt-1 flex flex-wrap gap-1.5">
                   {g.options.map((o) => {
                     const on = mine[g.key]?.includes(o.key);
-                    return <button key={o.key} type="button" onClick={() => toggle(g.key, o.key)} aria-pressed={on} className={`rounded-full border px-3 py-1.5 text-[13px] ${on ? "border-transparent text-white" : "border-stone-200 bg-white"}`} style={on ? { background: coffeeColor(code) } : undefined}>{o.emoji} {o.label}</button>;
+                    return <button key={o.key} type="button" onClick={() => toggle(g.key, o.key)} aria-pressed={on} className={`rounded-full border px-3 py-1.5 text-[13px] ${on ? "border-transparent text-white" : "border-stone-200 bg-[#fff]"}`} style={on ? { background: coffeeColor(code) } : undefined}>{o.emoji} {o.label}</button>;
                   })}
                 </div>
               </div>
@@ -314,7 +314,7 @@ export function HowtoResult({ agg, label, big }: { agg: HowtoAgg; label: (code: 
             {(["when", "how", "pairs"] as const).map((group) => {
               const top = c[group][0];
               const o = top?.count ? howtoLabel(top.key) : null;
-              return o ? <span key={group} className={`rounded-full bg-white ${big ? "px-4 py-1.5" : "px-2.5 py-1"}`}>{o.emoji} {o.label} <b>{top!.pct}%</b></span> : null;
+              return o ? <span key={group} className={`rounded-full bg-[#fff] ${big ? "px-4 py-1.5" : "px-2.5 py-1"}`}>{o.emoji} {o.label} <b>{top!.pct}%</b></span> : null;
             })}
           </div>
         </div>

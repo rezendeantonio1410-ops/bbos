@@ -13,6 +13,9 @@ export type Feed = {
 };
 
 const MAX_FLOATING = 15;
+/** Quanto tempo cada mensagem fica no telão (a pergunta fica mais, para o José ver). */
+const MESSAGE_MS = 40_000;
+const QUESTION_MS = 90_000;
 const BLUE = "#0a6ed1";
 const RIBBONS = ["#e76500", "#5899DA", "#19A979", "#BF399E", "#f2c94c", "#1d2d3e"];
 
@@ -36,6 +39,9 @@ export function TelaoFeed({ feed, onHide }: { feed: Feed | undefined; onHide?: (
   const lastBurst = useRef(0);
   const [floating, setFloating] = useState<Floating[]>([]);
   const [ribbons, setRibbons] = useState<Ribbon[]>([]);
+  const firstSeen = useRef(new Map<number, number>());
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => { const t = setInterval(() => setNow(Date.now()), 3000); return () => clearInterval(t); }, []);
 
   useEffect(() => {
     if (!feed) return;
@@ -65,7 +71,9 @@ export function TelaoFeed({ feed, onHide }: { feed: Feed | undefined; onHide?: (
   }, [feed]);
 
   const top = (feed?.counts ?? []).slice(0, 3);
-  const messages = (feed?.messages ?? []).slice(-4);
+  // Conta o tempo a partir de quando o telão viu a mensagem (o relógio do servidor pode ser outro).
+  (feed?.messages ?? []).forEach((m) => { if (!firstSeen.current.has(m.id)) firstSeen.current.set(m.id, Date.now()); });
+  const messages = (feed?.messages ?? []).filter((m) => now - (firstSeen.current.get(m.id) ?? now) < (m.question ? QUESTION_MS : MESSAGE_MS)).slice(-4);
 
   return (
     <div className="pointer-events-none fixed inset-0 z-[1002] overflow-hidden" aria-live="polite">

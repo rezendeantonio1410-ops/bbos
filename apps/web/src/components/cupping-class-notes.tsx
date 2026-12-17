@@ -72,7 +72,7 @@ export function NotesInput({ round, codes, label, value, onChange }: { round: nu
           </div>
         );
       })}
-      <p className="mt-4 rounded-2xl border border-[#ece5da] bg-white p-3 text-[13.5px] text-stone-600">Sem nota, sem certo ou errado. É o que <b className="text-[#1d2d3e]">você</b> sentiu.</p>
+      <p className="mt-4 rounded-2xl border border-[#ece5da] bg-[#fff] p-3 text-[13.5px] text-stone-600">Sem nota, sem certo ou errado. É o que <b className="text-[#1d2d3e]">você</b> sentiu.</p>
       {next && <button type="button" onClick={() => { setActive(next); window.scrollTo({ top: 0, behavior: "smooth" }); }} className="mt-4 w-full rounded-2xl p-4 text-base font-bold text-white" style={{ background: "#0b3d2e" }}>Ir para o café {next} ›</button>}
     </section>
   );
@@ -83,7 +83,7 @@ export function NotesResult({ agg, label, big, mine }: { agg: NotesAgg; label: (
   return (
     <div className={`grid gap-3 ${big ? "grid-cols-2" : "sm:grid-cols-2"}`}>
       {agg.coffees.map((c) => (
-        <div key={c.code} className={`rounded-2xl border border-stone-200 bg-white ${big ? "p-6" : "p-3"}`}>
+        <div key={c.code} className={`rounded-2xl border border-stone-200 bg-[#fff] ${big ? "p-6" : "p-3"}`}>
           <div className={`flex items-center gap-2 font-bold ${big ? "text-3xl" : "text-[15px]"}`}><CodeBadge code={c.code} size={big ? 52 : 30} />{label(c.code)}<span className={`ml-auto font-normal text-stone-500 ${big ? "text-xl" : "text-xs"}`}>{c.n} anotaram</span></div>
           {NOTE_GROUPS.map((g) => (
             <div key={g.key} className={big ? "mt-4" : "mt-2"}>

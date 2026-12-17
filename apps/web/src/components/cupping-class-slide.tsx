@@ -51,7 +51,7 @@ export function ClickableSlide({ src, alt, spots }: { src: string; alt: string; 
       )))}
       {spot && (
         <div className="absolute inset-0 flex items-center justify-center" style={{ background: "rgba(11,32,36,.55)" }} onClick={(e) => { if (e.target === e.currentTarget) setOpen(null); }}>
-          <div className="overflow-auto bg-white text-[#0b2024]" style={{ width: "58cqw", maxHeight: "88%", borderRadius: "2cqw", padding: "2.4cqw 3cqw", borderTop: `0.8cqw solid ${spot.color}`, boxShadow: "0 2cqw 5cqw rgba(0,0,0,.35)" }}>
+          <div className="overflow-auto bg-[#fff] text-[#0b2024]" style={{ width: "58cqw", maxHeight: "88%", borderRadius: "2cqw", padding: "2.4cqw 3cqw", borderTop: `0.8cqw solid ${spot.color}`, boxShadow: "0 2cqw 5cqw rgba(0,0,0,.35)" }}>
             <h3 className="font-bold leading-tight" style={{ fontSize: "2.8cqw" }}>{spot.title}</h3>
             <p className="text-[#5d6a6c]" style={{ fontSize: "1.6cqw", margin: ".5cqw 0 1cqw" }}>{spot.summary}</p>
             <ul className="list-disc" style={{ paddingLeft: "2cqw" }}>

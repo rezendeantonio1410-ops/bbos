@@ -100,7 +100,7 @@ function Relatorio() {
       <style>{"@media print { @page { size: A4; margin: 10mm } html, body, .relatorio { background: #fff !important; -webkit-print-color-adjust: exact; print-color-adjust: exact } .no-print { display: none !important } .page { box-shadow: none !important; margin: 0 !important; } .keep { break-inside: avoid } .newpage { break-before: page } .radar svg { max-width: 200px !important } .p1 header { padding-top: 12px } }"}</style>
       <div className="no-print mx-auto mb-3 flex max-w-[820px] gap-2 px-3">
         <button onClick={() => window.print()} className="flex-1 rounded-xl bg-[#1d2d3e] p-3 text-sm font-bold text-white">Salvar em PDF</button>
-        <button onClick={() => void share()} className="flex-1 rounded-xl border border-stone-300 bg-white p-3 text-sm font-bold">Compartilhar</button>
+        <button onClick={() => void share()} className="flex-1 rounded-xl border border-stone-300 bg-[#fff] p-3 text-sm font-bold">Compartilhar</button>
       </div>
 
       {/* ---------- Página 1: visão geral ---------- */}

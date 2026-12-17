@@ -27,8 +27,10 @@ export type ProfileMatch = {
 const LIMIT: Record<NoteGroupKey, number> = { flavor: 3, acidity: 2, aftertaste: 3 };
 const GROUP_TITLE: Record<NoteGroupKey, string> = { flavor: "Sabor", acidity: "Acidez", aftertaste: "Final" };
 const options = (group: NoteGroupKey) => NOTE_GROUPS.find((g) => g.key === group)!.notes.filter((n) => n.key !== "nao-senti");
-const noteIn = (group: NoteGroupKey, key: string): Descriptor => options(group).find((n) => n.key === key) ?? { key, label: key };
-/** Branco fixo: o tema do sistema troca a classe bg-white por cinza. */
+const anyNote = (key: string) => NOTE_GROUPS.flatMap((g) => g.notes).find((n) => n.key === key);
+const prettyKey = (key: string) => { const t = key.replace(/-/g, " "); return t.charAt(0).toUpperCase() + t.slice(1); };
+const noteIn = (group: NoteGroupKey, key: string): Descriptor => options(group).find((n) => n.key === key) ?? anyNote(key) ?? { key, label: prettyKey(key) };
+/** Branco fixo: o tema do sistema troca a classe bg-[#fff] por cinza. */
 const WHITE = "#ffffff";
 const colorOf = (code: string) => COFFEE_COLORS[code] ?? "#5b6b7a";
 const subtitle = (c: ResultCoffee) => [c.origin, c.process, c.score ? `${c.score.toLocaleString("pt-BR")} pts` : ""].filter(Boolean).join(" · ");
@@ -50,7 +52,7 @@ export function ProfileEditor({ value, onChange }: { value: CoffeeProfile; onCha
           <div className="mt-1 flex flex-wrap gap-1.5">
             {options(g.key).map((n) => {
               const on = (value[g.key] ?? []).includes(n.key);
-              return <button key={n.key} type="button" onClick={() => toggle(g.key, n.key)} aria-pressed={on} className={`rounded-full border-2 px-2.5 py-1 text-xs ${on ? "border-[#e76500] bg-[#fff6ee] font-bold" : "border-stone-200 bg-white"}`}>{n.label}</button>;
+              return <button key={n.key} type="button" onClick={() => toggle(g.key, n.key)} aria-pressed={on} className={`rounded-full border-2 px-2.5 py-1 text-xs ${on ? "border-[#e76500] bg-[#fff6ee] font-bold" : "border-stone-200 bg-[#fff]"}`}>{n.label}</button>;
             })}
           </div>
         </div>
@@ -69,12 +71,28 @@ function Thumb({ note, size }: { note: Descriptor; size: number }) {
 }
 
 function Bar({ label, note, pct, color, big, thumb = true, wide = false }: { label: string; note: Descriptor; pct: number; color: string; big: boolean; thumb?: boolean; wide?: boolean }) {
+  const track = <span className={`relative block overflow-hidden rounded-full bg-[#eee8de] ${big ? "h-3" : "h-2"}`} aria-hidden><i className="absolute inset-y-0 left-0 rounded-full" style={{ width: `${pct}%`, background: color }} /></span>;
+  if (wide) {
+    return (
+      <div className={`flex items-center ${big ? "gap-3 py-1.5" : "gap-2 py-1"}`}>
+        {thumb && <Thumb note={note} size={big ? 40 : 26} />}
+        <span className={`min-w-0 leading-tight ${big ? "w-64 text-xl" : "w-36 text-sm"}`}>{label}</span>
+        <span className="flex-1">{track}</span>
+        <b className={`w-14 text-right tabular-nums ${big ? "text-xl" : "text-sm"}`}>{pct}%</b>
+      </div>
+    );
+  }
+  // Coluna estreita (4 cafés lado a lado): nome inteiro em cima, barra embaixo, sem sobrepor.
   return (
     <div className={`flex items-center ${big ? "gap-3 py-1.5" : "gap-2 py-1"}`}>
       {thumb && <Thumb note={note} size={big ? 40 : 26} />}
-      <span className={`min-w-0 leading-tight ${wide ? (big ? "w-64 text-xl" : "w-36 text-sm") : `flex-1 ${big ? "text-xl" : "text-sm"}`}`}>{label}</span>
-      <span className={`relative overflow-hidden rounded-full bg-[#eee8de] ${wide ? "flex-1" : big ? "w-28" : "w-20"} ${big ? "h-3" : "h-2"}`} aria-hidden><i className="absolute inset-y-0 left-0 rounded-full" style={{ width: `${pct}%`, background: color }} /></span>
-      <b className={`w-14 text-right tabular-nums ${big ? "text-xl" : "text-sm"}`}>{pct}%</b>
+      <div className="min-w-0 flex-1">
+        <div className="flex items-baseline justify-between gap-2">
+          <span className={`min-w-0 break-words leading-tight ${big ? "text-xl" : "text-sm"}`}>{label}</span>
+          <b className={`shrink-0 tabular-nums ${big ? "text-xl" : "text-sm"}`}>{pct}%</b>
+        </div>
+        <div className={big ? "mt-1.5" : "mt-1"}>{track}</div>
+      </div>
     </div>
   );
 }
