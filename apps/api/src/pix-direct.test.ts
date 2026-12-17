@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { BISPO_PIX_KEY, pixCrc16 } from "./billing-pix";
 import { PIX_DIRECT_PROVIDER, buildDirectPix, pixProvider } from "./pix-direct";
 
@@ -37,4 +39,17 @@ test("cada tentativa tem referência própria e estável", async () => {
 test("valor inválido não gera Pix", async () => {
   await assert.rejects(buildDirectPix(0, "x"));
   await assert.rejects(buildDirectPix(10.5, "x"));
+});
+
+test("link do pedido gera o Pix mesmo depois de confirmado, faturado ou entregue", () => {
+  const source = readFileSync(join(__dirname, "sales-order-approvals.controller.ts"), "utf8");
+  const retry = source.slice(source.indexOf('@Post("public/:token/pix")'), source.indexOf("private async pixStillDue"));
+  // Pedido que já saiu do rascunho só devolve o Pix existente quando ele é válido ou nada é devido.
+  assert.match(retry, /current\?\.status === "PAID"/);
+  assert.match(retry, /!\(await this\.pixStillDue\(approval\.salesOrderId\)\)/);
+  assert.match(retry, /this\.payments\.ensurePix\(/);
+  assert.match(retry, /Este pedido foi cancelado/);
+  const due = source.slice(source.indexOf("private async pixStillDue"));
+  assert.match(due, /row\.paymentType !== "CASH"/);
+  assert.match(due, /NOT IN \('PAID','CANCELLED'\)/);
 });

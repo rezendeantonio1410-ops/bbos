@@ -804,10 +804,21 @@ export class SalesOrderApprovalsController {
     if (!approval || approval.status !== "APPROVED") {
       throw new BadRequestException("Confirme o pedido antes de gerar o Pix.");
     }
+    if (approval.orderStatus === "CANCELLED") {
+      throw new BadRequestException("Este pedido foi cancelado.");
+    }
     if (approval.orderStatus !== "DRAFT") {
-      return {
-        payment: await this.payments.forOrder(approval.salesOrderId, true),
-      };
+      // O pedido já seguiu (confirmado, faturado, entregue), mas o Pix pode
+      // nunca ter sido criado. Quem paga à vista e ainda deve precisa
+      // conseguir gerar o Pix por este link.
+      const current = await this.payments.forOrder(approval.salesOrderId, true);
+      if (
+        current?.status === "PAID" ||
+        (current?.qrCode && ["CREATING", "AWAITING_PAYMENT", "PROCESSING"].includes(current.status)) ||
+        !(await this.pixStillDue(approval.salesOrderId))
+      ) {
+        return { payment: current };
+      }
     }
     const previous = await this.salesOrders.database.$queryRawUnsafe<any[]>(
       `SELECT "paymentReason" FROM "SalesOrderPaymentAttempt"
@@ -820,6 +831,21 @@ export class SalesOrderApprovalsController {
       `${publicAppUrl()}/pedido/aprovar/${token}#pagamento`,
     );
     return { payment };
+  }
+
+  /** À vista e ainda em aberto: o Pix continua devido mesmo depois de faturado ou entregue. */
+  private async pixStillDue(orderId: string) {
+    const rows = await this.salesOrders.database.$queryRawUnsafe<any[]>(
+      `SELECT so."paymentType"::text AS "paymentType",
+              EXISTS (SELECT 1 FROM "AccountsReceivable" ar WHERE ar."salesOrderId"=so.id) AS "hasReceivable",
+              EXISTS (SELECT 1 FROM "AccountsReceivable" ar WHERE ar."salesOrderId"=so.id
+                        AND ar.status::text NOT IN ('PAID','CANCELLED') AND ar."openAmount" > 0) AS "openReceivable"
+         FROM "SalesOrder" so WHERE so.id=$1`,
+      orderId,
+    );
+    const row = rows[0];
+    if (!row || row.paymentType !== "CASH") return false;
+    return row.hasReceivable ? Boolean(row.openReceivable) : true;
   }
 
   @Public()
