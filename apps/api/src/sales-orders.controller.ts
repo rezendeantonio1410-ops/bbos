@@ -905,6 +905,7 @@ export class SalesOrdersController {
       this.salesOrders.database,
       order,
       actor.companyId,
+      { allowCash: true },
     );
     const pdf = buildSalesOrderBillingPdf(data);
     const orderCode = String(order.orderNumber ?? order.code).replace(
@@ -936,7 +937,7 @@ export class SalesOrdersController {
     if (!channel) throw new BadRequestException("Escolha e-mail ou WhatsApp.");
     const db = this.salesOrders.database;
     const order = await this.salesOrders.get(actor.companyId, id);
-    const data = await loadSalesOrderBillingData(db, order, actor.companyId);
+    const data = await loadSalesOrderBillingData(db, order, actor.companyId, { allowCash: true });
     const [customer]: any[] = await db.$queryRawUnsafe(
       `SELECT name,email,phone FROM "Customer" WHERE id=$1 AND "companyId"=$2`,
       order.customerId, actor.companyId,
@@ -982,7 +983,7 @@ export class SalesOrdersController {
     const actor = await this.actorForOrder(request, id);
     const db = this.salesOrders.database;
     const order = await this.salesOrders.get(actor.companyId, id);
-    const data = await loadSalesOrderBillingData(db, order, actor.companyId);
+    const data = await loadSalesOrderBillingData(db, order, actor.companyId, { allowCash: true });
     const [customer]: any[] = await db.$queryRawUnsafe(
       `SELECT name,email,phone FROM "Customer" WHERE id=$1 AND "companyId"=$2`,
       order.customerId, actor.companyId,
@@ -1152,7 +1153,8 @@ export class SalesOrdersController {
       status: receivable?.status ?? null,
       // Baixas já recebidas (parciais ou não): data, valor e forma.
       payments: (receivable?.payments ?? []).map((p) => ({ amount: Number(p.amount), paidAt: p.paidAt, method: p.method })),
-      billingPdfAvailable: order.paymentType === "TERM" &&
+      // À vista com saldo em aberto (Pix não pago) também tem PDF de cobrança.
+      billingPdfAvailable: ["TERM", "CASH"].includes(String(order.paymentType)) &&
         order.orderType !== "SAMPLE" && receivable !== null &&
         Number(receivable.openAmount) > 0,
     };

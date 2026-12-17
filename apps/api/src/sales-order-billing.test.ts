@@ -175,3 +175,14 @@ test("all purchased items are kept across continuation pages", async () => {
   assert.match(pdf, /\/Count 4/);
   assert.match(pdf, /Produto 35/);
 });
+
+test("PDF e envio de cobrança valem também para pedido à vista com saldo em aberto", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const controller = readFileSync(join(__dirname, "sales-orders.controller.ts"), "utf8");
+  assert.equal((controller.match(/loadSalesOrderBillingData\([^)]*\{ allowCash: true \}/gs) ?? []).length, 3);
+  assert.match(controller, /billingPdfAvailable: \["TERM", "CASH"\]\.includes/);
+  const page = readFileSync(join(__dirname, "../../web/src/app/(system)/pedidos/page.tsx"), "utf8");
+  assert.match(page, /\(termOpen \|\| cashOpen\) && <OrderBillingPdfButton/);
+  assert.match(page, /\(isTermPayment \|\| billingSummary\?\.billingPdfAvailable\)/);
+});
