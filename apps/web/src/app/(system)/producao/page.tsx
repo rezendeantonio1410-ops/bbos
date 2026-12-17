@@ -442,8 +442,11 @@ type AvailableLot = {
   warehouse: string;
 };
 
-/** Rendimento médio da torra usado na previsão (perda de 15,5%). */
-const ROAST_YIELD = 0.845;
+/** Perda média da torra na Bispo: 13%. Usada na previsão do torrado e na ordem de torra. */
+const ROAST_LOSS_PERCENT = 13;
+const ROAST_YIELD = 1 - ROAST_LOSS_PERCENT / 100;
+/** Do torrado ao embalado ainda se perde um pouco (resfriamento, pesagem e sobras do envase). */
+const PACK_YIELD = 0.98;
 const localIsoDate = (value: Date) => {
   const shifted = new Date(value.getTime() - value.getTimezoneOffset() * 60_000);
   return shifted.toISOString().slice(0, 10);
@@ -702,8 +705,8 @@ function NewOrderWizard({
           gasCost: 0,
           otherIndustrialCosts: 0,
           roastedOutputKg: quantity * ROAST_YIELD,
-          finishedOutputKg: quantity * 0.83,
-          producedPackages: Math.max(1, Math.round(quantity * 2 * 0.83)),
+          finishedOutputKg: quantity * ROAST_YIELD * PACK_YIELD,
+          producedPackages: Math.max(1, Math.round(quantity * 2 * ROAST_YIELD * PACK_YIELD)),
           standardCostPerKg: 58,
           sku,
           sourceCostEventIds: [],
@@ -885,7 +888,7 @@ function NewOrderWizard({
                 </div>
                 {quantity > 0 && (
                   <p className="mt-1.5 text-[12px] text-[#556b82]">
-                    Rende cerca de <b className="text-[#1d2d3e]">{number.format(quantity * ROAST_YIELD)} kg torrado</b> (perda média de 15,5%)
+                    Rende cerca de <b className="text-[#1d2d3e]">{number.format(quantity * ROAST_YIELD)} kg torrado</b> (perda média de {String(ROAST_LOSS_PERCENT).replace(".", ",")}%)
                   </p>
                 )}
               </div>
@@ -1218,14 +1221,14 @@ function RoastRegistration({
   const [greenInputKg, setGreenInputKg] = useState(suggestedGreenInputKg);
   // Quebra real da Bispo fica perto de 13%: o peso torrado sugerido parte daí (pese e corrija).
   const [roastedOutputKg, setRoastedOutputKg] = useState(
-    Number((suggestedGreenInputKg * 0.87).toFixed(3)),
+    Number((suggestedGreenInputKg * ROAST_YIELD).toFixed(3)),
   );
   // Enquanto ninguém digitar o torrado, ele acompanha a carga (13% de quebra).
   const [roastedTouched, setRoastedTouched] = useState(false);
   const changeGreenLoad = (kg: number) => {
     setGreenInputKg(kg);
     if (!roastedTouched && Number.isFinite(kg) && kg > 0)
-      setRoastedOutputKg(Number((kg * 0.87).toFixed(3)));
+      setRoastedOutputKg(Number((kg * ROAST_YIELD).toFixed(3)));
   };
   const loadOptions = [14, 15, 16, 17].filter(
     (kg) => kg <= Math.min(remainingKg, ROASTER_OPERATIONAL_GREEN_LOAD_KG),
