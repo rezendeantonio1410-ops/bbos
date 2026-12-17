@@ -1,3 +1,4 @@
+import { classMap } from "./cupping-class-map";
 import { BadRequestException, Body, Controller, Get, Param, Patch, Post, Query, Req } from "@nestjs/common";
 import type { Request } from "express";
 import { CuppingParticipantStatus, CuppingPublicKind, CuppingPublicStatus, Prisma, prisma } from "@bbos/database";
@@ -100,6 +101,8 @@ export class CuppingClassController {
       id: session.id, code: session.code, status: session.status, title: profile.title, coffees: profile.coffees, live: profile.live,
       publicUrl, qrCodeDataUrl, participants, answeredByStage,
       cities: cityCounts(cities),
+      // Mapa da turma (sala de espera): cada cidade digitada vira um ponto no mapa do Brasil.
+      map: classMap(cities),
       result: key ? aggregateAny(answers, key, codes) : null,
       // Encerramento: quanto a turma encontrou do perfil oficial de cada café.
       profileResult: profile.live.stage >= FINAL ? classProfileResult(answers, profile.coffees) : null,
