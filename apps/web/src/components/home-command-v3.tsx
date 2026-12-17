@@ -678,7 +678,7 @@ function CommandCenter({
       today={today}
       month={{ key: localNow.toISOString().slice(0, 7), revenue: salesMonthAll, previousRevenue: geo?.previousRevenue ?? 0, goal: insights?.goal.salesTarget ?? null, volumeGoalKg: insights?.goal.volumeTargetKg ?? null, dayOfMonth, daysInMonth }}
       margin={{ percent: insights?.margin.full?.percent ?? insights?.margin.marginPercent ?? null, coverage: insights?.margin.coveragePercent ?? 0, full: insights?.margin.full ?? null }}
-      cash={{ balance: finance?.cashStarted ? finance.cash ?? 0 : null, asOf: finance?.cashStartDate ?? null, statementBalance: finance?.cashStartBalance ?? null, weeks: forecast8?.weeks ?? null, minimum }}
+      cash={{ balance: finance?.cashStarted ? finance.cash ?? 0 : null, asOf: finance?.cashStartDate ?? null, statementBalance: finance?.cashStartBalance ?? null, weeks: forecast8?.weeks ?? null, minimum, forecast: !finance ? undefined : forecast8 ? { days: forecast8.days, overdueReceivable: forecast8.overdueReceivable, overduePayable: forecast8.overduePayable, overdueIn: forecast8.overdueIn, overdueOut: forecast8.overdueOut } : null }}
       week={{
         green: { days: greenDays, freeKg: green.free },
         receive14: { amount: next14.reduce((sum, line) => sum + line.amount, 0), count: next14.length },

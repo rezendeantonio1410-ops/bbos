@@ -8,7 +8,7 @@ import { daysUntil, spDay } from "./receivable-agenda";
  */
 
 export type RecurringExpense = { id: string; label: string; category: string; amount: number; dayOfMonth: number; active: boolean };
-export type ForecastEvent = { id: string; date: string; label: string; detail: string; amount: number; kind: "lancado" | "previsto"; href: string; title?: string };
+export type ForecastEvent = { id: string; date: string; label: string; detail: string; amount: number; kind: "lancado" | "previsto"; href: string; title?: string; /** Categoria para a tabela "por categoria" (Clientes, Café verde, Aluguel…). */ group?: string };
 
 /** Rótulo de um dia com vários previstos: "IRPJ e CSLL", "Aluguel, Internet e Energia". */
 export function plannedLabel(events: Array<Pick<ForecastEvent, "title" | "detail">>) {
@@ -78,11 +78,12 @@ export function buildForecast(input: {
       kind: line.kind === "TAX" || line.kind === "PURCHASE" || line.kind === "MARKETPLACE" ? "previsto" : "lancado",
       href: line.kind === "RECEIVABLE" ? "/financeiro/receber" : line.kind === "TAX" ? "/financeiro/parametros" : line.kind === "MARKETPLACE" ? "/vendas/marketplace?periodo=month" : "/financeiro/pagar",
       title: plannedTitle(line),
+      group: eventGroup(line),
     });
   }
   for (const expense of input.recurring)
     for (const date of recurringOccurrences(expense, todayIso, end))
-      events.push({ id: `${expense.id}:${date}`, date, label: expense.label, detail: expense.category, amount: -expense.amount, kind: "previsto", href: "#previstas" });
+      events.push({ id: `${expense.id}:${date}`, date, label: expense.label, detail: expense.category, amount: -expense.amount, kind: "previsto", href: "#previstas", group: expense.category || "Despesas fixas" });
   events.sort((a, b) => a.date.localeCompare(b.date) || b.amount - a.amount);
 
   const days: ForecastDay[] = [];
@@ -183,6 +184,7 @@ export function buildForecast(input: {
     overdueReceivable,
     overduePayable,
     overdueIn,
+    overdueOut,
     alerts: alerts.slice(0, 3),
   };
 }
@@ -204,3 +206,107 @@ export function cashBufferDays(balance: number, paidLast30Days: number) {
   const perDay = paidLast30Days / 30;
   return perDay > 0 ? Math.max(0, Math.round(balance / perDay)) : null;
 }
+
+/** Categoria de uma linha do fluxo: clientes, marketplace, café verde, impostos ou a categoria da conta. */
+export function eventGroup(line: Pick<CashFlowLine, "kind" | "group">) {
+  if (line.kind === "RECEIVABLE") return "Clientes";
+  if (line.kind === "MARKETPLACE") return "Marketplace";
+  if (line.kind === "PURCHASE") return "Café verde";
+  if (line.kind === "TAX") return "Impostos";
+  const g = (line.group ?? "").trim();
+  return /caf[eé] verde|mat[eé]ria-prima/i.test(g) ? "Café verde" : g || "Outras saídas";
+}
+
+/** Saldo dia a dia com ajustes (simulação): cada ajuste soma `amount` no dia `date`. Fora do período é ignorado. */
+export function applyAdjustments(days: Array<Pick<ForecastDay, "date" | "inflow" | "outflow">>, startBalance: number, adjustments: Array<{ date: string; amount: number }>) {
+  const extra = new Map<string, number>();
+  for (const a of adjustments) extra.set(a.date, (extra.get(a.date) ?? 0) + a.amount);
+  let balance = startBalance;
+  return days.map((d) => (balance = round(balance + d.inflow - d.outflow + (extra.get(d.date) ?? 0))));
+}
+
+/**
+ * Três linhas para o gráfico (SAP / Oracle): o esperado, "se cobrar os
+ * vencidos" (entram até o dia `collectDay`) e "se ninguém pagar" (só saídas).
+ */
+export function cashScenarios(days: ForecastDay[], startBalance: number, overdueReceivable: number, collectDay = 3) {
+  const expected = days.map((d) => d.balance);
+  const target = days[Math.min(collectDay, days.length - 1)];
+  const collect = target && overdueReceivable > 0 ? applyAdjustments(days, startBalance, [{ date: target.date, amount: overdueReceivable }]) : expected;
+  let balance = startBalance;
+  const none = days.map((d) => (balance = round(balance - d.outflow)));
+  return { expected, collect, none };
+}
+
+export type FlowColumn = { key: string; label: string; from: string; to: string };
+export type FlowRow = { group: string; overdue: number; values: number[]; total: number };
+
+/**
+ * Tabela "por categoria" (Power BI): entradas e saídas por categoria em cada
+ * semana (ou mês, em horizontes longos), com os vencidos numa coluna à parte.
+ */
+export function categoryMatrix(
+  days: ForecastDay[],
+  overdue: { inflow: Array<Pick<CashFlowLine, "kind" | "group" | "amount">>; outflow: Array<Pick<CashFlowLine, "kind" | "group" | "amount">> },
+  mode: "week" | "month",
+) {
+  const columns: FlowColumn[] = [];
+  for (let i = 0; i < days.length; ) {
+    const first = days[i]!;
+    let length: number;
+    if (mode === "week") {
+      const weekday = new Date(`${first.date}T12:00:00Z`).getUTCDay();
+      length = ((7 - weekday) % 7) + 1;
+    } else {
+      length = days.slice(i).findIndex((d) => d.date.slice(0, 7) !== first.date.slice(0, 7));
+      if (length < 0) length = days.length - i;
+    }
+    const last = days[Math.min(days.length, i + length) - 1]!;
+    columns.push({ key: first.date, from: first.date, to: last.date, label: mode === "week" ? `${shortDate(first.date)} a ${shortDate(last.date)}` : MONTHS[Number(first.date.slice(5, 7)) - 1]! });
+    i += length;
+  }
+  const colOf = (date: string) => columns.findIndex((c) => date >= c.from && date <= c.to);
+  const build = (sign: 1 | -1, overdueLines: Array<Pick<CashFlowLine, "kind" | "group" | "amount">>) => {
+    const rows = new Map<string, FlowRow>();
+    const row = (group: string) => rows.get(group) ?? rows.set(group, { group, overdue: 0, values: columns.map(() => 0), total: 0 }).get(group)!;
+    for (const line of overdueLines) row(eventGroup(line)).overdue += Math.abs(line.amount);
+    for (const day of days)
+      for (const e of day.events) {
+        if (Math.sign(e.amount) !== sign) continue;
+        const r = row(e.group ?? (sign > 0 ? "Outras entradas" : "Outras saídas"));
+        const c = colOf(e.date);
+        r.values[c] = round(r.values[c]! + Math.abs(e.amount));
+        r.total = round(r.total + Math.abs(e.amount));
+      }
+    for (const r of rows.values()) r.overdue = round(r.overdue);
+    return [...rows.values()].sort((a, b) => b.total - a.total || b.overdue - a.overdue);
+  };
+  const inflow = build(1, overdue.inflow);
+  const outflow = build(-1, overdue.outflow);
+  const ends = columns.map((c) => days.find((d) => d.date === c.to)!.balance);
+  return { columns, inflow, outflow, ends };
+}
+
+/** Degraus "de onde vem e para onde vai": saldo de hoje, entradas e as maiores saídas por categoria, saldo final. */
+export function bridgeSteps(days: ForecastDay[], startBalance: number, maxOutGroups = 3) {
+  const sums = new Map<string, number>();
+  let inflow = 0;
+  for (const e of days.flatMap((d) => d.events)) {
+    if (e.amount > 0) inflow += e.amount;
+    else sums.set(e.group ?? "Outras saídas", (sums.get(e.group ?? "Outras saídas") ?? 0) + -e.amount);
+  }
+  const outs = [...sums.entries()].sort((a, b) => b[1] - a[1]);
+  const shown = outs.slice(0, maxOutGroups);
+  const rest = outs.slice(maxOutGroups).reduce((s, [, v]) => s + v, 0);
+  if (rest > 0) shown.push(["Outras saídas", rest]);
+  const end = days.at(-1)?.balance ?? startBalance;
+  const outTotal = outs.reduce((s, [, v]) => s + v, 0);
+  return {
+    start: startBalance,
+    inflow: round(inflow),
+    outflows: shown.map(([group, value]) => ({ group, value: round(value), share: outTotal > 0 ? value / outTotal : 0 })),
+    end,
+  };
+}
+
+const MONTHS = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];

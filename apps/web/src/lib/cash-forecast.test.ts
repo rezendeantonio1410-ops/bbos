@@ -74,3 +74,40 @@ test("previstos do dia mostram o nome do imposto, não a fórmula", async () => 
   assert.equal(plannedLabel([{ title: irpj, detail: "15% sobre 8% das vendas" }, { title: csll, detail: "9% sobre 12% das vendas" }]), "IRPJ e CSLL");
   assert.equal(plannedLabel([{ detail: "Aluguel" }, { detail: "Internet" }, { detail: "Energia" }]), "Aluguel, Internet e Energia");
 });
+
+test("cenários, tabela por categoria e degraus do fluxo de caixa", async () => {
+  const { applyAdjustments, bridgeSteps, cashScenarios, categoryMatrix, eventGroup } = await import("./cash-forecast");
+  const pay = (dueDate: string, amount: number, group: string): CashFlowLine => ({ ...line("PAYABLE", dueDate, amount, "Fornecedor"), group });
+  const all = [...lines, pay("2026-11-20T15:00:00Z", 500, "Café verde / matéria-prima"), pay("2026-12-01T15:00:00Z", 2000, "Café verde / matéria-prima")];
+  const f = buildForecast({ startBalance: 4685.49, lines: all, recurring, horizonDays: 14, minimum: 5000, today });
+  assert.equal(eventGroup({ kind: "PAYABLE", group: "Café verde / matéria-prima" }), "Café verde");
+  assert.equal(eventGroup({ kind: "RECEIVABLE", group: "" }), "Clientes");
+
+  const s = cashScenarios(f.days, 4685.49, f.overdueReceivable);
+  assert.deepEqual(s.expected, f.days.map((d) => d.balance));
+  assert.equal(s.collect.at(-1), round2(f.final + 2790));
+  assert.equal(s.collect[2], s.expected[2]);
+  assert.equal(s.collect[3], round2(s.expected[3]! + 2790));
+  assert.equal(s.none.at(-1), round2(4685.49 - f.days.reduce((t, d) => t + d.outflow, 0)));
+
+  const moved = applyAdjustments(f.days, 4685.49, [{ date: "2026-12-01", amount: 2000 }]);
+  assert.equal(moved.at(-1), round2(f.final + 2000));
+
+  const m = categoryMatrix(f.days, { inflow: f.overdueIn, outflow: f.overdueOut }, "week");
+  assert.equal(m.columns[0]!.label, "26/11 a 29/11");
+  const clients = m.inflow.find((r) => r.group === "Clientes")!;
+  assert.equal(clients.overdue, 2790);
+  assert.equal(clients.total, f.inflow);
+  const green = m.outflow.find((r) => r.group === "Café verde")!;
+  assert.equal(green.overdue, 500);
+  assert.equal(green.total, 2000);
+  assert.equal(m.ends.at(-1), f.final);
+
+  const b = bridgeSteps(f.days, 4685.49, 2);
+  assert.equal(b.inflow, f.inflow);
+  assert.equal(b.end, f.final);
+  assert.equal(round2(b.start + b.inflow - b.outflows.reduce((t, o) => t + o.value, 0)), f.final);
+  assert.equal(b.outflows[0]!.group, "Aluguel");
+});
+
+const round2 = (v: number) => Math.round(v * 100) / 100;
