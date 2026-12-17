@@ -244,6 +244,7 @@ function ClosingScreen({ data, big, closed }: { data: Live; big: boolean; closed
         <p className="text-[12px] font-bold uppercase tracking-[.12em] text-[#e76500]">{closed ? "Aula encerrada" : "Encerramento"}</p>
         <h2 className="text-2xl font-bold">Muito obrigado pela presença.</h2>
         <p className="mt-1 text-sm text-[#1d2d3e]">{wishes}</p>
+        <p className="mt-1 text-sm text-[#556b82]">Parceiro: <b className="text-[#1d2d3e]">Signa Coffee · Glaucia e Rodrigo</b>. Obrigado pela parceria neste encontro.</p>
         <p className="mt-1 text-sm text-[#556b82]">{data.participants} na sala · {noted} anotaram a rodada 2{cities ? ` · ${cities} cidades` : ""}</p>
         <ol className="mt-3 grid gap-2 md:grid-cols-3">{steps.map((s, i) => <li key={s} className="rounded-xl border border-[#d9e1e8] p-3 text-sm"><b className="mr-1 text-[#556b82]">{String(i + 1).padStart(2, "0")}</b>{s}</li>)}</ol>
         {!closed && <p className="mt-3 rounded-xl bg-[#fff4e5] p-3 text-sm text-[#8a4b00]"><b>Próximo passo:</b> toque em “Revelar ficha dos cafés”. Depois das perguntas, toque em “Encerrar a aula”.</p>}
@@ -263,6 +264,10 @@ function ClosingScreen({ data, big, closed }: { data: Live; big: boolean; closed
           <img src="/brand/founders/suzi-ninov.jpg" alt="Suzi Ninov" className="h-16 w-16 rounded-full object-cover" />
           <img src="/brand/founders/jose-rezende.jpg" alt="José Rezende" className="-ml-7 h-16 w-16 rounded-full border-4 border-white object-cover" />
           <p className="text-2xl text-[#556b82]"><span className="font-semibold text-[#1d2d3e]">Suzi Ninov e José Rezende</span><br />Bispo True Coffee</p>
+          <div className="ml-auto flex items-center gap-5 border-l border-[#d9e1e8] pl-8">
+            <p className="text-xl leading-snug text-[#556b82]">Parceiro<br /><span className="font-semibold text-[#1d2d3e]">Glaucia e Rodrigo</span></p>
+            <img src="/brand/partners/signa-coffee-logo.svg" alt="Signa Coffee" className="h-14 w-auto" />
+          </div>
         </div>
       </div>
       {data.qrCodeDataUrl && (
