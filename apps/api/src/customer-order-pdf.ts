@@ -33,6 +33,16 @@ const date = (value: unknown) => {
       }).format(parsed);
 };
 
+// Entrega é um dia do calendário gravado à meia-noite UTC: lido sem fuso,
+// senão 17/12 vira 16/12 no horário de Brasília.
+const calendarDay = (value: unknown) => {
+  if (!value) return "—";
+  const parsed = new Date(String(value));
+  if (Number.isNaN(parsed.getTime())) return String(value);
+  const iso = parsed.toISOString();
+  return `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
+};
+
 const textValue = (value: unknown, fallback = "—") => {
   const normalized = String(value ?? "").trim();
   return normalized || fallback;
@@ -247,7 +257,7 @@ function firstPage(
   text(page, "Frete", 218, 548, 7, { color: "#626B69" });
   text(page, freightDescription(payload), 218, 535, 9, { bold: true });
   text(page, "Entrega prevista", 418, 548, 7, { color: "#626B69" });
-  text(page, date(payload.expectedDeliveryDate), 418, 535, 9, { bold: true });
+  text(page, calendarDay(payload.expectedDeliveryDate), 418, 535, 9, { bold: true });
   if (payload.customerReference) {
     text(page, `Referência / PO: ${payload.customerReference}`, left, 518, 8, {
       color: "#52605D",

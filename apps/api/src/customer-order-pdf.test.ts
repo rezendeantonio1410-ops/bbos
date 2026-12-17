@@ -58,3 +58,22 @@ test("builds the customer order copy as a valid PDF without commission data", ()
   assert.doesNotMatch(source, /92,50/);
   assert.ok(pdf.length > 2_000);
 });
+
+test("entrega prevista sai no dia certo (sem voltar um dia no fuso de Brasília)", () => {
+  const pdf = buildCustomerOrderPdf({
+    orderCode: "B-2026-000999",
+    orderStatus: "CONFIRMED",
+    customerName: "Cliente Exemplo",
+    orderDate: "2026-12-17T11:46:00.000Z",
+    expectedDeliveryDate: "2026-12-17T00:00:00.000Z",
+    paymentTerms: "Pix",
+    subtotalCents: 1000,
+    discountCents: 0,
+    freightCents: 0,
+    totalCents: 1000,
+    items: [{ name: "Café", sku: "X", quantity: 1, unitPriceCents: 1000, totalCents: 1000 }],
+  } as any);
+  const source = pdf.toString("latin1");
+  assert.match(source, /17\/12\/2026/);
+  assert.doesNotMatch(source, /16\/12\/2026/);
+});

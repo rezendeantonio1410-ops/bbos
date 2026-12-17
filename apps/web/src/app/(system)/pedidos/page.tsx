@@ -4427,6 +4427,7 @@ function OrderDrawer({
     openAmount?: number | null;
     status?: string | null;
     payments?: Array<{ amount: number; paidAt: string; method?: string | null }>;
+    billingPdfAvailable?: boolean;
   } | null>(null);
   const [termCorrectionBusy, setTermCorrectionBusy] = useState(false);
   const [termCorrectionError, setTermCorrectionError] = useState("");
@@ -4772,6 +4773,8 @@ function OrderDrawer({
   const showNextAction = ["CONFIRMED", "RESERVED", "IN_PRODUCTION", "PICKING", "READY_TO_SHIP", "INVOICED", "SHIPPED"].includes(order.status);
   const paymentSettled = Boolean(manualPix?.paid || order.payment?.paidAt || order.payment?.status === "PAID" || (billingSummary?.openAmount != null && billingSummary.openAmount <= 0 && isTermPayment));
   const termOpen = Boolean(isTermPayment && paymentDue && billingSummary?.openAmount != null && billingSummary.openAmount > 0);
+  // À vista com saldo em aberto: o PDF de cobrança (com o Pix) também vale.
+  const cashOpen = Boolean(!isTermPayment && billingSummary?.billingPdfAvailable && order.orderType !== "SAMPLE");
   // Pagamento parcial: já entrou parte, ainda falta saldo.
   const partialPayments = billingSummary?.openAmount != null && billingSummary.openAmount > 0 ? (billingSummary.payments ?? []) : [];
   const isPartial = partialPayments.length > 0;
@@ -5180,7 +5183,7 @@ function OrderDrawer({
                     : ""}
                 </a>
               )}
-            {isTermPayment &&
+            {(isTermPayment || billingSummary?.billingPdfAvailable) &&
               order.orderType !== "SAMPLE" &&
               fulfillment?.fiscalStatus === "AUTHORIZED" && (
                 <>
@@ -6581,9 +6584,9 @@ function OrderDrawer({
               </section>
             )}
 
-            {((pixPending && !manualPixOpen) || termOpen) && (
+            {((pixPending && !manualPixOpen) || termOpen || cashOpen) && (
               <div className="sticky bottom-[calc(-1rem-env(safe-area-inset-bottom))] z-10 -mx-3 mt-4 flex flex-wrap justify-end gap-2 border-t border-[#d9e1e8] bg-white px-3 py-2.5 shadow-[0_-4px_10px_rgba(29,45,62,.06)] sm:-mx-6 sm:bottom-[-1.5rem] sm:px-6">
-                {termOpen && <OrderBillingPdfButton orderId={order.id} orderNumber={order.orderNumber ?? order.code} />}
+                {(termOpen || cashOpen) && <OrderBillingPdfButton orderId={order.id} orderNumber={order.orderNumber ?? order.code} />}
                 {pixPending && !manualPixOpen && (
                   <button
                     type="button"
