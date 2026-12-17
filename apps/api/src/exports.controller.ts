@@ -20,6 +20,7 @@ import { publicAppUrl } from "./public-app-url";
 import { prisma } from "@bbos/database";
 import { AuthService } from "./auth.service";
 import { SampleTrackingService } from "./sample-tracking.service";
+import { guessCarrier, shipmentStage, type ShipmentTracking } from "./export-shipment-tracking";
 import {
   CONTRACT_STATUS,
   ExportInputError,
@@ -183,6 +184,77 @@ export class ExportsController {
       id, actor.companyId, b.name, b.country, b.city, b.contactName, b.email, b.phone, b.language, b.currency,
       b.incoterm, b.taxId, b.address, b.status, b.notes, b.legalRepresentative, b.messenger);
     return this.buyer(actor.companyId, id);
+  }
+
+  // ── Shipments of export orders (map) ────────────────────────────
+  /**
+   * Export orders with a tracking code: buyer (through the contract code in
+   * the order's reference, or the customer's name), stage and the carrier's
+   * checkpoints. Opening the page asks the carrier again when the last
+   * answer is older than 30 minutes.
+   */
+  @Get("shipments")
+  async shipments(@Req() request: any) {
+    const actor = await this.actor(request);
+    const rows: any[] = await this.db.$queryRawUnsafe(
+      `SELECT so.id,COALESCE(so."orderNumber",so.code) AS code,so.status::text AS status,cu.name AS "customerName",
+              so."channelPayload"->'exportShipment' AS shipment,so."deliveredAt",
+              COALESCE(ec."buyerId",eb.id) AS "buyerId",ec.code AS "contractCode",
+              (SELECT COALESCE(json_agg(json_build_object('stage',e."eventType",'at',e."occurredAt") ORDER BY e."occurredAt"),'[]'::json)
+                 FROM "SalesOrderCustomerEvent" e WHERE e."salesOrderId"=so.id AND e."eventType" LIKE 'EXPORT_%') AS notices
+         FROM "SalesOrder" so
+         LEFT JOIN "Customer" cu ON cu.id=so."customerId"
+         LEFT JOIN "ExportContract" ec ON ec."companyId"=so."companyId" AND ec.code=so."customerReference" AND ec.status<>'CANCELLED'
+         LEFT JOIN LATERAL (SELECT b.id FROM "ExportBuyer" b WHERE b."companyId"=so."companyId"
+                             AND lower(b.name)=lower(cu.name) LIMIT 1) eb ON ec.id IS NULL
+        WHERE so."companyId"=$1 AND so.status::text NOT IN ('CANCELLED','DRAFT')
+          AND so."channelPayload"->'exportShipment'->>'trackingCode' IS NOT NULL
+        ORDER BY so."createdAt" DESC LIMIT 100`,
+      actor.companyId,
+    );
+    const stale = rows.some((row) => {
+      const tracking = row.shipment?.tracking as Partial<ShipmentTracking> | undefined;
+      if (tracking?.step === "DELIVERED" || row.status === "DELIVERED") return false;
+      return !tracking?.syncedAt || Date.now() - new Date(tracking.syncedAt).getTime() > 30 * 60_000;
+    });
+    if (stale && this.tracking.enabled()) void this.tracking.syncOrders({ companyId: actor.companyId }).catch(() => undefined);
+    return rows.map((row) => {
+      const shipment = (row.shipment ?? {}) as Record<string, any>;
+      const tracking = (shipment.tracking ?? null) as Partial<ShipmentTracking> | null;
+      const carrier = tracking?.carrier ?? guessCarrier(String(shipment.trackingCode));
+      const notices = (row.notices ?? []) as Array<{ stage: string; at: string }>;
+      const events = tracking?.events ?? [];
+      const shippedAt = notices.find((n) => n.stage === "EXPORT_SHIPPED")?.at ?? events[0]?.at ?? null;
+      return {
+        orderId: row.id,
+        code: row.code,
+        status: row.status,
+        customerName: row.customerName,
+        buyerId: row.buyerId,
+        contractCode: row.contractCode,
+        mode: shipment.mode ?? null,
+        modeLabel: shipment.modeLabel ?? null,
+        origin: shipment.origin ?? null,
+        destination: shipment.destination ?? null,
+        trackingCode: shipment.trackingCode,
+        carrier,
+        trackingUrl: trackingUrl(carrier, String(shipment.trackingCode).replace(/\s+/g, "")),
+        stage: shipmentStage({ orderStatus: row.status, notices: notices.map((n) => n.stage), carrierStep: tracking?.step ?? null }),
+        shippedAt,
+        deliveredAt: row.deliveredAt ?? null,
+        statusText: tracking?.statusText ?? null,
+        problem: tracking?.problem ?? null,
+        syncedAt: tracking?.syncedAt ?? null,
+        events,
+      };
+    });
+  }
+
+  @Post("shipments/tracking-sync")
+  async syncShipments(@Req() request: any) {
+    const actor = await this.actor(request);
+    const result = await this.tracking.syncOrders({ companyId: actor.companyId });
+    return { ...result, shipments: await this.shipments(request) };
   }
 
   // ── Samples ─────────────────────────────────────────────────────

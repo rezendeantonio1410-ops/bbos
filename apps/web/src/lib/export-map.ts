@@ -46,6 +46,26 @@ export type MapBuyer = { id: string; name: string; country: string; city: string
 export type MapSample = { buyerId: string; status: string };
 export type MapContract = { buyerId: string; status: string };
 export type MapOrder = { customer?: { name?: string | null } | null; status: string };
+export type ShipmentStage = "SHIPPED" | "IN_TRANSIT" | "CUSTOMS" | "DELIVERED";
+/** Export order shipped with a tracking code (from GET /exports/shipments). */
+export type MapShipment = {
+  orderId: string;
+  code: string;
+  customerName: string | null;
+  buyerId: string | null;
+  contractCode?: string | null;
+  modeLabel?: string | null;
+  trackingCode: string;
+  carrier: string | null;
+  trackingUrl: string | null;
+  stage: ShipmentStage | null;
+  shippedAt: string | null;
+  deliveredAt?: string | null;
+  statusText?: string | null;
+  problem?: string | null;
+  syncedAt?: string | null;
+  events: Array<{ at: string; description: string; location: string | null }>;
+};
 
 export type Destination = {
   key: string;
@@ -56,6 +76,7 @@ export type Destination = {
   samplesOnTheWay: number;
   samplesDelivered: number;
   deals: number;
+  shipments: MapShipment[];
 };
 
 const ON_THE_WAY = new Set(["PREPARED", "SENT", "IN_TRANSIT", "CUSTOMS"]);
@@ -66,7 +87,7 @@ const DELIVERED = new Set(["DELIVERED", "EVALUATED"]);
  * delivered and the deals (contracts not cancelled, plus export orders whose
  * customer matches a buyer by name).
  */
-export function buildDestinations(input: { buyers: MapBuyer[]; samples: MapSample[]; contracts: MapContract[]; orders: MapOrder[] }): Destination[] {
+export function buildDestinations(input: { buyers: MapBuyer[]; samples: MapSample[]; contracts: MapContract[]; orders: MapOrder[]; shipments?: MapShipment[] }): Destination[] {
   const byBuyer = new Map(input.buyers.map((buyer) => [buyer.id, buyer]));
   const byName = new Map(input.buyers.map((buyer) => [normalizeName(buyer.name), buyer]));
   const places = new Map<string, Destination>();
@@ -74,7 +95,7 @@ export function buildDestinations(input: { buyers: MapBuyer[]; samples: MapSampl
     const key = `${buyer.country}|${normalizeName(buyer.city)}`;
     let entry = places.get(key);
     if (!entry) {
-      entry = { key, country: buyer.country, city: buyer.city, coords: cityCoords(buyer.city), buyers: [], samplesOnTheWay: 0, samplesDelivered: 0, deals: 0 };
+      entry = { key, country: buyer.country, city: buyer.city, coords: cityCoords(buyer.city), buyers: [], samplesOnTheWay: 0, samplesDelivered: 0, deals: 0, shipments: [] };
       places.set(key, entry);
     }
     if (!entry.buyers.includes(buyer.name)) entry.buyers.push(buyer.name);
@@ -94,14 +115,55 @@ export function buildDestinations(input: { buyers: MapBuyer[]; samples: MapSampl
     const buyer = byName.get(normalizeName(order.customer?.name));
     if (buyer && order.status !== "CANCELLED") place(buyer).deals += 1;
   }
-  return [...places.values()].filter((d) => d.samplesOnTheWay + d.samplesDelivered + d.deals > 0);
+  for (const shipment of input.shipments ?? []) {
+    const buyer = (shipment.buyerId && byBuyer.get(shipment.buyerId)) || byName.get(normalizeName(shipment.customerName));
+    if (buyer) place(buyer).shipments.push(shipment);
+  }
+  return [...places.values()].filter((d) => d.samplesOnTheWay + d.samplesDelivered + d.deals + d.shipments.length > 0);
+}
+
+export const STAGE_LABEL: Record<ShipmentStage, string> = {
+  SHIPPED: "embarcado",
+  IN_TRANSIT: "em trânsito",
+  CUSTOMS: "na alfândega",
+  DELIVERED: "entregue",
+};
+export const STAGES: ShipmentStage[] = ["SHIPPED", "IN_TRANSIT", "CUSTOMS", "DELIVERED"];
+
+export const CARRIER_NAME: Record<string, string> = { FEDEX: "FedEx", DHL: "DHL", UPS: "UPS", TNT: "TNT", CORREIOS: "Correios" };
+
+export const isOnTheWay = (s: MapShipment) => s.stage !== "DELIVERED";
+
+/** "em trânsito (FedEx)" */
+export function shipmentNote(s: MapShipment) {
+  const stage = s.stage ? STAGE_LABEL[s.stage] : "aguardando embarque";
+  const carrier = s.carrier ? CARRIER_NAME[s.carrier] ?? s.carrier : null;
+  return carrier ? `${stage} (${carrier})` : stage;
+}
+
+/**
+ * How far along the route the shipment is drawn (0–1): each step moves it,
+ * and every carrier checkpoint inside a step pushes it a little further,
+ * never reaching the next step until the carrier says so.
+ */
+export function routeProgress(s: Pick<MapShipment, "stage" | "events">) {
+  if (s.stage === "DELIVERED") return 1;
+  const base = s.stage === "CUSTOMS" ? 0.8 : s.stage === "IN_TRANSIT" ? 0.4 : s.stage === "SHIPPED" ? 0.12 : 0.04;
+  const room = s.stage === "CUSTOMS" ? 0.12 : s.stage === "IN_TRANSIT" ? 0.34 : 0.22;
+  const n = s.events.length;
+  return Math.min(0.95, base + room * (n / (n + 4)));
 }
 
 /** "1 amostra a caminho · 1 pedido" */
+
 export function destinationNote(d: Destination) {
   const parts: string[] = [];
   if (d.samplesOnTheWay) parts.push(`${d.samplesOnTheWay} ${d.samplesOnTheWay === 1 ? "amostra a caminho" : "amostras a caminho"}`);
   if (d.samplesDelivered) parts.push(`${d.samplesDelivered} ${d.samplesDelivered === 1 ? "entregue" : "entregues"}`);
   if (d.deals) parts.push(`${d.deals} ${d.deals === 1 ? "negócio" : "negócios"}`);
+  const moving = d.shipments.filter(isOnTheWay);
+  if (moving.length === 1) parts.push(shipmentNote(moving[0]!));
+  else if (moving.length > 1) parts.push(`${moving.length} envios a caminho`);
+  else if (d.shipments.length) parts.push(d.shipments.length === 1 ? "envio entregue" : `${d.shipments.length} envios entregues`);
   return parts.join(" · ");
 }

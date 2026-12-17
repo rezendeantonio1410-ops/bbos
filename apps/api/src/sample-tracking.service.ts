@@ -11,6 +11,7 @@ import {
   readTrackInfo,
   track17,
 } from "./sample-tracking";
+import { carrierCode, guessCarrier, trackNumber, trackingFromReading, type ShipmentTracking } from "./export-shipment-tracking";
 
 // A prepared sample with a tracking code is synced too: the carrier tells when it left.
 const ACTIVE = ["PREPARED", "SENT", "IN_TRANSIT", "CUSTOMS"];
@@ -115,7 +116,84 @@ export class SampleTrackingService implements OnModuleInit, OnModuleDestroy {
   }
 
   async syncAll() {
-    return this.sync();
+    const samples = await this.sync();
+    await this.syncOrders().catch(() => undefined);
+    return samples;
+  }
+
+  /**
+   * Export orders with a tracking code (the sale's shipment abroad): asks the
+   * carrier through 17TRACK and keeps the checkpoints on the order
+   * (channelPayload.exportShipment.tracking) for the export map.
+   */
+  async syncOrders(options: { companyId?: string; orderId?: string } = {}): Promise<SyncResult> {
+    if (!this.enabled()) return { synced: 0, changed: 0, message: "Rastreio automático desligado." };
+    const params: unknown[] = [];
+    const filters = [
+      `"channelPayload"->'exportShipment'->>'trackingCode' IS NOT NULL`,
+      `status::text NOT IN ('CANCELLED','DRAFT')`,
+      `COALESCE("channelPayload"->'exportShipment'->'tracking'->>'step','') <> 'DELIVERED'`,
+    ];
+    if (options.orderId) {
+      params.push(options.orderId);
+      filters.push(`id=$${params.length}`);
+    }
+    if (options.companyId) {
+      params.push(options.companyId);
+      filters.push(`"companyId"=$${params.length}`);
+    }
+    const orders: Array<{ id: string; code: string; tracking: Partial<ShipmentTracking> | null }> = await this.db.$queryRawUnsafe(
+      `SELECT id,"channelPayload"->'exportShipment'->>'trackingCode' AS code,"channelPayload"->'exportShipment'->'tracking' AS tracking
+         FROM "SalesOrder" WHERE ${filters.join(" AND ")} LIMIT 40`,
+      ...params,
+    );
+    if (!orders.length) return { synced: 0, changed: 0, message: null };
+    const item = (order: (typeof orders)[number]) => {
+      const carrier = order.tracking?.carrier ?? guessCarrier(order.code);
+      const code = carrierCode(carrier);
+      return code ? { number: trackNumber(order.code), carrier: code } : { number: trackNumber(order.code) };
+    };
+    try {
+      const toRegister = orders.filter((o) => !o.tracking?.registeredAt);
+      if (toRegister.length) {
+        const result = await track17("register", toRegister.map(item));
+        const ok = new Set<string>([
+          ...(result.accepted ?? []).map((a: any) => String(a.number)),
+          ...(result.rejected ?? []).filter((r: any) => r?.error?.code === -18019901).map((r: any) => String(r.number)),
+        ]);
+        for (const order of toRegister) {
+          if (!ok.has(trackNumber(order.code))) continue;
+          order.tracking = { ...(order.tracking ?? {}), carrier: guessCarrier(order.code), registeredAt: new Date().toISOString(), events: order.tracking?.events ?? [] };
+          await this.saveOrderTracking(order.id, order.code, order.tracking);
+        }
+      }
+      const registered = orders.filter((o) => o.tracking?.registeredAt);
+      if (!registered.length) return { synced: 0, changed: 0, message: "A transportadora ainda não reconheceu o código." };
+      const info = await track17("gettrackinfo", registered.map(item));
+      let changed = 0;
+      for (const entry of info.accepted ?? []) {
+        const order = registered.find((o) => trackNumber(o.code) === String(entry?.number));
+        if (!order) continue;
+        const next = trackingFromReading(readTrackInfo(entry), order.tracking, guessCarrier(order.code));
+        if (next.events.length !== (order.tracking?.events?.length ?? 0) || next.step !== order.tracking?.step) changed += 1;
+        await this.saveOrderTracking(order.id, order.code, next);
+      }
+      return { synced: registered.length, changed, message: null };
+    } catch (error) {
+      if (error instanceof TrackingUnavailable) return { synced: 0, changed: 0, message: error.message };
+      this.logger.warn(`Order tracking failed: ${error instanceof Error ? error.message : String(error)}`);
+      return { synced: 0, changed: 0, message: "Não foi possível consultar o rastreio agora." };
+    }
+  }
+
+  /** Writes the tracking only while the order still carries the same code. */
+  private async saveOrderTracking(orderId: string, code: string, tracking: Partial<ShipmentTracking>) {
+    await this.db.$executeRawUnsafe(
+      `UPDATE "SalesOrder"
+          SET "channelPayload"=jsonb_set("channelPayload",'{exportShipment,tracking}',$2::jsonb)
+        WHERE id=$1 AND "channelPayload"->'exportShipment'->>'trackingCode'=$3`,
+      orderId, JSON.stringify(tracking), code,
+    );
   }
 
   /** Writes new carrier events and moves the sample forward. True when the step changed. */

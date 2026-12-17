@@ -44,3 +44,23 @@ test("a city outside the table keeps no coordinates (the map uses the country ce
   assert.equal(only!.coords, null);
   assert.equal(destinationNote(only!), "1 entregue");
 });
+
+test("envio de exportação com rastreio aparece no destino e avança a rota a cada ponto", async () => {
+  const { routeProgress, shipmentNote } = await import("./export-map");
+  const buyers = [{ id: "b1", name: "Comprador Teste", country: "US", city: "Orlando" }];
+  const shipment = {
+    orderId: "o1", code: "B-2026-000001", customerName: "Comprador Teste", buyerId: "b1", trackingCode: "1234 5678 9012",
+    carrier: "FEDEX", trackingUrl: null, stage: "IN_TRANSIT" as const, shippedAt: null, events: [] as Array<{ at: string; description: string; location: string | null }>,
+  };
+  const [orlando] = buildDestinations({ buyers, samples: [], contracts: [{ buyerId: "b1", status: "SIGNED" }], orders: [], shipments: [shipment] });
+  assert.equal(orlando!.shipments.length, 1);
+  assert.equal(destinationNote(orlando!), "1 negócio · em trânsito (FedEx)");
+  assert.equal(shipmentNote({ ...shipment, stage: null, carrier: null }), "aguardando embarque");
+  const before = routeProgress(shipment);
+  const after = routeProgress({ ...shipment, events: [{ at: "2026-01-01T10:00:00Z", description: "Departed", location: null }] });
+  assert.ok(after > before);
+  assert.ok(routeProgress({ ...shipment, events: Array.from({ length: 50 }, () => ({ at: "", description: "x", location: null })) }) < routeProgress({ ...shipment, stage: "CUSTOMS" }));
+  assert.equal(routeProgress({ ...shipment, stage: "DELIVERED" }), 1);
+  const delivered = buildDestinations({ buyers, samples: [], contracts: [], orders: [], shipments: [{ ...shipment, stage: "DELIVERED" }] });
+  assert.equal(destinationNote(delivered[0]!), "envio entregue");
+});

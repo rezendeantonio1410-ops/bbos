@@ -5,7 +5,7 @@ import Link from "next/link";
 import { Plus } from "lucide-react";
 import { MiniDonut, OverviewCard, OverviewGrid, OverviewHeader, OverviewRows } from "@/components/overview-kit";
 import { ExportWorldMap } from "@/components/export-world-map";
-import { buildDestinations } from "@/lib/export-map";
+import { buildDestinations, type MapShipment } from "@/lib/export-map";
 import { BUYER_STATUS_LABEL, CARRIER_LABEL, SAMPLE_STATUS_LABEL, alertText, contractValue, countryName, exportsApi, flag, journeyIndex } from "@/lib/exports";
 
 /**
@@ -37,6 +37,9 @@ export default function ExportsPage() {
   const [buyers, setBuyers] = React.useState<Buyer[]>([]);
   const [samples, setSamples] = React.useState<Sample[]>([]);
   const [contracts, setContracts] = React.useState<Contract[]>([]);
+  const [shipments, setShipments] = React.useState<MapShipment[]>([]);
+  const [syncing, setSyncing] = React.useState(false);
+  const [syncMessage, setSyncMessage] = React.useState<string | null>(null);
   const [error, setError] = React.useState("");
 
   React.useEffect(() => {
@@ -53,6 +56,20 @@ export default function ExportsPage() {
         setContracts(Array.isArray(c) ? c : []);
       })
       .catch((reason) => setError(reason instanceof Error ? reason.message : "Não foi possível carregar Exportações."));
+    // Shipments of export orders: a failure here never hides the rest of the page.
+    exportsApi<MapShipment[]>("/shipments").then((rows) => setShipments(Array.isArray(rows) ? rows : [])).catch(() => undefined);
+  }, []);
+
+  const syncShipments = React.useCallback(() => {
+    setSyncing(true);
+    setSyncMessage(null);
+    exportsApi<{ message: string | null; changed: number; shipments: MapShipment[] }>("/shipments/tracking-sync", { method: "POST" })
+      .then((result) => {
+        if (Array.isArray(result.shipments)) setShipments(result.shipments);
+        setSyncMessage(result.message ?? (result.changed ? "Rastreio atualizado com novos pontos." : "Sem pontos novos da transportadora."));
+      })
+      .catch((reason) => setSyncMessage(reason instanceof Error ? reason.message : "Não foi possível consultar agora."))
+      .finally(() => setSyncing(false));
   }, []);
 
   const onTheWay = samples.filter((s) => ON_THE_WAY.includes(s.status));
@@ -61,7 +78,7 @@ export default function ExportsPage() {
   const openContracts = contracts.filter((c) => OPEN_CONTRACT.includes(c.status));
   const shipped = contracts.filter((c) => c.status === "SHIPPED" || c.status === "COMPLETED");
   const countries = [...new Set(buyers.map((b) => b.country))];
-  const destinations = React.useMemo(() => buildDestinations({ buyers, samples, contracts, orders: [] }), [buyers, samples, contracts]);
+  const destinations = React.useMemo(() => buildDestinations({ buyers, samples, contracts, orders: [], shipments }), [buyers, samples, contracts, shipments]);
   const byCurrency = openContracts.reduce<Record<string, { value: number; count: number }>>((acc, c) => {
     const entry = (acc[c.currency] ??= { value: 0, count: 0 });
     entry.value += contractValue(c);
@@ -94,14 +111,14 @@ export default function ExportsPage() {
       <OverviewHeader trail={[{ label: "Central", href: "/home" }, { label: "Exportações · visão geral" }]} title="Exportações · visão geral">
         <span className="pb-1.5 text-[12.5px] text-stone-500">Do primeiro contato com o importador ao embarque · separado do mercado interno</span>
         <span className="ml-auto flex gap-2">
-          <Link href="/exportacoes/amostras?novo=1" className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-stone-300 bg-white px-3 text-[13px] font-bold hover:bg-stone-50"><Plus size={15} />Nova amostra</Link>
-          <Link href="/exportacoes/contratos?novo=1" className="inline-flex min-h-9 items-center gap-1.5 rounded-xl bg-stone-900 px-3.5 text-[13px] font-bold text-white hover:bg-black"><Plus size={15} />Novo contrato</Link>
+          <Link href="/exportacoes/amostras?novo=1" className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[#d9e1e8] bg-[#fff] px-3 text-[13px] font-bold text-[#0a6ed1] hover:bg-[#f7f9fb]"><Plus size={15} />Nova amostra</Link>
+          <Link href="/exportacoes/contratos?novo=1" className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-[#0a6ed1] px-3.5 text-[13px] font-bold text-[#fff] hover:bg-[#0854a0]"><Plus size={15} />Novo contrato</Link>
         </span>
       </OverviewHeader>
 
       {error && <p role="alert" className="mb-3 rounded-xl bg-[#fdecea] px-3 py-2 text-sm text-[var(--bbos-danger)]">{error}</p>}
 
-      <div className="mb-3"><ExportWorldMap destinations={destinations} /></div>
+      <div className="mb-3"><ExportWorldMap destinations={destinations} onSync={syncShipments} syncing={syncing} syncMessage={syncMessage} /></div>
 
       <OverviewGrid>
         <OverviewCard title="Para resolver agora" sub="alfândega, envio parado ou prazo de resposta" kpi={String(tasks.length)} note={<>{tasks.length ? "pede(m) atenção" : "nada pendente"}</>}

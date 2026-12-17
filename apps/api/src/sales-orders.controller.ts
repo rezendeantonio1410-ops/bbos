@@ -1381,7 +1381,7 @@ export class SalesOrdersController {
       const previous = (order.shipment.trackingCode as string | null) ?? null;
       await tx.$executeRawUnsafe(
         `UPDATE "SalesOrder"
-            SET "channelPayload"=jsonb_set("channelPayload",'{exportShipment,trackingCode}',to_jsonb($2::text)),
+            SET "channelPayload"=jsonb_set("channelPayload" #- '{exportShipment,tracking}','{exportShipment,trackingCode}',to_jsonb($2::text)),
                 "updatedAt"=NOW()
           WHERE id=$1 AND "companyId"=$3`,
         id, trackingCode, actor.companyId,
