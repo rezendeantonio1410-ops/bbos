@@ -11,7 +11,8 @@ export const CLASS_FORMAT = "GUIDED_V1";
 /**
  * Roteiro da aula (dez/2026): teoria e demonstrações no telão (slides, sem
  * resposta), prática dos sabores básicos e, no fim, a prova dos cafés passados
- * no drip, 2 de cada vez, com anotações livres de sabor, acidez e final.
+ * no drip, os 4 de uma vez lado a lado, com anotações livres de sabor, acidez
+ * e final.
  * Sem notas e sem formato de cupping.
  */
 export const CLASS_STAGES = [
@@ -22,8 +23,7 @@ export const CLASS_STAGES = [
   { key: "history", kind: "slide" },
   { key: "extraction", kind: "slide" },
   { key: "drip", kind: "slide" },
-  { key: "notes1", kind: "notes" },
-  { key: "notes2", kind: "notes" },
+  { key: "notes", kind: "notes" },
 ] as const;
 export type StageKey = (typeof CLASS_STAGES)[number]["key"];
 export const STAGE_KEYS = CLASS_STAGES.map((stage) => stage.key) as StageKey[];
@@ -41,11 +41,8 @@ export function clampLive<T extends { stage: number }>(live: T): T {
 
 /** Anotações: sabor, acidez e o que fica no final. */
 export const NOTE_KEYS = ["flavor", "acidity", "aftertaste"] as const;
-/** Cafés de cada rodada de anotação: a 1ª metade (A e B), depois a 2ª (C e D). */
-export function roundCodes(stage: StageKey, codes: string[]): string[] {
-  const half = Math.ceil(codes.length / 2);
-  if (stage === "notes1") return codes.slice(0, half);
-  if (stage === "notes2") return codes.slice(half);
+/** Cafés da rodada de anotação: todos de uma vez, lado a lado, para comparar. */
+export function roundCodes(_stage: StageKey, codes: string[]): string[] {
   return codes;
 }
 
@@ -235,8 +232,7 @@ export function aggregateAny(all: ClassAnswers[], stage: StageKey | "favorite" |
     case "mixes": return aggregateMixes(all);
     case "liking": return aggregateLiking(all, codes);
     case "howto": return aggregateHowto(all, codes);
-    case "notes1":
-    case "notes2": return aggregateNotes(all, stage, roundCodes(stage, codes));
+    case "notes": return aggregateNotes(all, stage, roundCodes(stage, codes));
     case "brain": case "acids": case "history": case "extraction": case "drip":
       return { stage, answered: 0 };
     default: return aggregateStage(all, stage, codes);
@@ -244,7 +240,7 @@ export function aggregateAny(all: ClassAnswers[], stage: StageKey | "favorite" |
 }
 
 /** Rodada de anotações: por café, o que a turma mais marcou em sabor, acidez e final. */
-export function aggregateNotes(all: ClassAnswers[], stage: "notes1" | "notes2", codes: string[]) {
+export function aggregateNotes(all: ClassAnswers[], stage: "notes", codes: string[]) {
   const touched = (a: ClassAnswers) => codes.some((code) => NOTE_KEYS.some((k) => a[k]?.[code]?.descriptors?.length));
   const top = (key: (typeof NOTE_KEYS)[number], code: string) => {
     const answers = all.map((a) => a[key]?.[code]).filter((x): x is CoffeeAnswer => Boolean(x?.descriptors?.length));

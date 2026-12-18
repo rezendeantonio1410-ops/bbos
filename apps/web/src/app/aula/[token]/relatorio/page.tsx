@@ -279,7 +279,7 @@ function Foot({ left, hidePrint }: { left: string; hidePrint?: boolean }) {
 
 function CoffeeTable({ report, coffee, label }: { report: Report; coffee: Coffee; label: (code: string) => string }) {
   const color = coffeeColor(coffee.code);
-  const round = ["notes1", "notes2"].find((k) => report.classByStage[k]?.coffees?.some((c) => c.code === coffee.code));
+  const round = ["notes", "notes1", "notes2"].find((k) => report.classByStage[k]?.coffees?.some((c) => c.code === coffee.code));
   const cls = round ? report.classByStage[round]?.coffees?.find((c) => c.code === coffee.code) : undefined;
   return (
     <section className="keep mb-4 overflow-hidden rounded-xl border" style={{ borderColor: C.line }}>

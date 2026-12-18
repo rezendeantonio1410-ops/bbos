@@ -126,7 +126,7 @@ export default function AulaPage() {
             <h1 className="mt-1 text-[23px] font-bold leading-tight">{content.title}</h1>
           </div>
           {stageResult(result, content.key) && <ResultBox answered={stageResult(result, content.key)!.result.answered}><NotesResult agg={stageResult(result, content.key)!.result as unknown as NotesAgg} label={label} mine={answers as NotesAnswers} /></ResultBox>}
-          <NotesInput key={content.key} round={content.key === "notes1" ? 1 : 2} codes={roundCodes(content.key, codes)} label={label} value={answers as NotesAnswers} onChange={(group, code, descriptors) => update((a) => ({ ...a, [group]: { ...((a[group] as Record<string, CoffeeAnswer>) ?? {}), [code]: { descriptors } } }))} />
+          <NotesInput key={content.key} codes={roundCodes(content.key, codes)} label={label} value={answers as NotesAnswers} onChange={(group, code, descriptors) => update((a) => ({ ...a, [group]: { ...((a[group] as Record<string, CoffeeAnswer>) ?? {}), [code]: { descriptors } } }))} />
         </>
       )}
       {content?.kind === "tastes" && (
