@@ -207,8 +207,8 @@ export class SampleTrackingService implements OnModuleInit, OnModuleDestroy {
    * movement goes out once; when a sync catches up several at once, only the
    * latest (and the export release from Brazilian customs) is e-mailed; the
    * others just show on the tracking page. Waits
-   * for the customer's e-mail: a movement recorded without it could never be
-   * sent later.
+   * for an e-mail (the export buyer's, from Clientes externos, or else the
+   * customer's): a movement recorded without it could never be sent later.
    */
   private async noticeCustomer(orderId: string, tracking: ShipmentTracking) {
     const rows: Array<{
@@ -216,13 +216,15 @@ export class SampleTrackingService implements OnModuleInit, OnModuleDestroy {
       country: string | null; language: string | null; shipment: Record<string, string | null> | null;
     }> =
       await this.db.$queryRawUnsafe(
-        `SELECT so."companyId",COALESCE(so."orderNumber",so.code) AS code,so.status::text AS status,c.email,c.name AS "customerName",
+        `SELECT so."companyId",COALESCE(so."orderNumber",so.code) AS code,so.status::text AS status,
+                COALESCE(NULLIF(trim(cb.email),''),NULLIF(trim(nb.email),''),NULLIF(trim(c.email),'')) AS email,
+                COALESCE(NULLIF(trim(cb."contactName"),''),NULLIF(trim(nb."contactName"),''),c.name) AS "customerName",
                 so."channelPayload"->'exportShipment' AS shipment,COALESCE(cb.country,nb.country) AS country,
                 COALESCE(cb.language,nb.language) AS language
            FROM "SalesOrder" so JOIN "Customer" c ON c.id=so."customerId"
            LEFT JOIN "ExportContract" ec ON ec."companyId"=so."companyId" AND ec.code=so."customerReference" AND ec.status<>'CANCELLED'
            LEFT JOIN "ExportBuyer" cb ON cb.id=ec."buyerId"
-           LEFT JOIN LATERAL (SELECT b.country,b.language FROM "ExportBuyer" b WHERE b."companyId"=so."companyId" AND lower(b.name)=lower(c.name) LIMIT 1) nb ON TRUE
+           LEFT JOIN LATERAL (SELECT b.country,b.language,b.email,b."contactName" FROM "ExportBuyer" b WHERE b."companyId"=so."companyId" AND lower(b.name)=lower(c.name) LIMIT 1) nb ON TRUE
           WHERE so.id=$1`,
         orderId,
       );
