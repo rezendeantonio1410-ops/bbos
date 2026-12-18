@@ -123,7 +123,7 @@ export default function ConduzirAulaPage() {
           )}
           {content.kind === "notes" && !data.live.reveal && (
             <div className={big ? "mx-auto max-w-[calc((100vh-140px)*16/9)]" : "mt-3 overflow-hidden rounded-2xl border border-stone-200"}>
-              <GuidedRound round={content.key === "notes2" ? 2 : 1} coffees={data.coffees.filter((c) => roundCodes(content.key, data.coffees.map((x) => x.code)).includes(c.code))} answered={answered} participants={data.participants} />
+              <GuidedRound coffees={data.coffees.filter((c) => roundCodes(content.key, data.coffees.map((x) => x.code)).includes(c.code))} answered={answered} participants={data.participants} />
             </div>
           )}
           {!content.slide && content.kind !== "notes" && !(big && data.live.reveal) && <div className={`mt-3 grid gap-2 ${big ? "grid-cols-3 text-2xl" : "grid-cols-3 text-sm"}`}>{content.steps.map((s, i) => <div key={s} className="rounded-xl bg-stone-50 p-3"><b className="block">{i + 1}</b>{s}</div>)}</div>}
@@ -223,7 +223,7 @@ function Results({ data, big }: { data: Live; big: boolean }) {
   const box = (node: React.ReactNode) => <div ref={ref} className={big ? "mt-6 scroll-mt-24" : "mt-4 rounded-2xl border-2 border-[#e76500] p-3"}>{node}</div>;
   if (r.stage === "tastes") return box(<TastesResult agg={r as unknown as TastesAgg} big={big} />);
   if (r.stage === "mixes") return box(<MixesResult agg={r as unknown as MixesAgg} big={big} />);
-  if (r.stage === "notes1" || r.stage === "notes2") return box(<><p className={`mb-3 font-bold ${big ? "text-4xl" : "text-sm"}`}>O que a turma sentiu · {r.answered} anotaram</p><NotesResult agg={r as unknown as NotesAgg} label={label} big={big} /></>);
+  if (r.stage === "notes") return box(<><p className={`mb-3 font-bold ${big ? "text-4xl" : "text-sm"}`}>O que a turma sentiu · {r.answered} anotaram</p><NotesResult agg={r as unknown as NotesAgg} label={label} big={big} /></>);
   return null;
 }
 
@@ -245,7 +245,7 @@ function ClosingScreen({ data, big, closed }: { data: Live; big: boolean; closed
         <h2 className="text-2xl font-bold">Muito obrigado pela presença.</h2>
         <p className="mt-1 text-sm text-[#1d2d3e]">{wishes}</p>
         <p className="mt-1 text-sm text-[#556b82]">Parceiro: <b className="text-[#1d2d3e]">Signa Coffee · Glaucia e Rodrigo</b>. Obrigado pela parceria neste encontro.</p>
-        <p className="mt-1 text-sm text-[#556b82]">{data.participants} na sala · {noted} anotaram a rodada 2{cities ? ` · ${cities} cidades` : ""}</p>
+        <p className="mt-1 text-sm text-[#556b82]">{data.participants} na sala · {noted} anotaram os cafés{cities ? ` · ${cities} cidades` : ""}</p>
         <ol className="mt-3 grid gap-2 md:grid-cols-3">{steps.map((s, i) => <li key={s} className="rounded-xl border border-[#d9e1e8] p-3 text-sm"><b className="mr-1 text-[#556b82]">{String(i + 1).padStart(2, "0")}</b>{s}</li>)}</ol>
         {!closed && <p className="mt-3 rounded-xl bg-[#fff4e5] p-3 text-sm text-[#8a4b00]"><b>Próximo passo:</b> toque em “Revelar ficha dos cafés”. Depois das perguntas, toque em “Encerrar a aula”.</p>}
       </div>
@@ -259,7 +259,7 @@ function ClosingScreen({ data, big, closed }: { data: Live; big: boolean; closed
         <p className="aula-up mt-6 max-w-[900px] text-3xl leading-snug text-[#1d2d3e]" style={{ animationDelay: "450ms" }}>{wishes}</p>
         <div className="aula-up mt-10 h-px w-24 bg-[#e76500]" style={{ animationDelay: "700ms" }} />
         <ol className="mt-8 space-y-4">{steps.map((s, i) => <li key={s} style={{ animationDelay: `${900 + i * 300}ms` }} className="aula-up flex items-baseline gap-6 text-2xl leading-snug text-[#1d2d3e]"><span className="w-10 shrink-0 font-semibold tabular-nums text-[#556b82]">{String(i + 1).padStart(2, "0")}</span><span>{s}</span></li>)}</ol>
-        <p className="aula-up mt-8 text-xl text-[#556b82]" style={{ animationDelay: "1800ms" }}><CountUp value={data.participants} ms={1500} /> pessoas na sala · <CountUp value={noted} ms={1500} /> anotaram a rodada 2{cities > 0 && <> · <CountUp value={cities} ms={1500} /> cidades</>}</p>
+        <p className="aula-up mt-8 text-xl text-[#556b82]" style={{ animationDelay: "1800ms" }}><CountUp value={data.participants} ms={1500} /> pessoas na sala · <CountUp value={noted} ms={1500} /> anotaram os cafés{cities > 0 && <> · <CountUp value={cities} ms={1500} /> cidades</>}</p>
         <div className="aula-up mt-10 flex items-center gap-4 border-t border-[#d9e1e8] pt-6" style={{ animationDelay: "2100ms" }}>
           <img src="/brand/founders/suzi-ninov.jpg" alt="Suzi Ninov" className="h-16 w-16 rounded-full object-cover" />
           <img src="/brand/founders/jose-rezende.jpg" alt="José Rezende" className="-ml-7 h-16 w-16 rounded-full border-4 border-white object-cover" />

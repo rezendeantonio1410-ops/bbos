@@ -9,14 +9,12 @@ test("cafés da aula recebem códigos A, B, C... sem referência do instrutor", 
   assert.throws(() => cleanCoffees([{ name: "só um" }]));
 });
 
-test("roteiro da aula guiada: cérebro, gostos, extração e anotações em duas rodadas", () => {
-  assert.deepEqual(CLASS_STAGES.map((s) => s.key), ["brain", "tastes", "mixes", "acids", "history", "extraction", "drip", "notes1", "notes2"]);
-  assert.equal(FINAL, 9);
-  assert.deepEqual(clampLive({ stage: 12, reveal: false }), { stage: 9, reveal: false });
+test("roteiro da aula guiada: cérebro, gostos, extração e os 4 cafés numa rodada só", () => {
+  assert.deepEqual(CLASS_STAGES.map((s) => s.key), ["brain", "tastes", "mixes", "acids", "history", "extraction", "drip", "notes"]);
+  assert.equal(FINAL, 8);
+  assert.deepEqual(clampLive({ stage: 12, reveal: false }), { stage: 8, reveal: false });
   assert.deepEqual(clampLive({ stage: 3, reveal: true }), { stage: 3, reveal: true });
-  assert.deepEqual(roundCodes("notes1", ["A", "B", "C", "D"]), ["A", "B"]);
-  assert.deepEqual(roundCodes("notes2", ["A", "B", "C", "D"]), ["C", "D"]);
-  assert.deepEqual(roundCodes("notes2", ["A", "B", "C"]), ["C"]);
+  assert.deepEqual(roundCodes("notes", ["A", "B", "C", "D"]), ["A", "B", "C", "D"]);
 });
 
 test("anotações da rodada: sabor, acidez e final mais marcados pela turma", () => {
@@ -25,9 +23,9 @@ test("anotações da rodada: sabor, acidez e final mais marcados pela turma", ()
     { flavor: { A: { descriptors: ["chocolate"] } } },
     { flavor: { C: { descriptors: ["floral"] } } },
   ];
-  const r = aggregateAny(all, "notes1", ["A", "B", "C", "D"]) as { answered: number; coffees: Array<{ code: string; n: number; flavor: unknown[]; aftertaste: unknown[] }> };
-  assert.equal(r.answered, 2);
-  assert.deepEqual(r.coffees.map((c) => c.code), ["A", "B"]);
+  const r = aggregateAny(all, "notes", ["A", "B", "C", "D"]) as { answered: number; coffees: Array<{ code: string; n: number; flavor: unknown[]; aftertaste: unknown[] }> };
+  assert.equal(r.answered, 3);
+  assert.deepEqual(r.coffees.map((c) => c.code), ["A", "B", "C", "D"]);
   assert.equal(r.coffees[0]!.n, 2);
   assert.deepEqual(r.coffees[0]!.flavor[0], { key: "chocolate", count: 2, pct: 100 });
   assert.deepEqual(r.coffees[1]!.aftertaste, [{ key: "doce", count: 1, pct: 100 }]);

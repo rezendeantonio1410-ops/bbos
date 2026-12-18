@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Rodada de prova guiada no telão: quem conduz passa os passos (os cafés,
+ * Prova guiada no telão, com os cafés lado a lado: quem conduz passa os passos (os cafés,
  * aroma, sabor, acidez, final e comparar) e a tela mostra o que fazer, com
  * imagens que ajudam a lembrar. O nome dos cafés fica sempre no topo.
  */
@@ -26,6 +26,12 @@ const TIPS = [
   ["🌡️", "Prove de novo morno", "Quando esfria um pouco, o doce e a fruta ficam mais fáceis."],
 ] as const;
 
+const COMPARE = [
+  ["🍯", "Qual é o mais doce?", "Doce que lembra caramelo, mel ou fruta madura."],
+  ["🍋", "Qual tem mais acidez?", "O que mais dá água na boca, com brilho de fruta."],
+  ["⏱️", "Qual tem o final mais longo?", "O sabor que fica mais tempo depois de engolir."],
+] as const;
+
 const colorOf = (code: string) => COFFEE_COLORS[code] ?? "#1d2d3e";
 const nameOf = (c: Coffee) => c.name || `Café ${c.code}`;
 const originOf = (c: Coffee) => [c.origin, c.process].filter(Boolean).join(" · ");
@@ -44,9 +50,8 @@ function NoteCard({ note, hint }: { note: Descriptor; hint?: string }) {
   );
 }
 
-export function GuidedRound({ round, coffees, answered, participants }: { round: 1 | 2; coffees: Coffee[]; answered: number; participants: number }) {
+export function GuidedRound({ coffees, answered, participants }: { coffees: Coffee[]; answered: number; participants: number }) {
   const [step, setStep] = useState(0);
-  useEffect(() => { setStep(0); }, [round]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
@@ -67,11 +72,11 @@ export function GuidedRound({ round, coffees, answered, participants }: { round:
               <button key={s} type="button" onClick={() => setStep(i)} className={`rounded-full font-bold ${i === step ? "bg-[#1d2d3e] text-white" : i < step ? "bg-[#f3efe8] text-[#2f7d4f]" : "bg-[#f3efe8] text-[#8a8170]"}`} style={{ fontSize: "1cqw", padding: ".4cqw 1cqw" }}>{i < step ? "✓ " : ""}{s}</button>
             ))}
           </div>
-          <div className="flex" style={{ gap: "1cqw" }}>
+          <div className="flex" style={{ gap: coffees.length > 2 ? ".5cqw" : "1cqw" }}>
             {coffees.map((c) => (
               <div key={c.code} className="flex items-center rounded-full border-2 border-stone-100" style={{ gap: ".6cqw", padding: ".3cqw 1.1cqw .3cqw .3cqw" }}>
-                <Badge code={c.code} size="2.8cqw" />
-                <div className="leading-tight"><b className="block" style={{ fontSize: "1.2cqw" }}>{nameOf(c)}</b>{originOf(c) && <small className="text-stone-500" style={{ fontSize: ".85cqw" }}>{originOf(c)}</small>}</div>
+                <Badge code={c.code} size={coffees.length > 2 ? "2.2cqw" : "2.8cqw"} />
+                <div className="leading-tight"><b className="block" style={{ fontSize: coffees.length > 2 ? "1cqw" : "1.2cqw" }}>{nameOf(c)}</b>{coffees.length <= 2 && originOf(c) && <small className="text-stone-500" style={{ fontSize: ".85cqw" }}>{originOf(c)}</small>}</div>
               </div>
             ))}
           </div>
@@ -79,9 +84,9 @@ export function GuidedRound({ round, coffees, answered, participants }: { round:
 
         {step === 0 && (
           <>
-            <p className="font-extrabold uppercase tracking-[.12em] text-[#e76500]" style={{ fontSize: "1cqw", marginTop: "1.4cqw" }}>Parte {round === 1 ? 8 : 9} · rodada {round}</p>
-            <h2 className="font-bold" style={{ fontSize: "3.2cqw" }}>Agora vamos provar {coffees.length === 2 ? "estes dois cafés" : "estes cafés"}</h2>
-            <p className="text-stone-600" style={{ fontSize: "1.5cqw" }}>Cada um na sua caneca, com a letra no drip. Prove um de cada vez e tome água entre eles.</p>
+            <p className="font-extrabold uppercase tracking-[.12em] text-[#e76500]" style={{ fontSize: "1cqw", marginTop: "1.4cqw" }}>Parte 8 · a prova</p>
+            <h2 className="font-bold" style={{ fontSize: "3.2cqw" }}>Agora vamos provar {coffees.length === 2 ? "estes dois cafés" : `os ${coffees.length} cafés lado a lado`}</h2>
+            <p className="text-stone-600" style={{ fontSize: "1.5cqw" }}>Cada um na sua caneca, com a letra. Prove de A até D, um de cada vez, e tome água entre eles.</p>
             <div className="grid" style={{ gridTemplateColumns: `repeat(${Math.max(1, coffees.length)}, 1fr)`, gap: "1.4cqw", marginTop: "1.4cqw" }}>
               {coffees.map((c) => (
                 <div key={c.code} className="rounded-[1.4cqw] border-[3px]" style={{ borderColor: `${colorOf(c.code)}55`, padding: "1.4cqw" }}>
@@ -163,16 +168,18 @@ export function GuidedRound({ round, coffees, answered, participants }: { round:
         {step === 5 && (
           <>
             <p className="font-extrabold uppercase tracking-[.12em] text-[#e76500]" style={{ fontSize: "1cqw", marginTop: "1.4cqw" }}>Agora compare</p>
-            <h2 className="font-bold" style={{ fontSize: "3.2cqw" }}>Um café ajuda a entender o outro</h2>
-            <div className="grid" style={{ gridTemplateColumns: `repeat(${Math.max(1, coffees.length)}, 1fr)`, gap: "1.4cqw", marginTop: "1.4cqw" }}>
-              {coffees.map((c) => (
-                <div key={c.code} className="rounded-[1.4cqw] border-[3px]" style={{ borderColor: `${colorOf(c.code)}55`, padding: "1.4cqw" }}>
-                  <h3 className="flex items-center font-bold" style={{ fontSize: "2cqw", gap: ".8cqw" }}><Badge code={c.code} size="3cqw" />{nameOf(c)}</h3>
-                  <p className="text-stone-600" style={{ fontSize: "1.3cqw", marginTop: ".6cqw" }}>Qual parece mais doce? Qual tem mais acidez? Qual tem o final mais longo?</p>
+            <h2 className="font-bold" style={{ fontSize: "3.2cqw" }}>Os {coffees.length} lado a lado: um ajuda a entender o outro</h2>
+            <p className="text-stone-600" style={{ fontSize: "1.5cqw" }}>Volte a cada caneca, de A até D, e responda de cabeça. Depois conte para a turma.</p>
+            <div className="grid" style={{ gridTemplateColumns: "repeat(3, 1fr)", gap: "1.2cqw", marginTop: "1.3cqw" }}>
+              {COMPARE.map(([e, q, tip]) => (
+                <div key={q} className="flex flex-col rounded-[1.4cqw] border-2 border-[#f0e6d8]" style={{ padding: "1.3cqw" }}>
+                  <b className="block" style={{ fontSize: "1.9cqw", lineHeight: 1.2 }}>{e} {q}</b>
+                  <p className="text-stone-600" style={{ fontSize: "1.1cqw", marginTop: ".4cqw" }}>{tip}</p>
+                  <div className="mt-auto flex" style={{ gap: ".6cqw", paddingTop: "1cqw" }}>{coffees.map((c) => <Badge key={c.code} code={c.code} size="3.2cqw" />)}</div>
                 </div>
               ))}
             </div>
-            <p className="rounded-[1.2cqw] bg-[#fff4e5] text-[#5c3300]" style={{ fontSize: "1.4cqw", padding: "1cqw 1.4cqw", marginTop: "1.2cqw" }}>📱 Termine de marcar no celular. Quando todos marcarem, revelamos o que a turma sentiu.</p>
+            <p className="rounded-[1.2cqw] bg-[#fff4e5] text-[#5c3300]" style={{ fontSize: "1.4cqw", padding: "1cqw 1.4cqw", marginTop: "1.2cqw" }}>📱 No celular, toque em <b>“Ver os {coffees.length} lado a lado”</b> para comparar o que você marcou. Quando todos terminarem, revelamos o que a turma sentiu.</p>
           </>
         )}
 

@@ -23,9 +23,10 @@ export function CodeBadge({ code, size = 46 }: { code: string; size?: number }) 
   return <span className="inline-grid shrink-0 place-items-center rounded-full font-extrabold" style={{ width: size, height: size, background: INK, color: GOLD, fontSize: size * 0.46 }}>{code}</span>;
 }
 
-/** Celular: abas dos cafés da rodada e os três grupos de chips. */
-export function NotesInput({ round, codes, label, value, onChange }: { round: number; codes: string[]; label: (code: string) => string; value: NotesAnswers; onChange: (group: NoteKey, code: string, descriptors: string[]) => void }) {
+/** Celular: abas dos cafés, os três grupos de chips e a comparação lado a lado. */
+export function NotesInput({ codes, label, value, onChange }: { codes: string[]; label: (code: string) => string; value: NotesAnswers; onChange: (group: NoteKey, code: string, descriptors: string[]) => void }) {
   const [active, setActive] = useState(codes[0] ?? "");
+  const [compare, setCompare] = useState(false);
   const code = codes.includes(active) ? active : codes[0] ?? "";
   if (!code) return null;
   const index = codes.indexOf(code);
@@ -41,19 +42,21 @@ export function NotesInput({ round, codes, label, value, onChange }: { round: nu
   return (
     <section className="px-4 pt-4" style={{ background: "#faf7f2" }}>
       <div className="flex items-center gap-3">
-        <CodeBadge code={code} />
+        {!compare && <CodeBadge code={code} />}
         <div className="min-w-0">
-          <p className="text-[11px] font-bold uppercase tracking-[.14em] text-[#b5651d]">Rodada {round} · {label(code)}</p>
-          <h2 className="text-[22px] font-bold leading-tight">Suas anotações</h2>
+          <p className="text-[11px] font-bold uppercase tracking-[.14em] text-[#b5651d]">{compare ? `Os ${codes.length} cafés` : label(code)}</p>
+          <h2 className="text-[22px] font-bold leading-tight">{compare ? "Lado a lado" : "Suas anotações"}</h2>
         </div>
       </div>
       <div className="mt-3 flex gap-2">
         {codes.map((c) => (
-          <button key={c} type="button" onClick={() => setActive(c)} aria-pressed={c === code} className="relative h-11 flex-1 rounded-xl text-base font-extrabold" style={c === code ? { background: INK, color: "#fff" } : { background: "#eee7dd", color: "#6b7785" }}>
-            {c}{filled(c) && c !== code && <span className="absolute right-2 top-1 text-[11px] text-[#256f3a]">✓</span>}
+          <button key={c} type="button" onClick={() => { setActive(c); setCompare(false); }} aria-pressed={!compare && c === code} className="relative h-11 flex-1 rounded-xl text-base font-extrabold" style={!compare && c === code ? { background: INK, color: "#fff" } : { background: "#eee7dd", color: "#6b7785" }}>
+            {c}{filled(c) && (compare || c !== code) && <span className="absolute right-2 top-1 text-[11px] text-[#256f3a]">✓</span>}
           </button>
         ))}
+        {codes.length > 1 && <button type="button" onClick={() => setCompare(true)} aria-pressed={compare} className="h-11 rounded-xl px-3 text-[13px] font-bold" style={compare ? { background: INK, color: "#fff" } : { background: "#eee7dd", color: "#6b7785" }}>Lado a lado</button>}
       </div>
+      {compare ? <SideBySide codes={codes} label={label} value={value} onPick={(c) => { setActive(c); setCompare(false); window.scrollTo({ top: 0, behavior: "smooth" }); }} /> : <>
       {NOTE_GROUPS.map((group) => {
         const picked = value[group.key]?.[code]?.descriptors ?? [];
         return (
@@ -73,18 +76,62 @@ export function NotesInput({ round, codes, label, value, onChange }: { round: nu
         );
       })}
       <p className="mt-4 rounded-2xl border border-[#ece5da] bg-[#fff] p-3 text-[13.5px] text-stone-600">Sem nota, sem certo ou errado. É o que <b className="text-[#1d2d3e]">você</b> sentiu.</p>
-      {next && <button type="button" onClick={() => { setActive(next); window.scrollTo({ top: 0, behavior: "smooth" }); }} className="mt-4 w-full rounded-2xl p-4 text-base font-bold text-white" style={{ background: "#0b3d2e" }}>Ir para o café {next} ›</button>}
+      {next
+        ? <button type="button" onClick={() => { setActive(next); window.scrollTo({ top: 0, behavior: "smooth" }); }} className="mt-4 w-full rounded-2xl p-4 text-base font-bold text-white" style={{ background: "#0b3d2e" }}>Ir para o café {next} ›</button>
+        : codes.length > 1 && <button type="button" onClick={() => { setCompare(true); window.scrollTo({ top: 0, behavior: "smooth" }); }} className="mt-4 w-full rounded-2xl p-4 text-base font-bold text-white" style={{ background: "#0b3d2e" }}>Ver os {codes.length} lado a lado ›</button>}
+      </>}
     </section>
   );
 }
 
-/** O que a turma mais marcou em cada café da rodada. */
+/** Comparação no celular: o que a pessoa marcou em cada café, um ao lado do outro. */
+function SideBySide({ codes, label, value, onPick }: { codes: string[]; label: (code: string) => string; value: NotesAnswers; onPick: (code: string) => void }) {
+  return (
+    <div className="mt-4">
+      <p className="text-[13.5px] text-stone-600">O que você marcou em cada café. Toque num café para mudar.</p>
+      <div className="mt-3 overflow-hidden rounded-2xl border border-[#ece5da] bg-[#fff]">
+        <table className="w-full table-fixed border-collapse text-left">
+          <colgroup><col style={{ width: 54 }} />{codes.map((c) => <col key={c} />)}</colgroup>
+          <thead>
+            <tr>
+              <th className="p-1.5" />
+              {codes.map((c) => (
+                <th key={c} className="px-1 py-2 text-center">
+                  <button type="button" onClick={() => onPick(c)} aria-label={`Mudar o café ${c}: ${label(c)}`} className="inline-grid"><CodeBadge code={c} size={32} /></button>
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {NOTE_GROUPS.map((g) => (
+              <tr key={g.key} className="border-t border-[#ece5da] align-top">
+                <th className="py-2 pl-2 pr-1 text-[11.5px] font-bold text-stone-500">{g.title}</th>
+                {codes.map((c) => {
+                  const picked = value[g.key]?.[c]?.descriptors ?? [];
+                  return (
+                    <td key={c} className="px-1 py-2">
+                      {picked.length ? <div className="flex flex-col gap-1">{picked.map((k) => <span key={k} className="rounded-lg px-1 py-0.5 text-center text-[11px] font-semibold leading-tight" style={{ background: `${g.color}26`, color: INK, overflowWrap: "anywhere" }}>{noteOf(k).label}</span>)}</div> : <button type="button" onClick={() => onPick(c)} className="w-full text-center text-[11.5px] text-stone-400 underline">marcar</button>}
+                    </td>
+                  );
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <ul className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-[12px] text-stone-600">{codes.map((c) => <li key={c}><b className="text-[#1d2d3e]">{c}</b> · {label(c)}</li>)}</ul>
+      <p className="mt-3 rounded-2xl border border-[#ece5da] bg-[#fff] p-3 text-[13.5px] text-stone-600">Qual é o mais doce? Qual tem mais acidez? Qual tem o final mais longo? Compare e conte para a turma.</p>
+    </div>
+  );
+}
+
+/** O que a turma mais marcou em cada café, lado a lado. */
 export function NotesResult({ agg, label, big, mine }: { agg: NotesAgg; label: (code: string) => string; big?: boolean; mine?: NotesAnswers }) {
   return (
-    <div className={`grid gap-3 ${big ? "grid-cols-2" : "sm:grid-cols-2"}`}>
+    <div className={`grid gap-3 ${big ? (agg.coffees.length > 2 ? "grid-cols-4" : "grid-cols-2") : agg.coffees.length > 2 ? "sm:grid-cols-2 xl:grid-cols-4" : "sm:grid-cols-2"}`}>
       {agg.coffees.map((c) => (
         <div key={c.code} className={`rounded-2xl border border-stone-200 bg-[#fff] ${big ? "p-6" : "p-3"}`}>
-          <div className={`flex items-center gap-2 font-bold ${big ? "text-3xl" : "text-[15px]"}`}><CodeBadge code={c.code} size={big ? 52 : 30} />{label(c.code)}<span className={`ml-auto font-normal text-stone-500 ${big ? "text-xl" : "text-xs"}`}>{c.n} anotaram</span></div>
+          <div className={`flex items-center gap-2 font-bold ${big ? (agg.coffees.length > 2 ? "text-2xl" : "text-3xl") : "text-[15px]"}`}><CodeBadge code={c.code} size={big ? 52 : 30} /><span className="min-w-0 leading-tight">{label(c.code)}{agg.coffees.length > 2 && <span className={`block font-normal text-stone-500 ${big ? "text-lg" : "text-xs"}`}>{c.n} anotaram</span>}</span>{agg.coffees.length <= 2 && <span className={`ml-auto font-normal text-stone-500 ${big ? "text-xl" : "text-xs"}`}>{c.n} anotaram</span>}</div>
           {NOTE_GROUPS.map((g) => (
             <div key={g.key} className={big ? "mt-4" : "mt-2"}>
               <p className={`font-bold text-stone-500 ${big ? "text-lg" : "text-[11px]"}`}>{g.title}</p>

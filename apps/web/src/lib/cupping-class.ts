@@ -74,7 +74,7 @@ export type StageContent = {
   hostTip: string;
 };
 
-const NOTES_STEPS: [string, string, string] = ["Prove um café de cada vez, com água entre eles", "Marque o sabor, a acidez e o que fica no final", "Sem nota e sem certo ou errado: é o que você sentiu"];
+const NOTES_STEPS: [string, string, string] = ["Prove de A até D, com água entre eles", "Marque o sabor, a acidez e o que fica no final", "Sem nota e sem certo ou errado: é o que você sentiu"];
 
 /** Roteiro da aula. As chaves precisam bater com CLASS_STAGES em apps/api/src/cupping-class.ts. */
 export const STAGES: StageContent[] = [
@@ -128,34 +128,25 @@ export const STAGES: StageContent[] = [
   },
   {
     key: "drip", kind: "slide", short: "Preparando os drips", title: "Vamos passar os cafés", subtitle: "Parte 7 · preparo · com Maikon", slide: "/aula/drip.jpg", host: "Maikon",
-    simple: "Dois cafés de cada vez: primeiro A e B, depois C e D.",
-    steps: ["Abra o drip e encaixe na caneca", "Despeje a água em 3 vezes", "Espere escorrer e retire"],
+    simple: "Os 4 cafés de uma vez: A, B, C e D lado a lado, para comparar.",
+    steps: ["Encaixe os 4 drips, cada um na caneca da sua letra", "Despeje a água em 3 vezes, de A até D", "Espere escorrer e retire"],
     fact: "Água demais de uma vez transborda o drip e o café sai fraco.",
     practice: "Use o mesmo passo a passo com o seu coador em casa.",
-    hostTip: "Maikon conduz. Prepare A e B junto com a turma; C e D vêm depois da 1ª rodada.",
+    hostTip: "Maikon conduz. Prepare os 4 junto com a turma, despejando a água de A até D em cada volta, para todos ficarem prontos ao mesmo tempo.",
   },
   {
-    key: "notes1", kind: "notes", short: "Rodada 1: cafés A e B", title: "Prove e anote: cafés A e B", subtitle: "Parte 8 · rodada 1", host: "José",
-    simple: "Agora é com você: prove e marque o sabor, a acidez e o que fica no final de cada café.",
-    steps: NOTES_STEPS,
-    fact: "Ninguém nasce provador: o cérebro aprende a dar nome aos sabores com repetição.",
-    practice: "Prove dois cafés lado a lado em casa e anote uma diferença entre eles.",
-    hostTip: "José retoma. Deixe a turma anotar em silêncio. Depois revele o que a turma sentiu.",
-  },
-  {
-    key: "notes2", kind: "notes", short: "Rodada 2: cafés C e D", title: "Prove e anote: cafés C e D", subtitle: "Parte 9 · rodada 2", host: "José",
-    simple: "Mesma coisa com os outros dois cafés. Compare com o que você sentiu na rodada 1.",
+    key: "notes", kind: "notes", short: "Prove os 4 cafés", title: "Prove e anote: os 4 cafés lado a lado", subtitle: "Parte 8 · a prova", host: "José",
+    simple: "Os 4 cafés na mesa, lado a lado. Prove um de cada vez e marque o sabor, a acidez e o que fica no final. Depois compare.",
     steps: NOTES_STEPS,
     fact: "Comparar é o melhor jeito de aprender: um café ajuda a entender o outro.",
-    practice: "Sirva dois cafés para alguém de casa e pergunte qual parece mais doce.",
-    hostTip: "José conduz. Antes de encerrar, pergunte: qual café surpreendeu?",
+    practice: "Prove dois cafés lado a lado em casa e anote uma diferença entre eles.",
+    hostTip: "José retoma. Vá de A até D, sempre com água entre eles. Deixe a turma anotar em silêncio; no fim, pergunte qual café surpreendeu e revele o que a turma sentiu.",
   },
 ];
 
-/** Cafés de cada rodada: a 1ª metade na rodada 1, o resto na rodada 2 (igual à API). */
+/** Cafés da rodada de anotação: os 4 de uma vez, lado a lado (igual à API). */
 export function roundCodes(key: string, codes: string[]) {
-  const half = Math.ceil(codes.length / 2);
-  return key === "notes1" ? codes.slice(0, half) : key === "notes2" ? codes.slice(half) : [];
+  return key === "notes" ? codes : [];
 }
 
 /** Anotações de cada café no celular. */
