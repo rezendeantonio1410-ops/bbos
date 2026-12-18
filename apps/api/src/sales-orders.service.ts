@@ -1,3 +1,4 @@
+import { receivableCustomerId } from "./sales-order-payer";
 import {
   BadRequestException,
   Injectable,
@@ -2899,7 +2900,7 @@ export class SalesOrdersService implements OnModuleInit, OnModuleDestroy {
           await transaction.accountsReceivable.create({
             data: {
               companyId: order.companyId,
-              customerId: order.customerId,
+              customerId: await receivableCustomerId(transaction, id, order.customerId),
               salesOrderId: id,
               issueDate,
               dueDate,

@@ -1,4 +1,5 @@
 import type { PrismaClient } from "@bbos/database";
+import { receivableCustomerId } from "./sales-order-payer";
 
 type ReceivableDatabase = Pick<
   PrismaClient,
@@ -53,11 +54,12 @@ export async function ensureSalesOrderReceivable(
 
   const issueDate = order.invoicedAt ?? new Date();
   const invoiceId = String(invoiceNumber ?? "").trim() || null;
+  const payerId = await receivableCustomerId(database, order.id, order.customerId);
   return database.accountsReceivable.upsert({
     where: { salesOrderId: order.id },
     create: {
       companyId: order.companyId,
-      customerId: order.customerId,
+      customerId: payerId,
       salesOrderId: order.id,
       invoiceId,
       issueDate,

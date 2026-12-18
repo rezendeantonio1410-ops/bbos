@@ -1,5 +1,5 @@
 import { normalizeCnpj } from "@bbos/shared";
-import { isValidCnpj } from "./supplier-verification";
+import { isValidCnpj, isValidCpf, validateStateRegistration } from "./supplier-verification";
 
 // Commercial end-customer data stays isolated from fiscal Customer and billing recipients.
 export type PartnerEndCustomerPatch = Partial<{
@@ -36,7 +36,7 @@ export const partnerEndCustomerRequiredFields: readonly Field[] = [
 ];
 
 const labels: Record<Field, string> = {
-  name: "Nome / Razão social", taxId: "CNPJ", postalCode: "CEP", street: "Rua",
+  name: "Nome / Razão social", taxId: "CNPJ ou CPF", postalCode: "CEP", street: "Rua",
   number: "Número", district: "Bairro", complement: "Complemento", city: "Cidade", state: "UF",
   stateRegistration: "Inscrição estadual",
   email: "E-mail", phone: "Telefone", notes: "Observações",
@@ -71,11 +71,18 @@ export function parsePartnerEndCustomerPatch(
       if (value.length < 2 || value.length > 180) throw new Error("Informe o nome do cliente (2 a 180 caracteres).");
       values.name = value;
     } else if (key === "taxId") {
-      const cnpj = normalizeCnpj(value);
-      if (value && !isValidCnpj(cnpj)) {
-        throw new Error("CNPJ inválido. Confira os 14 caracteres (números e, no formato novo, letras).");
+      // CNPJ (also the new alphanumeric format) or CPF, so the NF-e can go to a person.
+      const cpf = value.replace(/\D/g, "");
+      if (value && cpf.length === 11 && !/[A-Za-z]/.test(value)) {
+        if (!isValidCpf(cpf)) throw new Error("CPF inválido. Confira os 11 números.");
+        values.taxId = cpf;
+      } else {
+        const cnpj = normalizeCnpj(value);
+        if (value && !isValidCnpj(cnpj)) {
+          throw new Error("CNPJ inválido. Confira os 14 caracteres (números e, no formato novo, letras).");
+        }
+        values.taxId = cnpj || null;
       }
-      values.taxId = cnpj || null;
     } else if (key === "postalCode") {
       const digits = value.replace(/\D/g, "");
       if (value && digits.length !== 8) throw new Error("Informe um CEP com 8 dígitos.");
@@ -88,6 +95,7 @@ export function parsePartnerEndCustomerPatch(
       // Optional and manual (public CNPJ data has no IE): digits or ISENTO.
       const normalized = value.toUpperCase();
       if (normalized === "ISENTO" || normalized === "ISENTA") values.stateRegistration = "ISENTO";
+      else if (/^N[AÃ]O[ _-]?CONTRIBUINTE$/.test(normalized)) values.stateRegistration = "NAO CONTRIBUINTE";
       else {
         const digits = normalized.replace(/[.\-/\s]/g, "");
         if (digits && !/^[0-9A-Z]{2,14}$/.test(digits)) {
@@ -106,6 +114,11 @@ export function parsePartnerEndCustomerPatch(
       }
       values[key] = value || null;
     }
+  }
+  // IE number must fit the UF (same rule the NF-e uses) when both come together.
+  const ie = values.stateRegistration;
+  if (ie && ie !== "ISENTO" && ie !== "NAO CONTRIBUINTE" && values.state && !validateStateRegistration(ie, values.state)) {
+    throw new Error(`Inscrição estadual inválida para ${values.state}. Confira os números.`);
   }
   for (const field of partnerEndCustomerRequiredFields) {
     const present = Object.prototype.hasOwnProperty.call(values, field);

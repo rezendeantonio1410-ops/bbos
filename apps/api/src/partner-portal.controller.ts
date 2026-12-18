@@ -36,6 +36,7 @@ import { isValidPartnerRequestedReadyDate } from "./partner-ready-date";
 import { partnerPaymentDateTerms } from "./partner-payment-date";
 import { parseSignaReportYear, signaReportYearBounds } from "./signa-report-period";
 import { selectSignaFiscalRecipient } from "./signa-billing-recipient";
+import { SIGNA_END_CUSTOMER_RECIPIENT, endCustomerFiscalMessage, fiscalCustomerFromEndCustomer, withFiscalIssues } from "./signa-end-customer-billing";
 import { parseBillableUnitPrice } from "./partner-price-validation";
 import { parsePartnerEndCustomerPatch, partnerEndCustomerFields, isPartnerEndCustomerUniqueViolation } from "./partner-end-customer-input";
 import {
@@ -1250,6 +1251,49 @@ export class PartnerPortalController {
   }
 
   /**
+   * The fiscal Customer for a Signa client (same CNPJ/CPF in this company).
+   * An existing record is reused as is; a new one is created from the Signa
+   * client data. Its credit stays "not analysed": Signa is the payer.
+   */
+  private async signaClientFiscalCustomer(
+    transaction: Prisma.TransactionClient,
+    companyId: string,
+    row: Record<string, unknown>,
+  ): Promise<string> {
+    const data = fiscalCustomerFromEndCustomer(row);
+    const existing = await transaction.$queryRawUnsafe<Array<{ id: string }>>(
+      `SELECT id FROM "Customer"
+        WHERE "companyId"=$1 AND active=true
+          AND upper(regexp_replace(COALESCE("taxId",''),'[^0-9A-Za-z]','','g'))=$2
+        ORDER BY "createdAt" ASC LIMIT 1`,
+      companyId, data.taxId,
+    );
+    if (existing[0]) return existing[0].id;
+    const created = await transaction.customer.create({
+      data: {
+        companyId,
+        name: data.name,
+        legalName: data.legalName,
+        taxId: data.taxId,
+        postalCode: data.postalCode,
+        address: data.address,
+        addressNumber: data.addressNumber,
+        addressComplement: data.addressComplement,
+        district: data.district,
+        city: data.city,
+        state: data.state,
+        stateRegistration: data.stateRegistration,
+        stateRegistrationType: data.stateRegistrationType,
+        email: data.email,
+        phone: data.phone,
+        segment: "Cliente Signa",
+      },
+      select: { id: true },
+    });
+    return created.id;
+  }
+
+  /**
    * Only the authenticated Signa distributor, whose linked pricing Customer
    * has the same CNPJ as its partner account, may see these fiscal choices.
    * The end-customer commercial registry must never be used as an NF-e recipient.
@@ -1302,6 +1346,8 @@ export class PartnerPortalController {
     const recipients = await this.findSignaBillingRecipients(actor.companyId, partner);
     return {
       enabled: true,
+      // NF straight to the Signa client chosen as "cliente final"; Signa still pays.
+      endCustomerOption: SIGNA_END_CUSTOMER_RECIPIENT,
       recipients: recipients.map(({ id, name, documentType, taxIdVerificationStatus, fiscalReady }) => ({
         id, name, documentType, taxIdVerificationStatus, fiscalReady,
       })),
@@ -1571,7 +1617,7 @@ export class PartnerPortalController {
         ORDER BY name ASC LIMIT 500`,
       actor.companyId, partner.id,
     );
-    return { customers };
+    return { customers: withFiscalIssues(customers) };
   }
 
   @Get("end-customer-history")
@@ -1755,7 +1801,7 @@ export class PartnerPortalController {
         throw new BadRequestException("Selecione o comprador antes do destinatário fiscal.");
       }
       const recipients = await this.findSignaBillingRecipients(actor.companyId, partner);
-      if (!recipients.some(row =>
+      if (draft.billingRecipientId !== SIGNA_END_CUSTOMER_RECIPIENT && !recipients.some(row =>
         row.id === draft.billingRecipientId && row.pricingCustomerId === draft.customerId
       )) {
         throw new BadRequestException("Destinatário fiscal não autorizado.");
@@ -1937,11 +1983,34 @@ export class PartnerPortalController {
     const customerId = String(body.customerId ?? "").trim();
     await this.assertCustomer(partner, actor.companyId, customerId);
     let fiscalCustomerId = customerId;
-    if (signaDistributor) {
+    const requestedRecipient = String(body.billingRecipientId ?? "").trim();
+    // NF straight to a Signa client: the fiscal Customer is found or created
+    // inside the order transaction; Signa (customerId) stays as the payer.
+    let endCustomerBilling: { row: Record<string, unknown> } | null = null;
+    if (signaDistributor && requestedRecipient === SIGNA_END_CUSTOMER_RECIPIENT) {
+      const available = await this.findSignaBillingRecipients(actor.companyId, partner);
+      if (!available.some((entry) => entry.id === customerId && entry.pricingCustomerId === customerId && entry.documentType === "CNPJ")) {
+        throw new BadRequestException("Conta Signa não liberada para faturar em nome de clientes.");
+      }
+      const endCustomerId = String(body.partnerEndCustomerId ?? "").trim();
+      if (!endCustomerId) {
+        throw new BadRequestException("Escolha o cliente da Signa que vai receber a NF.");
+      }
+      const rows = await this.database.$queryRawUnsafe<Array<Record<string, unknown>>>(
+        `SELECT id,name,"taxId","postalCode",street,number,district,complement,city,state,"stateRegistration",email,phone
+           FROM "PartnerEndCustomer"
+          WHERE id=$1 AND "companyId"=$2 AND "partnerId"=$3 AND active=true LIMIT 1`,
+        endCustomerId, actor.companyId, partner.id,
+      );
+      if (!rows[0]) throw new BadRequestException("Cliente final não pertence à carteira deste parceiro.");
+      const missing = endCustomerFiscalMessage(rows[0]);
+      if (missing) throw new BadRequestException(missing);
+      endCustomerBilling = { row: rows[0] };
+    } else if (signaDistributor) {
       const available = await this.findSignaBillingRecipients(actor.companyId, partner);
       const selected = selectSignaFiscalRecipient(
         customerId,
-        String(body.billingRecipientId ?? "").trim(),
+        requestedRecipient,
         available.filter((entry) => entry.pricingCustomerId === customerId),
       );
       if (!selected) {
@@ -2083,7 +2152,11 @@ export class PartnerPortalController {
     const customerReference = String(body.customerReference ?? "").trim() || null;
     const orderNotes = [
       `Criado no portal por ${partner.name}.`,
-      signaDistributor ? `Conta de preços: Signa Coffee. Destinatário fiscal: ${fiscalCustomerId === customerId ? "Signa (CNPJ)" : "Rodrigo (CPF)"}.` : "",
+      signaDistributor
+        ? endCustomerBilling
+          ? `Conta de preços: Signa Coffee. Destinatário fiscal: cliente da Signa ${String(endCustomerBilling.row.name ?? "").trim()}. Cobrança: Signa Coffee.`
+          : `Conta de preços: Signa Coffee. Destinatário fiscal: ${fiscalCustomerId === customerId ? "Signa (CNPJ)" : "Rodrigo (CPF)"}.`
+        : "",
       partner.portalAccessLevel === "DISTRIBUTOR"
         ? "Pedido de distribuidor sob encomenda: aguardando aprovação de José ou Suzi, confirmação da data de entrega e liberação para produção."
         : "",
@@ -2117,6 +2190,9 @@ export class PartnerPortalController {
             actor.companyId,
           );
           const orderNumber = await this.nextOrderNumber(actor.companyId, transaction);
+          if (endCustomerBilling) {
+            fiscalCustomerId = await this.signaClientFiscalCustomer(transaction, actor.companyId, endCustomerBilling.row);
+          }
           const order = await this.salesOrders.create(
             actor.companyId,
             {
@@ -2147,6 +2223,12 @@ export class PartnerPortalController {
             customerReference,
             actor.companyId,
           );
+          if (endCustomerBilling) {
+            await transaction.$executeRawUnsafe(
+              `UPDATE "SalesOrder" SET "payerCustomerId"=$3 WHERE id=$1 AND "companyId"=$2`,
+              order.id, actor.companyId, customerId,
+            );
+          }
           if (partnerEndCustomerId) {
             await transaction.$executeRawUnsafe(
               `UPDATE "SalesOrder" SET "partnerEndCustomerId"=$3

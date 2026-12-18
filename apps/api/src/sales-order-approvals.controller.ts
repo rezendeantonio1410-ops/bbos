@@ -1,3 +1,4 @@
+import { receivableCustomerId } from "./sales-order-payer";
 import {
   BadRequestException,
   Body,
@@ -276,7 +277,7 @@ export class SalesOrderApprovalsController {
     await this.assertOrderVisibleToActor(actor, orderId);
     const rows = await this.salesOrders.database.$queryRawUnsafe<any[]>(
       `SELECT so."paymentType",so."totalAmount",c.id AS "customerId",c.active,c."paymentTerms",c."creditStatus",c."creditLimit"
-         FROM "SalesOrder" so JOIN "Customer" c ON c.id=so."customerId"
+         FROM "SalesOrder" so JOIN "Customer" c ON c.id=COALESCE(so."payerCustomerId",so."customerId")
         WHERE so.id=$1 AND so."companyId"=$2`,
       orderId,
       actor.companyId,
@@ -350,7 +351,7 @@ export class SalesOrderApprovalsController {
         const locked = await tx.$queryRawUnsafe<any[]>(
           `SELECT so.id,so.status,so."paymentType",so."totalAmount",
                   c.id AS "customerId",c.active,c."paymentTerms",c."creditStatus",c."creditLimit"
-             FROM "SalesOrder" so JOIN "Customer" c ON c.id=so."customerId"
+             FROM "SalesOrder" so JOIN "Customer" c ON c.id=COALESCE(so."payerCustomerId",so."customerId")
             WHERE so.id=$1 AND so."companyId"=$2 FOR UPDATE OF so`,
           orderId,
           actor.companyId,
@@ -435,7 +436,7 @@ export class SalesOrderApprovalsController {
             await tx.accountsReceivable.create({
               data: {
                 companyId: actor.companyId,
-                customerId: order.customerId,
+                customerId: await receivableCustomerId(tx, orderId, order.customerId),
                 salesOrderId: orderId,
                 issueDate: acceptedAt,
                 dueDate: new Date(`${withoutPayment.dueDate}T12:00:00Z`),
@@ -493,14 +494,14 @@ export class SalesOrderApprovalsController {
                 COALESCE((SELECT SUM(ar."openAmount") FROM "AccountsReceivable" ar
                            WHERE ar."customerId"=c.id AND ar.status NOT IN ('PAID','CANCELLED')),0)
                 + COALESCE((SELECT SUM(pending."totalAmount") FROM "SalesOrder" pending
-                             WHERE pending."customerId"=c.id
+                             WHERE COALESCE(pending."payerCustomerId",pending."customerId")=c.id
                                AND pending."paymentType"='TERM'
                                AND pending.status IN ('CONFIRMED','RESERVED','PICKING','READY_TO_SHIP','INVOICED','IN_PRODUCTION','SHIPPED')
                                AND NOT EXISTS (SELECT 1 FROM "AccountsReceivable" ar2 WHERE ar2."salesOrderId"=pending.id)),0)
               )::numeric AS "openReceivables"
          FROM "SalesOrderCustomerApproval" a
          JOIN "SalesOrder" so ON so.id=a."salesOrderId"
-         JOIN "Customer" c ON c.id=so."customerId"
+         JOIN "Customer" c ON c.id=COALESCE(so."payerCustomerId",so."customerId")
         WHERE a."tokenHash"=$1 LIMIT 1`,
       sha256(token),
     );
@@ -604,7 +605,7 @@ export class SalesOrderApprovalsController {
         const locked = await tx.$queryRawUnsafe<any[]>(
           `SELECT so.id,so.status,so."paymentType",so."paymentTermsSnapshot",so."totalAmount",
                 c.id AS "customerId",c.active,c.email,c."paymentTerms",c."creditStatus",c."creditLimit"
-           FROM "SalesOrder" so JOIN "Customer" c ON c.id=so."customerId"
+           FROM "SalesOrder" so JOIN "Customer" c ON c.id=COALESCE(so."payerCustomerId",so."customerId")
           WHERE so.id=$1 FOR UPDATE OF so`,
           approval.salesOrderId,
         );
