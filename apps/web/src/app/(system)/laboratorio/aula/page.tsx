@@ -4,9 +4,16 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { GraduationCap, Plus } from "lucide-react";
 import { CoffeeDot } from "@/components/cupping-class-ui";
-import { STAGES } from "@/lib/cupping-class";
+import { SIGNA_CLASS_COFFEES, STAGES } from "@/lib/cupping-class";
 
 type Row = { id: string; code: string; title: string; status: string; coffees: number; participants: number; stage: number; createdAt: string };
+
+/** Um café da Signa leva junto as notas e o perfil do rótulo; os outros, só o nome. */
+const coffeeFor = (raw: string | undefined) => {
+  const name = raw?.trim();
+  const signa = SIGNA_CLASS_COFFEES.find((c) => c.name.localeCompare(name ?? "", "pt-BR", { sensitivity: "base" }) === 0);
+  return signa ? { ...signa } : { name: name || undefined };
+};
 
 const stageLabel = (stage: number) => (stage < 0 ? "Sala de espera" : stage >= STAGES.length ? "Encerramento" : STAGES[stage]!.short);
 
@@ -14,7 +21,7 @@ export default function AulasPage() {
   const [rows, setRows] = useState<Row[] | null>(null);
   const [title, setTitle] = useState("Aula de prova · 4 cafés");
   const [count, setCount] = useState(4);
-  const [names, setNames] = useState<string[]>(["", "", "", "", "", ""]);
+  const [names, setNames] = useState<string[]>([...SIGNA_CLASS_COFFEES.map((c) => c.name), "", ""]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -25,7 +32,7 @@ export default function AulasPage() {
   const create = async () => {
     setBusy(true); setError("");
     try {
-      const response = await fetch("/api/cupping-class/sessions", { method: "POST", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title, coffees: Array.from({ length: count }, (_, i) => ({ name: names[i]?.trim() || undefined })) }) });
+      const response = await fetch("/api/cupping-class/sessions", { method: "POST", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title, coffees: Array.from({ length: count }, (_, i) => coffeeFor(names[i])) }) });
       const body = await response.json();
       if (!response.ok) throw new Error(body.message ?? "Não foi possível criar a aula.");
       window.location.href = `/laboratorio/aula/${body.id}`;
@@ -51,7 +58,7 @@ export default function AulasPage() {
             <label key={i} className="flex items-center gap-2"><CoffeeDot code={String.fromCharCode(65 + i)} /><input value={names[i] ?? ""} maxLength={80} onChange={(e) => setNames((list) => list.map((n, j) => (j === i ? e.target.value : n)))} placeholder={["Ex.: Clássico", "Ex.: Frutado", "Ex.: Encorpado", "Ex.: Especial", "Nome do café", "Nome do café"][i]} className="w-full rounded-xl border border-stone-200 p-2.5 text-sm" /></label>
           ))}
         </div>
-        <p className="mt-2 text-xs text-stone-500">Depois de criar, em “Cafés”, você completa a origem, o processo e as notas que aparecem na revelação (pode ser no dia).</p>
+        <p className="mt-2 text-xs text-stone-500">Já vêm os 4 cafés da Signa, com as notas e o perfil do rótulo. Depois de criar, em “Cafés”, você completa origem e processo se quiser.</p>
         {error && <p className="mt-2 rounded-xl bg-red-50 p-2 text-sm text-red-700">{error}</p>}
       </section>
 

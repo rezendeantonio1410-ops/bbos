@@ -167,6 +167,33 @@ export const FINAL_NOTES: Descriptor[] = [
   { key: "doce", label: "Doce" }, { key: "limpo", label: "Limpo" }, { key: "longo", label: "Longo" },
   { key: "curto", label: "Curto" }, { key: "amargo", label: "Amargo" }, { key: "seco", label: "Seco" },
 ];
+/**
+ * Os 4 cafés da Signa servidos na aula, com o que está no rótulo de cada pacote.
+ * O perfil usa só as notas da lista do celular que o rótulo confirma.
+ */
+export const SIGNA_CLASS_COFFEES: Array<{ name: string; notes: string; profile: Partial<Record<"flavor" | "acidity" | "aftertaste", string[]>> }> = [
+  {
+    name: "Clássico",
+    notes: "Chocolate ao leite, castanhas e caramelo. Acidez delicada, corpo médio. Doçura 7 · Acidez 4 · Corpo 7 · Complexidade 4.",
+    profile: { flavor: ["chocolate", "nozes", "caramelo"] },
+  },
+  {
+    name: "Seleção Caramelo",
+    notes: "Caramelo, doce de leite e baunilha. Acidez redonda, corpo cremoso. Doçura 8 · Acidez 4 · Corpo 8 · Complexidade 6.",
+    profile: { flavor: ["caramelo"] },
+  },
+  {
+    name: "Seleção Frutado",
+    notes: "Maçã vermelha, pera e ameixa. Acidez suculenta, corpo macio. Doçura 7 · Acidez 7 · Corpo 6 · Complexidade 7.",
+    profile: { flavor: ["frutas-vermelhas"], acidity: ["malica"] },
+  },
+  {
+    name: "Reserva",
+    notes: "Manga, mel e frutas vermelhas. Acidez estruturada, corpo aveludado. Doçura 8 · Acidez 8 · Corpo 7 · Complexidade 9.",
+    profile: { flavor: ["frutas-amarelas", "mel", "frutas-vermelhas"] },
+  },
+];
+
 export const NOTE_GROUPS = [
   { key: "flavor" as const, title: "Sabor", hint: "escolha quantos quiser", notes: AROMA_NOTES, color: "#d9902f" },
   { key: "acidity" as const, title: "Acidez", hint: "lembra de qual fruta?", notes: NOTE_ACIDS, color: "#e9b949" },
