@@ -281,7 +281,7 @@ function ClosingScreen({ data, big, closed }: { data: Live; big: boolean; closed
   );
 }
 
-/** Sala de espera: 3 telas aprovadas que se revezam, com QR, link e contagem ao vivo por cima. */
+/** Sala de espera: telas aprovadas que se revezam, com o QR grande sempre à direita, link e contagem ao vivo. */
 const LOBBY_SLIDES: Array<{ src: string; alt: string; map?: true }> = [
   { src: "/aula/lobby-quem-somos.jpg", alt: "Quem somos: José e Suzi" },
   { src: "map", alt: "De onde a turma está provando", map: true },
@@ -295,30 +295,28 @@ function LobbyScreen({ data, big, onStart }: { data: Live; big: boolean; onStart
   const [pausedUntil, setPausedUntil] = useState(0);
   useEffect(() => { const t = setInterval(() => { if (Date.now() >= pausedUntil) setI((v) => (v + 1) % LOBBY_SLIDES.length); }, 12000); return () => clearInterval(t); }, [pausedUntil]);
   const slide = LOBBY_SLIDES[i]!;
-  const qrCenter = i === 0;
-  // A faixa de baixo ocupa 96 de 1080 px do slide; a barra ao vivo é desenhada por cima dela.
+  const link = data.publicUrl.replace(/^https?:\/\//, "");
+  // QR sempre grande e no mesmo lugar (coluna da direita), em todas as telas, para ler do fundo da sala.
+  // A faixa de baixo ocupa 96 de 1080 px do slide; a barra é desenhada por cima dela.
   return (
-    <div className={big ? "mx-auto w-full max-w-[calc(100vh*16/9)]" : ""}>
-      <div className={`relative overflow-hidden ${big ? "" : "rounded-2xl border border-stone-200"}`} style={{ containerType: "inline-size" }}>
-        {slide.map ? <div className="relative aspect-video w-full"><ClassMapSlide map={data.map} participants={data.participants} /></div> : <img src={slide.src} alt={slide.alt} className="block aspect-video w-full object-cover" />}
-        {qrCenter && data.qrCodeDataUrl && (
-          // Primeira tela: QR grande no centro, entre as fotos, para ler do fundo da sala.
-          <div className="absolute left-1/2 top-[43%] flex -translate-x-1/2 -translate-y-1/2 flex-col items-center rounded-[1.2cqw] text-center shadow-2xl" style={{ background: "#ffffff", padding: "1.1cqw 1.1cqw .9cqw" }}>
-            <img src={data.qrCodeDataUrl} alt="QR da aula" style={{ width: "15.5cqw", height: "15.5cqw" }} />
-            <b className="text-[#1d2d3e]" style={{ fontSize: "1.45cqw", marginTop: ".5cqw" }}>📱 Aponte a câmera</b>
-            <span className="text-[#556b82]" style={{ fontSize: "1cqw" }}>e entre na aula</span>
+    <div className={big ? "mx-auto w-full max-w-[calc(100vh*16/9*1.22)]" : ""}>
+      <div className={`flex overflow-hidden ${big ? "" : "rounded-2xl border border-stone-200"}`} style={{ containerType: "inline-size", background: "#ffffff" }}>
+        <div className="relative min-w-0" style={{ flex: "0 0 78%", containerType: "inline-size" }}>
+          {slide.map ? <div className="relative aspect-video w-full"><ClassMapSlide map={data.map} participants={data.participants} /></div> : <img src={slide.src} alt={slide.alt} className="block aspect-video w-full object-cover" />}
+          <div className="absolute inset-x-0 bottom-0 flex items-center" style={{ background: "#ffffff", height: "5cqw", gap: "1.2cqw", padding: "0 2.1cqw", borderTop: "1px solid #eee" }}>
+            <p className="min-w-0 flex-1 text-stone-600" style={{ fontSize: "1.35cqw" }}>Confira seu kit: {data.coffees.length} cafés moídos, filtros drip, copinhos e sachês</p>
+            <div className="flex" style={{ gap: "0.6cqw" }}>{LOBBY_SLIDES.map((s, j) => <button key={s.src} type="button" onClick={() => { setI(j); setPausedUntil(Date.now() + 60_000); }} aria-label={`Tela ${j + 1}: ${s.alt}`} title={s.alt} className="rounded-full" style={{ width: "0.9cqw", height: "0.9cqw", background: j === i ? "#1d2d3e" : "#d6d0c6" }} />)}</div>
           </div>
-        )}
-        <div className="absolute inset-x-0 bottom-0 flex items-center" style={{ background: "#ffffff", height: "5cqw", gap: "1.15cqw", padding: "0 2.1cqw", borderTop: "1px solid #eee" }}>
-          {!qrCenter && data.qrCodeDataUrl && <img src={data.qrCodeDataUrl} alt="QR da aula" style={{ width: "3.75cqw", height: "3.75cqw" }} />}
-          <div className="min-w-0 flex-1 leading-tight" style={{ fontSize: "1.15cqw" }}>
-            <p>{qrCenter ? "Ou entre em" : "Aponte a câmera ou entre em"} <b className="text-[#0a6ed1]">{data.publicUrl.replace(/^https?:\/\//, "")}</b></p>
-            <p className="text-stone-500" style={{ fontSize: "0.95cqw" }}>Confira seu kit: {data.coffees.length} cafés moídos, filtros drip, copinhos e sachês</p>
-          </div>
-          <div className="flex" style={{ gap: "0.5cqw" }}>{LOBBY_SLIDES.map((s, j) => <button key={s.src} type="button" onClick={() => { setI(j); setPausedUntil(Date.now() + 60_000); }} aria-label={`Tela ${j + 1}: ${s.alt}`} title={s.alt} className="rounded-full" style={{ width: "0.7cqw", height: "0.7cqw", background: j === i ? "#1d2d3e" : "#d6d0c6" }} />)}</div>
-          <span className="whitespace-nowrap font-bold text-[#bb0000]" style={{ fontSize: "1.15cqw" }}>● AO VIVO · {data.participants} na sala</span>
-          {onStart && <button type="button" onClick={onStart} className="whitespace-nowrap rounded-xl font-bold text-white" style={{ background: "#0b3d2e", fontSize: "1.15cqw", padding: "0.6cqw 1.4cqw" }}>Começar a aula ›</button>}
         </div>
+        <aside className="flex min-w-0 flex-1 flex-col items-center justify-center text-center" style={{ padding: "1.2cqw", borderLeft: "1px solid #d9e1e8", gap: ".7cqw" }}>
+          <b className="text-[#1d2d3e]" style={{ fontSize: "1.6cqw", lineHeight: 1.15 }}>📱 Aponte a câmera<br />e entre na aula</b>
+          {data.qrCodeDataUrl
+            ? <img src={data.qrCodeDataUrl} alt="QR da aula" className="block" style={{ width: "19cqw", height: "19cqw" }} />
+            : <div className="grid place-items-center rounded-xl bg-stone-100 text-stone-500" style={{ width: "19cqw", height: "19cqw", fontSize: "1cqw" }}>QR indisponível</div>}
+          <span className="break-all text-[#0a6ed1]" style={{ fontSize: ".85cqw", lineHeight: 1.25 }}>{link}</span>
+          <span className="whitespace-nowrap font-bold text-[#bb0000]" style={{ fontSize: "1.3cqw" }}>● AO VIVO · {data.participants} na sala</span>
+          {onStart && <button type="button" onClick={onStart} className="whitespace-nowrap rounded-xl font-bold text-white" style={{ background: "#0b3d2e", fontSize: "1.1cqw", padding: "0.6cqw 1.3cqw" }}>Começar a aula ›</button>}
+        </aside>
       </div>
       {!big && (
         <div className="mt-3 flex flex-wrap items-start gap-4">
