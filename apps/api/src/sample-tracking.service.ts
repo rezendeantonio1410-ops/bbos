@@ -11,20 +11,15 @@ import {
   readTrackInfo,
   track17,
 } from "./sample-tracking";
-import { carrierCode, guessCarrier, trackNumber, trackingFromReading, type ShipmentStage, type ShipmentTracking } from "./export-shipment-tracking";
-import { exportStageEvent, type ExportStage } from "./export-notices";
+import { carrierCode, guessCarrier, trackNumber, trackingFromReading, type ShipmentTracking } from "./export-shipment-tracking";
+import { shipmentMilestones } from "./export-milestones";
 import { SalesOrderCustomerLifecycleService } from "./sales-order-customer-lifecycle.service";
-
-const NOTICE_FOR_STAGE: Record<ShipmentStage, ExportStage> = {
-  SHIPPED: "EXPORT_SHIPPED",
-  IN_TRANSIT: "EXPORT_IN_TRANSIT",
-  CUSTOMS: "EXPORT_CUSTOMS",
-  DELIVERED: "EXPORT_DELIVERED",
-};
 
 // A prepared sample with a tracking code is synced too: the carrier tells when it left.
 const ACTIVE = ["PREPARED", "SENT", "IN_TRANSIT", "CUSTOMS"];
 const SIX_HOURS = 6 * 3_600_000;
+/** Export orders on the way are asked every 20 minutes, so each movement reaches the map and the customer quickly. */
+const ORDER_INTERVAL = 20 * 60_000;
 
 type SampleRow = { id: string; status: string; carrier: string | null; trackingCode: string; responseDays: number | null; trackingRegisteredAt: Date | null };
 
@@ -36,6 +31,7 @@ export class SampleTrackingService implements OnModuleInit, OnModuleDestroy {
   private readonly db: any = prisma;
   private readonly logger = new Logger(SampleTrackingService.name);
   private timer?: NodeJS.Timeout;
+  private orderTimer?: NodeJS.Timeout;
 
   constructor(private readonly customerLifecycle: SalesOrderCustomerLifecycleService) {}
 
@@ -47,11 +43,14 @@ export class SampleTrackingService implements OnModuleInit, OnModuleDestroy {
     if (scheduledJobsDisabled() || !this.enabled()) return;
     this.timer = setInterval(() => void this.syncAll().catch(() => undefined), SIX_HOURS);
     this.timer.unref?.();
+    this.orderTimer = setInterval(() => void this.syncOrders().catch(() => undefined), ORDER_INTERVAL);
+    this.orderTimer.unref?.();
     setTimeout(() => void this.syncAll().catch(() => undefined), 60_000).unref?.();
   }
 
   onModuleDestroy() {
     if (this.timer) clearInterval(this.timer);
+    if (this.orderTimer) clearInterval(this.orderTimer);
   }
 
   private item(sample: SampleRow) {
@@ -188,7 +187,7 @@ export class SampleTrackingService implements OnModuleInit, OnModuleDestroy {
         const next = trackingFromReading(readTrackInfo(entry), order.tracking, guessCarrier(order.code));
         if (next.events.length !== (order.tracking?.events?.length ?? 0) || next.step !== order.tracking?.step) changed += 1;
         await this.saveOrderTracking(order.id, order.code, next);
-        if (next.step) await this.noticeCustomer(order.id, next.step).catch((error) =>
+        await this.noticeCustomer(order.id, next).catch((error) =>
           this.logger.warn(`Export notice failed for ${order.id}: ${error instanceof Error ? error.message : String(error)}`));
       }
       return { synced: registered.length, changed, message: null };
@@ -200,35 +199,48 @@ export class SampleTrackingService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * Tells the customer the stage the carrier reports (embarcado, em trânsito,
-   * alfândega, entregue): a public event on the tracking page plus the e-mail.
-   * Same key as the manual notice, so each stage goes out once. Waits for the
-   * customer's e-mail: a stage recorded without it could never be sent later.
+   * Tells the customer each main movement the carrier reports (coleta,
+   * chegada em Campinas, alfândega, chegada no país, saiu para entrega,
+   * entregue): a public event on the tracking page plus the e-mail. Each
+   * movement goes out once; when a sync catches up several at once, only the
+   * latest is e-mailed and the others just show on the tracking page. Waits
+   * for the customer's e-mail: a movement recorded without it could never be
+   * sent later.
    */
-  private async noticeCustomer(orderId: string, step: ShipmentStage) {
-    const rows: Array<{ code: string; status: string; email: string | null; customerName: string | null; shipment: Record<string, string | null> | null }> =
+  private async noticeCustomer(orderId: string, tracking: ShipmentTracking) {
+    const rows: Array<{ code: string; status: string; email: string | null; country: string | null; shipment: Record<string, string | null> | null }> =
       await this.db.$queryRawUnsafe(
-        `SELECT COALESCE(so."orderNumber",so.code) AS code,so.status::text AS status,c.email,c.name AS "customerName",
-                so."channelPayload"->'exportShipment' AS shipment
-           FROM "SalesOrder" so JOIN "Customer" c ON c.id=so."customerId" WHERE so.id=$1`,
+        `SELECT COALESCE(so."orderNumber",so.code) AS code,so.status::text AS status,c.email,
+                so."channelPayload"->'exportShipment' AS shipment,COALESCE(cb.country,nb.country) AS country
+           FROM "SalesOrder" so JOIN "Customer" c ON c.id=so."customerId"
+           LEFT JOIN "ExportContract" ec ON ec."companyId"=so."companyId" AND ec.code=so."customerReference" AND ec.status<>'CANCELLED'
+           LEFT JOIN "ExportBuyer" cb ON cb.id=ec."buyerId"
+           LEFT JOIN LATERAL (SELECT b.country FROM "ExportBuyer" b WHERE b."companyId"=so."companyId" AND lower(b.name)=lower(c.name) LIMIT 1) nb ON TRUE
+          WHERE so.id=$1`,
         orderId,
       );
     const row = rows[0];
     if (!row?.shipment || ["DRAFT", "CANCELLED"].includes(row.status)) return;
     if (!String(row.email ?? "").includes("@")) return;
-    const stage = NOTICE_FOR_STAGE[step];
-    const event = exportStageEvent(stage, {
-      customerName: String(row.customerName ?? ""),
-      orderCode: row.code,
-      modeLabel: row.shipment.modeLabel ?? null,
+    const milestones = shipmentMilestones({
+      events: tracking.events,
+      step: tracking.step,
       origin: row.shipment.origin ?? null,
       destination: row.shipment.destination ?? null,
-      trackingCode: row.shipment.trackingCode ?? null,
+      destCountry: row.country,
     });
-    await this.customerLifecycle.record(orderId, stage, event.title, event.detail, "CARRIER", `export-notice:${orderId}:${stage}`, {
-      trackingCode: row.shipment.trackingCode ?? null,
-      fromCarrier: true,
-    });
+    if (!milestones.length) return;
+    const prefix = `export-milestone:${orderId}:`;
+    const told: Array<{ key: string }> = await this.db.$queryRawUnsafe(
+      `SELECT "idempotencyKey" AS key FROM "SalesOrderCustomerEvent" WHERE "salesOrderId"=$1 AND "idempotencyKey" LIKE $2`,
+      orderId, `${prefix}%`,
+    );
+    const fresh = milestones.filter((m) => !told.some((t) => t.key === prefix + m.key));
+    for (const [index, m] of fresh.entries()) {
+      const tracked = row.shipment.trackingCode ? ` Rastreio: ${row.shipment.trackingCode}.` : "";
+      await this.customerLifecycle.record(orderId, m.eventType, m.title, m.detail + tracked, "CARRIER", prefix + m.key,
+        { trackingCode: row.shipment.trackingCode ?? null, milestone: m.key, carrierAt: m.at }, index === fresh.length - 1);
+    }
   }
 
   /** Writes the tracking only while the order still carries the same code. */
