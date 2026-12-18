@@ -205,7 +205,8 @@ export class SampleTrackingService implements OnModuleInit, OnModuleDestroy {
    * chegada em Campinas, alfândega, chegada no país, saiu para entrega,
    * entregue): a public event on the tracking page plus the e-mail. Each
    * movement goes out once; when a sync catches up several at once, only the
-   * latest is e-mailed and the others just show on the tracking page. Waits
+   * latest (and the export release from Brazilian customs) is e-mailed; the
+   * others just show on the tracking page. Waits
    * for the customer's e-mail: a movement recorded without it could never be
    * sent later.
    */
@@ -246,11 +247,12 @@ export class SampleTrackingService implements OnModuleInit, OnModuleDestroy {
     const english = !/^pt/i.test(String(row.language ?? ""));
     const trackingCode = row.shipment.trackingCode ?? null;
     for (const [index, m] of fresh.entries()) {
-      const latest = index === fresh.length - 1;
+      // The latest movement is always e-mailed; the export release from Brazilian customs too, even when a later one arrives in the same sync.
+      const email = index === fresh.length - 1 || m.key === "RELEASED_BR";
       const tracked = trackingCode ? ` Rastreio: ${trackingCode}.` : "";
       const inserted = await this.customerLifecycle.record(orderId, m.eventType, m.title, m.detail + tracked, "CARRIER", prefix + m.key,
-        { trackingCode, milestone: m.key, carrierAt: m.at }, latest && !english);
-      if (!latest || !english || !inserted) continue;
+        { trackingCode, milestone: m.key, carrierAt: m.at }, email && !english);
+      if (!email || !english || !inserted) continue;
       const payload: ExportMilestoneEmailPayload = {
         milestone: m.key,
         orderCode: row.code,
