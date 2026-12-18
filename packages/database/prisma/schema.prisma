@@ -816,7 +816,8 @@ model Customer {
   creditNotes             String?
   creditReviewedAt        DateTime?
   creditReviewedBy        String?
-  salesOrders             SalesOrder[]
+  salesOrders             SalesOrder[]                @relation("SalesOrderCustomer")
+  payerSalesOrders        SalesOrder[]                @relation("SalesOrderPayer")
   accountsReceivable      AccountsReceivable[]
   reconciliationItems     ReconciliationItem[]
   storefrontPartners      StorefrontPartnerCustomer[]
@@ -2116,7 +2117,10 @@ model SalesOrder {
   companyId                    String
   company                      Company                       @relation(fields: [companyId], references: [id], onDelete: Cascade)
   customerId                   String
-  customer                     Customer                      @relation(fields: [customerId], references: [id])
+  customer                     Customer                      @relation("SalesOrderCustomer", fields: [customerId], references: [id])
+  /// Who pays when the NF-e goes to someone else (Signa: NF to its client, receivable with Signa).
+  payerCustomerId              String?
+  payerCustomer                Customer?                     @relation("SalesOrderPayer", fields: [payerCustomerId], references: [id], onDelete: SetNull, map: "SalesOrder_payerCustomer_fkey")
   createdByStorefrontPartnerId String?
   createdByStorefrontPartner   StorefrontPartner?            @relation(fields: [createdByStorefrontPartnerId], references: [id], onDelete: SetNull)
   brokerId                     String?
@@ -2189,6 +2193,7 @@ model SalesOrder {
   @@index([customerId, status])
   @@index([companyId, orderType, status])
   @@index([createdByStorefrontPartnerId, orderedAt])
+  @@index([companyId, payerCustomerId], map: "SalesOrder_payerCustomer_idx")
   @@index([brokerId])
   @@index([salesChannelId, status])
   @@index([companyId, importedAt])
