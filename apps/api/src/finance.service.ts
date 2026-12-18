@@ -452,11 +452,36 @@ export class FinanceService implements OnModuleDestroy {
     };
   }
 
-  listReceivables(companyId?: string) {
-    return this.database.accountsReceivable.findMany({
+  async listReceivables(companyId?: string) {
+    const rows = await this.database.accountsReceivable.findMany({
       where: companyId ? { companyId } : undefined,
       include: { customer: true, salesOrder: true, payments: true },
       orderBy: { dueDate: "asc" },
+    });
+    if (!rows.length) return rows;
+    // Title number follows creation order inside the company (RC-0001, RC-0002…).
+    const order = [...rows].sort(
+      (a, b) => a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id),
+    );
+    const numberOf = new Map(order.map((row, index) => [row.id, receivableNumber(index + 1)]));
+    const orderIds = rows
+      .filter((row) => !row.invoiceId && row.salesOrderId)
+      .map((row) => row.salesOrderId as string);
+    const notes = orderIds.length
+      ? await this.database.$queryRaw<Array<{ salesOrderId: string; number: string }>>`
+          SELECT DISTINCT ON (d."salesOrderId") d."salesOrderId" AS "salesOrderId", d.number AS number
+            FROM "FiscalDocument" d
+           WHERE d."salesOrderId" = ANY(${orderIds}::text[]) AND d.number IS NOT NULL
+           ORDER BY d."salesOrderId", d."createdAt" DESC`
+      : [];
+    const noteOf = new Map(notes.map((note) => [note.salesOrderId, note.number]));
+    return rows.map((row) => {
+      const raw = row.invoiceId ?? (row.salesOrderId ? noteOf.get(row.salesOrderId) : undefined) ?? null;
+      return {
+        ...row,
+        accountNumber: numberOf.get(row.id) ?? null,
+        invoiceNumber: raw ? raw.replace(/^0+(?=\d)/, "") : null,
+      };
     });
   }
   async listPayables(companyId?: string) {
@@ -1096,4 +1121,8 @@ export class FinanceService implements OnModuleDestroy {
 
 export function payableNumber(sequence: number) {
   return `PG-${String(sequence).padStart(4, "0")}`;
+}
+
+export function receivableNumber(sequence: number) {
+  return `RC-${String(sequence).padStart(4, "0")}`;
 }
