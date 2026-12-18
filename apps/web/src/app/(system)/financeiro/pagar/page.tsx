@@ -9,14 +9,15 @@ import {
   FileText,
   Link2,
   Plus,
-  ReceiptText,
   Repeat2,
   WalletCards,
   X,
 } from "lucide-react";
-import { Badge, Card } from "@bbos/ui";
+import { PayablesBoard } from "@/components/payables-board";
+import { PayableSendDrawer } from "@/components/payable-send-drawer";
+import type { BoardPayable } from "@/lib/payables-board";
 
-type Payable = {
+type Payable = BoardPayable & {
   id: string;
   description: string;
   category: string;
@@ -30,7 +31,7 @@ type Payable = {
   documentNumber?: string | null;
   recurrenceIndex?: number | null;
   recurrenceCount?: number | null;
-  supplier?: { name?: string | null } | null;
+  supplier?: { id?: string; name?: string | null } | null;
   costCenter?: { name?: string | null } | null;
   costEvent?: { id: string } | null;
 };
@@ -129,11 +130,6 @@ function parseMoney(value: string) {
     : Number(normalized);
 }
 
-function formatDate(value?: string | null) {
-  if (!value) return "—";
-  return new Date(value).toLocaleDateString("pt-BR", { timeZone: "UTC" });
-}
-
 function recommendedCenter(category: string) {
   if (category === "Frete / logística") return "LOGISTICS_INVENTORY";
   if (
@@ -161,6 +157,7 @@ export default function PayablesPage() {
   const [form, setForm] = React.useState(initialForm);
   const [payable, setPayable] = React.useState<Payable | null>(null);
   const [paying, setPaying] = React.useState(false);
+  const [sending, setSending] = React.useState<Payable | null>(null);
   const [payment, setPayment] = React.useState({
     amount: "",
     financialAccountId: "",
@@ -334,17 +331,6 @@ export default function PayablesPage() {
     }
   };
 
-  const active = rows.filter(
-    (row) => !["PAID", "CANCELLED"].includes(row.status),
-  );
-  const open = active.reduce(
-    (sum, row) => sum + Number(row.openAmount || 0),
-    0,
-  );
-  const overdue = active
-    .filter((row) => new Date(row.dueDate) < new Date())
-    .reduce((sum, row) => sum + Number(row.openAmount || 0), 0);
-
   return (
     <div className="mx-auto max-w-[1500px] space-y-5">
       <div className="flex flex-wrap items-end justify-between gap-4">
@@ -372,16 +358,6 @@ export default function PayablesPage() {
         </button>
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-3">
-        <Kpi label="Em aberto" value={money.format(open)} />
-        <Kpi
-          label="Vencido"
-          value={money.format(overdue)}
-          tone={overdue > 0 ? "danger" : "neutral"}
-        />
-        <Kpi label="Lançamentos" value={String(rows.length)} />
-      </div>
-
       {message && (
         <div className="flex items-center gap-2 rounded-xl border border-emerald-100 bg-emerald-50 p-3 text-sm text-emerald-800">
           <CheckCircle2 size={17} /> {message}
@@ -389,100 +365,7 @@ export default function PayablesPage() {
       )}
       {error && !showNew && !payable && <ErrorMessage>{error}</ErrorMessage>}
 
-      <Card className="overflow-hidden p-0">
-        <div className="hidden grid-cols-8 gap-3 border-b bg-stone-50 p-4 text-[10px] font-bold uppercase tracking-wide text-stone-500 md:grid">
-          <span>Categoria</span>
-          <span className="col-span-2">Descrição</span>
-          <span>Vencimento</span>
-          <span>Valor</span>
-          <span>Em aberto</span>
-          <span>Status</span>
-          <span>Ação</span>
-        </div>
-        {loading ? (
-          <div className="p-10 text-center text-sm text-stone-500">
-            Carregando compromissos reais…
-          </div>
-        ) : rows.length === 0 ? (
-          <div className="p-12 text-center">
-            <ReceiptText className="mx-auto text-stone-300" />
-            <p className="mt-3 font-semibold">Nenhuma despesa lançada</p>
-            <p className="mt-1 text-sm text-stone-500">
-              Comece por água, energia, aluguel ou outra despesa do mês.
-            </p>
-          </div>
-        ) : (
-          rows.map((row) => {
-            const isOpen = !["PAID", "CANCELLED"].includes(row.status);
-            const isOverdue = isOpen && new Date(row.dueDate) < new Date();
-            return (
-              <div
-                key={row.id}
-                className={`grid gap-2 border-b border-stone-100 p-4 text-xs md:grid-cols-8 md:items-center ${row.status === "CANCELLED" ? "text-stone-400 opacity-60" : ""}`}
-              >
-                <span className="font-semibold">{row.category}</span>
-                <span className="col-span-2 min-w-0">
-                  <span className="block truncate font-semibold text-stone-800">
-                    {row.description}
-                  </span>
-                  <span className="mt-1 block text-[11px] text-stone-500">
-                    {row.supplier?.name ?? "Sem fornecedor"} ·{" "}
-                    {row.costCenter?.name ?? "Sem centro"}
-                  </span>
-                  <span className="mt-1 flex flex-wrap gap-1">
-                    {row.costEvent && <Mini>custo integrado</Mini>}
-                    {row.recurrenceCount && (
-                      <Mini>
-                        {row.recurrenceIndex}/{row.recurrenceCount} mensal
-                      </Mini>
-                    )}
-                    {row.documentNumber && (
-                      <Mini>doc. {row.documentNumber}</Mini>
-                    )}
-                  </span>
-                </span>
-                <span>{formatDate(row.dueDate)}</span>
-                <span>{money.format(Number(row.amount || 0))}</span>
-                <span className="font-bold">
-                  {money.format(Number(row.openAmount || 0))}
-                </span>
-                <Badge
-                  tone={
-                    row.status === "PAID"
-                      ? "success"
-                      : row.status === "CANCELLED"
-                        ? "neutral"
-                        : isOverdue
-                          ? "danger"
-                          : "warning"
-                  }
-                >
-                  {row.status === "PAID"
-                    ? "Pago"
-                    : row.status === "CANCELLED"
-                      ? "Cancelada"
-                      : isOverdue
-                        ? "Vencido"
-                        : "A pagar"}
-                </Badge>
-                {isOpen ? (
-                  <button
-                    data-bbos-write-action
-                    onClick={() => openPayment(row)}
-                    className="min-h-10 rounded-xl border px-3 text-xs font-bold text-forest-800"
-                  >
-                    Dar baixa
-                  </button>
-                ) : (
-                  <span className="text-[11px] text-stone-400">
-                    {row.status === "CANCELLED" ? "Não será paga" : "Concluído"}
-                  </span>
-                )}
-              </div>
-            );
-          })
-        )}
-      </Card>
+      <PayablesBoard rows={rows} today={today()} loading={loading} onPay={openPayment} onSend={setSending} />
 
       <div className="rounded-2xl border border-violet-100 bg-violet-50 p-4 text-sm text-violet-900">
         <strong>Fluxo único do BBOS</strong>
@@ -492,6 +375,18 @@ export default function PayablesPage() {
           duplicidade.
         </p>
       </div>
+
+      {sending && (
+        <PayableSendDrawer
+          row={sending}
+          onClose={() => setSending(null)}
+          onPaid={() => {
+            const row = sending;
+            setSending(null);
+            openPayment(row);
+          }}
+        />
+      )}
 
       {showNew && (
         <Drawer
@@ -956,29 +851,6 @@ function Toggle({
   );
 }
 
-function Kpi({
-  label,
-  value,
-  tone = "neutral",
-}: {
-  label: string;
-  value: string;
-  tone?: "neutral" | "danger";
-}) {
-  return (
-    <Card className="p-4">
-      <p className="text-[10px] font-bold uppercase tracking-wide text-stone-400">
-        {label}
-      </p>
-      <p
-        className={`mt-2 text-xl font-bold ${tone === "danger" ? "text-red-700" : "text-stone-900"}`}
-      >
-        {value}
-      </p>
-    </Card>
-  );
-}
-
 function Field({
   label,
   children,
@@ -993,14 +865,6 @@ function Field({
         {children}
       </div>
     </label>
-  );
-}
-
-function Mini({ children }: { children: React.ReactNode }) {
-  return (
-    <span className="rounded-full bg-stone-100 px-2 py-0.5 text-[9px] font-bold text-stone-500">
-      {children}
-    </span>
   );
 }
 

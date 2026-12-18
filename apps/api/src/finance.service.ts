@@ -459,16 +459,58 @@ export class FinanceService implements OnModuleDestroy {
       orderBy: { dueDate: "asc" },
     });
   }
-  listPayables(companyId?: string) {
-    return this.database.accountsPayable.findMany({
+  async listPayables(companyId?: string) {
+    const rows = await this.database.accountsPayable.findMany({
       where: companyId ? { companyId } : undefined,
       include: {
         supplier: true,
         costCenter: true,
         costEvent: true,
         payments: true,
+        purchase: { select: { id: true, purchaseNumber: true } },
+        purchaseInstallment: { select: { installmentNumber: true } },
       },
       orderBy: { dueDate: "asc" },
+    });
+    if (!rows.length) return rows;
+    // Account number follows creation order inside the company (PG-0001, PG-0002…).
+    const order = [...rows].sort(
+      (a, b) => a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id),
+    );
+    const numberOf = new Map(order.map((row, index) => [row.id, payableNumber(index + 1)]));
+    const ids = rows.map((row) => row.id);
+    const purchaseIds = [...new Set(rows.map((row) => row.purchaseId).filter((id): id is string => !!id))];
+    const [notes, installments] = await Promise.all([
+      this.database.$queryRaw<Array<{ payableId: string | null; purchaseId: string | null; number: string | null }>>`
+        SELECT a."accountsPayableId" AS "payableId", a."purchaseId" AS "purchaseId", d.number AS number
+          FROM "FiscalDocumentAllocation" a
+          JOIN "FiscalDocument" d ON d.id = a."fiscalDocumentId"
+         WHERE d.number IS NOT NULL
+           AND (a."accountsPayableId" = ANY(${ids}::text[]) OR a."purchaseId" = ANY(${purchaseIds}::text[]))`,
+      purchaseIds.length
+        ? this.database.greenCoffeePurchaseInstallment.groupBy({
+            by: ["purchaseId"],
+            where: { purchaseId: { in: purchaseIds } },
+            _count: { _all: true },
+          })
+        : Promise.resolve([] as Array<{ purchaseId: string; _count: { _all: number } }>),
+    ]);
+    const installmentCount = new Map(installments.map((row) => [row.purchaseId, row._count._all]));
+    return rows.map((row) => {
+      const invoices = new Set<string>();
+      for (const note of notes) {
+        if (note.number && (note.payableId === row.id || (row.purchaseId && note.purchaseId === row.purchaseId)))
+          invoices.add(note.number);
+      }
+      if (!invoices.size && row.source === "NFE_ENTRADA" && row.documentNumber)
+        invoices.add(row.documentNumber.split("-")[0] ?? row.documentNumber);
+      return {
+        ...row,
+        accountNumber: numberOf.get(row.id) ?? null,
+        invoiceNumbers: [...invoices],
+        installmentNumber: row.purchaseInstallment?.installmentNumber ?? null,
+        installmentCount: row.purchaseId ? installmentCount.get(row.purchaseId) ?? null : null,
+      };
     });
   }
 
@@ -1050,4 +1092,8 @@ export class FinanceService implements OnModuleDestroy {
       { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
     );
   }
+}
+
+export function payableNumber(sequence: number) {
+  return `PG-${String(sequence).padStart(4, "0")}`;
 }
