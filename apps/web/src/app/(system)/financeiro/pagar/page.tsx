@@ -1,22 +1,23 @@
 "use client";
 
 import * as React from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
 import {
-  ArrowLeft,
   CheckCircle2,
   CircleDollarSign,
   FileText,
   Link2,
   Plus,
-  ReceiptText,
   Repeat2,
   WalletCards,
   X,
 } from "lucide-react";
-import { Badge, Card } from "@bbos/ui";
+import { PayablesBoard } from "@/components/payables-board";
+import { PayableSendDrawer } from "@/components/payable-send-drawer";
+import type { BoardPayable } from "@/lib/payables-board";
 
-type Payable = {
+type Payable = BoardPayable & {
   id: string;
   description: string;
   category: string;
@@ -30,7 +31,7 @@ type Payable = {
   documentNumber?: string | null;
   recurrenceIndex?: number | null;
   recurrenceCount?: number | null;
-  supplier?: { name?: string | null } | null;
+  supplier?: { id?: string; name?: string | null } | null;
   costCenter?: { name?: string | null } | null;
   costEvent?: { id: string } | null;
 };
@@ -129,11 +130,6 @@ function parseMoney(value: string) {
     : Number(normalized);
 }
 
-function formatDate(value?: string | null) {
-  if (!value) return "—";
-  return new Date(value).toLocaleDateString("pt-BR", { timeZone: "UTC" });
-}
-
 function recommendedCenter(category: string) {
   if (category === "Frete / logística") return "LOGISTICS_INVENTORY";
   if (
@@ -161,6 +157,7 @@ export default function PayablesPage() {
   const [form, setForm] = React.useState(initialForm);
   const [payable, setPayable] = React.useState<Payable | null>(null);
   const [paying, setPaying] = React.useState(false);
+  const [sending, setSending] = React.useState<Payable | null>(null);
   const [payment, setPayment] = React.useState({
     amount: "",
     financialAccountId: "",
@@ -334,158 +331,48 @@ export default function PayablesPage() {
     }
   };
 
-  const active = rows.filter(
-    (row) => !["PAID", "CANCELLED"].includes(row.status),
-  );
-  const open = active.reduce(
-    (sum, row) => sum + Number(row.openAmount || 0),
-    0,
-  );
-  const overdue = active
-    .filter((row) => new Date(row.dueDate) < new Date())
-    .reduce((sum, row) => sum + Number(row.openAmount || 0), 0);
-
   return (
     <div className="mx-auto max-w-[1500px] space-y-5">
-      <div className="flex flex-wrap items-end justify-between gap-4">
+      <header className="flex flex-wrap items-end justify-between gap-4 text-[#1d2d3e]">
         <div>
-          <Link
-            href="/financeiro"
-            className="inline-flex min-h-10 items-center gap-2 text-xs font-bold text-forest-700"
-          >
-            <ArrowLeft size={14} /> Financeiro
-          </Link>
-          <p className="mt-2 text-[10px] font-bold uppercase tracking-[.16em] text-forest-700">
-            Despesas e compromissos
-          </p>
-          <h1 className="mt-1 text-3xl font-bold">Contas a pagar</h1>
-          <p className="mt-1 text-sm text-stone-500">
-            Um único lançamento alimenta financeiro, custos e conciliação.
+          <h1 className="text-[26px] font-bold leading-tight">Contas a pagar</h1>
+          <p className="mt-1 text-[13.5px] text-[#556b82]">
+            Cada conta com seu número, a nota fiscal e de onde veio. Um lançamento alimenta financeiro, custos e conciliação.
           </p>
         </div>
         <button
           data-bbos-write-action
           onClick={openNew}
-          className="inline-flex min-h-12 items-center gap-2 rounded-xl bg-stone-950 px-4 text-sm font-semibold text-white"
+          className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-[#0a6ed1] px-4 text-[13.5px] font-semibold text-white hover:bg-[#0858a8]"
         >
-          <Plus size={17} /> Nova despesa
+          <Plus size={16} /> Nova despesa
         </button>
-      </div>
-
-      <div className="grid gap-3 sm:grid-cols-3">
-        <Kpi label="Em aberto" value={money.format(open)} />
-        <Kpi
-          label="Vencido"
-          value={money.format(overdue)}
-          tone={overdue > 0 ? "danger" : "neutral"}
-        />
-        <Kpi label="Lançamentos" value={String(rows.length)} />
-      </div>
+      </header>
 
       {message && (
-        <div className="flex items-center gap-2 rounded-xl border border-emerald-100 bg-emerald-50 p-3 text-sm text-emerald-800">
+        <div className="flex items-center gap-2 rounded-lg border border-[#cfe5d4] bg-[#f3faf4] px-3 py-2.5 text-[13px] text-[#256f3a]">
           <CheckCircle2 size={17} /> {message}
         </div>
       )}
       {error && !showNew && !payable && <ErrorMessage>{error}</ErrorMessage>}
 
-      <Card className="overflow-hidden p-0">
-        <div className="hidden grid-cols-8 gap-3 border-b bg-stone-50 p-4 text-[10px] font-bold uppercase tracking-wide text-stone-500 md:grid">
-          <span>Categoria</span>
-          <span className="col-span-2">Descrição</span>
-          <span>Vencimento</span>
-          <span>Valor</span>
-          <span>Em aberto</span>
-          <span>Status</span>
-          <span>Ação</span>
-        </div>
-        {loading ? (
-          <div className="p-10 text-center text-sm text-stone-500">
-            Carregando compromissos reais…
-          </div>
-        ) : rows.length === 0 ? (
-          <div className="p-12 text-center">
-            <ReceiptText className="mx-auto text-stone-300" />
-            <p className="mt-3 font-semibold">Nenhuma despesa lançada</p>
-            <p className="mt-1 text-sm text-stone-500">
-              Comece por água, energia, aluguel ou outra despesa do mês.
-            </p>
-          </div>
-        ) : (
-          rows.map((row) => {
-            const isOpen = !["PAID", "CANCELLED"].includes(row.status);
-            const isOverdue = isOpen && new Date(row.dueDate) < new Date();
-            return (
-              <div
-                key={row.id}
-                className="grid gap-2 border-b border-stone-100 p-4 text-xs md:grid-cols-8 md:items-center"
-              >
-                <span className="font-semibold">{row.category}</span>
-                <span className="col-span-2 min-w-0">
-                  <span className="block truncate font-semibold text-stone-800">
-                    {row.description}
-                  </span>
-                  <span className="mt-1 block text-[11px] text-stone-500">
-                    {row.supplier?.name ?? "Sem fornecedor"} ·{" "}
-                    {row.costCenter?.name ?? "Sem centro"}
-                  </span>
-                  <span className="mt-1 flex flex-wrap gap-1">
-                    {row.costEvent && <Mini>custo integrado</Mini>}
-                    {row.recurrenceCount && (
-                      <Mini>
-                        {row.recurrenceIndex}/{row.recurrenceCount} mensal
-                      </Mini>
-                    )}
-                    {row.documentNumber && (
-                      <Mini>doc. {row.documentNumber}</Mini>
-                    )}
-                  </span>
-                </span>
-                <span>{formatDate(row.dueDate)}</span>
-                <span>{money.format(Number(row.amount || 0))}</span>
-                <span className="font-bold">
-                  {money.format(Number(row.openAmount || 0))}
-                </span>
-                <Badge
-                  tone={
-                    row.status === "PAID"
-                      ? "success"
-                      : isOverdue
-                        ? "danger"
-                        : "warning"
-                  }
-                >
-                  {row.status === "PAID"
-                    ? "Pago"
-                    : isOverdue
-                      ? "Vencido"
-                      : "A pagar"}
-                </Badge>
-                {isOpen ? (
-                  <button
-                    data-bbos-write-action
-                    onClick={() => openPayment(row)}
-                    className="min-h-10 rounded-xl border px-3 text-xs font-bold text-forest-800"
-                  >
-                    Dar baixa
-                  </button>
-                ) : (
-                  <span className="text-[11px] text-stone-400">Concluído</span>
-                )}
-              </div>
-            );
-          })
-        )}
-      </Card>
+      <PayablesBoard rows={rows} today={today()} loading={loading} onPay={openPayment} onSend={setSending} />
 
-      <div className="rounded-2xl border border-violet-100 bg-violet-50 p-4 text-sm text-violet-900">
-        <strong>Fluxo único do BBOS</strong>
-        <p className="mt-1 text-xs leading-5">
-          Despesas gerais entram aqui. Café verde continua em Compras; materiais
-          com estoque e NF-e devem entrar pela caixa de notas para não haver
-          duplicidade.
-        </p>
-      </div>
+      <p className="text-[12px] text-[#556b82]">
+        Despesas gerais entram aqui. Café verde vem das Compras e notas com estoque entram pela caixa de notas, para não lançar duas vezes.
+      </p>
+
+      {sending && (
+        <PayableSendDrawer
+          row={sending}
+          onClose={() => setSending(null)}
+          onPaid={() => {
+            const row = sending;
+            setSending(null);
+            openPayment(row);
+          }}
+        />
+      )}
 
       {showNew && (
         <Drawer
@@ -608,7 +495,7 @@ export default function PayablesPage() {
               </div>
             )}
 
-            <details className="rounded-xl border bg-stone-50 p-3">
+            <details className="rounded-lg border border-[#d9e1e8] bg-[#fff] p-3">
               <summary className="cursor-pointer text-sm font-bold text-stone-700">
                 Documento, recorrência e outras opções
               </summary>
@@ -773,7 +660,7 @@ export default function PayablesPage() {
       {payable && (
         <Drawer
           title="Registrar pagamento"
-          subtitle={`${payable.description} · ${money.format(Number(payable.openAmount))} em aberto`}
+          subtitle={[payable.accountNumber, payable.invoiceNumbers?.length ? `NF ${payable.invoiceNumbers.join("/")}` : null, payable.description, `${money.format(Number(payable.openAmount))} em aberto`].filter(Boolean).join(" · ")}
           onClose={() => setPayable(null)}
         >
           <div className="space-y-4">
@@ -864,20 +751,23 @@ function Drawer({
   onClose: () => void;
   children: React.ReactNode;
 }) {
-  return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-black/30">
-      <aside className="flex h-dvh w-full max-w-2xl flex-col bg-white shadow-2xl">
-        <div className="flex items-start justify-between border-b px-4 pb-4 pt-[max(1rem,env(safe-area-inset-top))] sm:px-6">
+  const [mounted, setMounted] = React.useState(false);
+  React.useEffect(() => setMounted(true), []);
+  if (!mounted) return null;
+  return createPortal(
+    <div data-bbos-theme className="fixed inset-0 z-[200] flex justify-end bg-[rgba(29,45,62,.35)]">
+      <aside className="flex h-dvh w-full max-w-2xl flex-col bg-[#fff] text-[#1d2d3e] shadow-xl">
+        <div className="flex items-start justify-between border-b border-[#d9e1e8] px-4 pb-4 pt-[max(1rem,env(safe-area-inset-top))] sm:px-6">
           <div>
-            <p className="text-[11px] font-bold uppercase tracking-[.18em] text-violet-700">
-              Financeiro integrado
+            <p className="text-[11px] font-bold uppercase tracking-[.06em] text-[#556b82]">
+              Contas a pagar
             </p>
-            <h2 className="mt-1 text-2xl font-semibold">{title}</h2>
-            <p className="mt-1 text-sm text-stone-500">{subtitle}</p>
+            <h2 className="mt-0.5 text-[20px] font-bold">{title}</h2>
+            <p className="mt-0.5 text-[13px] text-[#556b82]">{subtitle}</p>
           </div>
           <button
             onClick={onClose}
-            className="min-h-11 min-w-11 rounded-xl border p-2"
+            className="min-h-10 min-w-10 rounded-lg p-2 text-[#556b82] hover:bg-[#f7f9fb]"
             aria-label="Fechar"
           >
             <X className="mx-auto" size={18} />
@@ -887,7 +777,8 @@ function Drawer({
           {children}
         </div>
       </aside>
-    </div>
+    </div>,
+    document.querySelector("[data-bbos-app-shell]") ?? document.body,
   );
 }
 
@@ -901,11 +792,11 @@ function DrawerAction({
   children: React.ReactNode;
 }) {
   return (
-    <div className="fixed bottom-0 right-0 z-10 w-full max-w-2xl border-t bg-white/95 px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3 backdrop-blur sm:px-6">
+    <div className="fixed bottom-0 right-0 z-10 w-full max-w-2xl border-t border-[#d9e1e8] bg-[#fff] px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3 backdrop-blur sm:px-6">
       <button
         disabled={disabled}
         onClick={onClick}
-        className="min-h-12 w-full rounded-xl bg-stone-950 px-4 text-sm font-semibold text-white disabled:opacity-50"
+        className="min-h-11 w-full rounded-lg bg-[#0a6ed1] px-4 text-[14px] font-semibold text-white hover:bg-[#0858a8] disabled:opacity-50"
       >
         {children}
       </button>
@@ -930,9 +821,9 @@ function Toggle({
 }) {
   return (
     <label
-      className={`flex items-start gap-3 rounded-xl border bg-white p-3 ${disabled ? "opacity-50" : "cursor-pointer"}`}
+      className={`flex items-start gap-3 rounded-lg border border-[#d9e1e8] bg-[#fff] p-3 ${disabled ? "opacity-50" : "cursor-pointer"}`}
     >
-      <span className="mt-0.5 text-forest-700">{icon}</span>
+      <span className="mt-0.5 text-[#0a6ed1]">{icon}</span>
       <span className="min-w-0 flex-1">
         <span className="block text-sm font-bold">{title}</span>
         <span className="mt-0.5 block text-xs leading-5 text-stone-500">
@@ -944,32 +835,9 @@ function Toggle({
         checked={checked}
         disabled={disabled}
         onChange={(event) => onChange(event.target.checked)}
-        className="mt-1 h-5 w-5 accent-forest-800"
+        className="mt-1 h-5 w-5 accent-[#0a6ed1]"
       />
     </label>
-  );
-}
-
-function Kpi({
-  label,
-  value,
-  tone = "neutral",
-}: {
-  label: string;
-  value: string;
-  tone?: "neutral" | "danger";
-}) {
-  return (
-    <Card className="p-4">
-      <p className="text-[10px] font-bold uppercase tracking-wide text-stone-400">
-        {label}
-      </p>
-      <p
-        className={`mt-2 text-xl font-bold ${tone === "danger" ? "text-red-700" : "text-stone-900"}`}
-      >
-        {value}
-      </p>
-    </Card>
   );
 }
 
@@ -981,26 +849,18 @@ function Field({
   children: React.ReactNode;
 }) {
   return (
-    <label className="block text-sm font-semibold text-stone-700">
+    <label className="block text-[13px] font-semibold text-[#556b82]">
       <span>{label}</span>
-      <div className="mt-1 [&_input]:min-h-12 [&_input]:w-full [&_input]:rounded-xl [&_input]:border [&_input]:px-3 [&_select]:min-h-12 [&_select]:w-full [&_select]:rounded-xl [&_select]:border [&_select]:bg-white [&_select]:px-3 [&_textarea]:w-full [&_textarea]:rounded-xl [&_textarea]:border [&_textarea]:px-3 [&_textarea]:py-3 [&_input]:text-base [&_select]:text-base [&_textarea]:text-base [&_input]:outline-none [&_select]:outline-none [&_textarea]:outline-none">
+      <div className="mt-1 [&_input]:min-h-12 [&_input]:w-full [&_input]:rounded-lg [&_input]:border [&_input]:border-[#d9e1e8] [&_input]:px-3 [&_select]:min-h-12 [&_select]:w-full [&_select]:rounded-lg [&_select]:border [&_select]:border-[#d9e1e8] [&_select]:bg-white [&_select]:px-3 [&_textarea]:w-full [&_textarea]:rounded-lg [&_textarea]:border [&_textarea]:border-[#d9e1e8] [&_textarea]:px-3 [&_textarea]:py-3 [&_input]:text-base [&_select]:text-base [&_textarea]:text-base [&_input]:outline-none [&_select]:outline-none [&_textarea]:outline-none">
         {children}
       </div>
     </label>
   );
 }
 
-function Mini({ children }: { children: React.ReactNode }) {
-  return (
-    <span className="rounded-full bg-stone-100 px-2 py-0.5 text-[9px] font-bold text-stone-500">
-      {children}
-    </span>
-  );
-}
-
 function ErrorMessage({ children }: { children: React.ReactNode }) {
   return (
-    <div className="mt-4 rounded-xl bg-red-50 p-3 text-sm text-red-700">
+    <div className="mt-4 rounded-lg border border-[#f1c9c9] bg-[#fdf3f3] px-3 py-2.5 text-[13px] text-[#aa0808]">
       {children}
     </div>
   );
