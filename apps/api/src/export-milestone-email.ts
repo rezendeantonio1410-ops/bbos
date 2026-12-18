@@ -15,6 +15,8 @@ export type ExportMilestoneEmailPayload = {
   carrier: string | null;
   trackingCode: string | null;
   carrierUrl: string | null;
+  /** Where the coffee left from ("londrina"). */
+  origin?: string | null;
   /** When the carrier reported the movement. */
   at?: string | null;
 };
@@ -139,17 +141,36 @@ function dateEn(value: string | null | undefined) {
   return new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "America/Sao_Paulo" }).format(date);
 }
 
-/** Five-step tracker in the business-application style: done in green, current in blue. */
-function tracker(milestone: Milestone["key"]) {
-  const current = STEP_OF[milestone] ?? 0;
-  const delivered = milestone === "DELIVERED";
+/**
+ * The journey as a row of stops joined by a line, the way people read a trip:
+ * a green tick for what is done, a blue stop with a halo for where the coffee
+ * is now, grey for what is still ahead; under each stop, the place.
+ */
+function tracker(p: ExportMilestoneEmailPayload) {
+  const current = STEP_OF[p.milestone] ?? 0;
+  const delivered = p.milestone === "DELIVERED";
+  const city = p.destination ? titleCase(p.destination) : "Destination";
+  const country = countryNameEn(p.destCountry)?.replace(/^the /, "") ?? "Destination";
+  const origin = p.origin ? titleCase(p.origin) : "Brazil";
+  const places = [origin, "On the flight", country, "Local courier", city];
+  const line = (on: boolean) => `<td valign="middle" style="font-size:0;line-height:0"><div style="height:3px;background:${on ? "#256f3a" : "#d9e1e8"};font-size:0;line-height:0">&nbsp;</div></td>`;
+  const blank = `<td valign="middle" style="font-size:0;line-height:0">&nbsp;</td>`;
   return STEPS.map((label, i) => {
     const done = i < current || (delivered && i === current);
-    const active = i === current && !delivered;
-    const bar = done ? "#256f3a" : active ? "#0a6ed1" : "#d9e1e8";
-    const color = done || active ? "#1d2d3e" : "#556b82";
-    const weight = active || (delivered && i === current) ? "700" : "400";
-    return `<td width="20%" valign="top" style="padding:0 3px"><div style="height:4px;background:${bar};border-radius:2px;font-size:0;line-height:0">&nbsp;</div><div style="padding-top:8px;font:${weight} 11px/15px Arial,Helvetica,sans-serif;color:${color}">${escapeHtml(label)}</div></td>`;
+    const now = i === current && !delivered;
+    const dot = done
+      ? `<div style="width:26px;height:26px;border-radius:13px;background:#256f3a;color:#ffffff;font:700 14px/26px Arial,Helvetica,sans-serif;text-align:center">&#10003;</div>`
+      : now
+        ? `<div class="bb-now" style="width:26px;height:26px;border-radius:15px;background:#0a6ed1;border:3px solid #cfe3f8;color:#ffffff;font:700 14px/26px Arial,Helvetica,sans-serif;text-align:center"><span class="${i === 1 ? "bb-fly" : ""}" style="display:inline-block">${i === 1 ? "&#9992;&#xFE0E;" : "&#9679;"}</span></div>`
+        : `<div style="width:22px;height:22px;border-radius:13px;background:#ffffff;border:2px solid #c3ced8;color:#8396a8;font:700 11px/22px Arial,Helvetica,sans-serif;text-align:center">${i + 1}</div>`;
+    const left = i === 0 ? blank : line(i <= current);
+    const right = i === STEPS.length - 1 ? blank : line(i < current);
+    const tone = done || now ? "#1d2d3e" : "#8396a8";
+    return `<td width="20%" valign="top" align="center" style="padding:0">
+      <table role="presentation" width="100%" cellspacing="0" cellpadding="0"><tr style="height:36px">${left}<td width="32" height="36" align="center" valign="middle" style="padding:0">${dot}</td>${right}</tr></table>
+      <div style="padding:8px 2px 0;font:${now || (delivered && i === current) ? 700 : 400} 12px/16px Arial,Helvetica,sans-serif;color:${tone}">${escapeHtml(label)}</div>
+      <div style="padding:2px 2px 0;font:11px/14px Arial,Helvetica,sans-serif;color:${now ? "#0a6ed1" : "#8396a8"}">${now ? "Now · " : ""}${escapeHtml(places[i]!)}</div>
+    </td>`;
   }).join("");
 }
 
@@ -173,7 +194,15 @@ export function renderExportMilestoneEmail(p: ExportMilestoneEmailPayload, asset
     ? `<tr><td style="padding:0 32px 28px"><table role="presentation" cellspacing="0" cellpadding="0"><tr><td style="background:#0a6ed1;border-radius:6px"><a href="${escapeHtml(p.carrierUrl)}" style="display:inline-block;padding:12px 22px;font:700 14px/18px Arial,Helvetica,sans-serif;color:#ffffff;text-decoration:none">Track shipment${carrier ? ` on ${escapeHtml(carrier)}` : ""}</a></td></tr></table></td></tr>`
     : "";
   const delivered = p.milestone === "DELIVERED";
-  return `<!doctype html><html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(copy.subject)}</title></head>
+  return `<!doctype html><html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(copy.subject)}</title>
+<style>
+/* Life where the mail app allows it (Apple Mail, iOS, new Outlook); elsewhere the e-mail stays as it is. */
+@keyframes bbPulse { 0% { box-shadow: 0 0 0 0 rgba(10,110,209,.45); } 70% { box-shadow: 0 0 0 12px rgba(10,110,209,0); } 100% { box-shadow: 0 0 0 0 rgba(10,110,209,0); } }
+@keyframes bbFly { 0%, 100% { transform: translate(0,0) rotate(0deg); } 50% { transform: translate(1px,-2px) rotate(-6deg); } }
+.bb-now { animation: bbPulse 2s ease-out infinite; }
+.bb-fly { animation: bbFly 2.4s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .bb-now, .bb-fly { animation: none; } }
+</style></head>
 <body style="margin:0;padding:0;background:#ffffff;color:#1d2d3e"><div style="display:none;max-height:0;overflow:hidden;opacity:0">${escapeHtml(copy.body)}&nbsp;&zwnj;&nbsp;&zwnj;</div>
 <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#ffffff"><tr><td align="center" style="padding:24px 12px">
 <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:600px;background:#ffffff;border:1px solid #d9e1e8;border-radius:10px">
@@ -184,8 +213,9 @@ export function renderExportMilestoneEmail(p: ExportMilestoneEmailPayload, asset
   <tr><td style="padding:28px 32px 8px">
     <div style="display:inline-block;padding:3px 10px;border-radius:12px;background:${delivered ? "#eaf4ec" : "#e8f1fb"};font:700 11px/16px Arial,Helvetica,sans-serif;color:${delivered ? "#256f3a" : "#0a6ed1"}">${escapeHtml(STEPS[STEP_OF[p.milestone] ?? 0]!)}</div>
     <h1 style="margin:12px 0 0;font:700 24px/30px Arial,Helvetica,sans-serif;color:#1d2d3e">${escapeHtml(copy.heading)}</h1>
+    <div style="margin-top:6px;font:13px/18px Arial,Helvetica,sans-serif;color:#556b82">${delivered ? "Journey complete" : `Step ${(STEP_OF[p.milestone] ?? 0) + 1} of ${STEPS.length}`}</div>
   </td></tr>
-  <tr><td style="padding:18px 32px 8px"><table role="presentation" width="100%" cellspacing="0" cellpadding="0"><tr>${tracker(p.milestone)}</tr></table></td></tr>
+  <tr><td style="padding:22px 24px 10px"><table role="presentation" width="100%" cellspacing="0" cellpadding="0"><tr>${tracker(p)}</tr></table></td></tr>
   <tr><td style="padding:20px 32px 4px;font:15px/24px Arial,Helvetica,sans-serif;color:#1d2d3e">
     <p style="margin:0 0 14px">${escapeHtml(greeting)}</p>
     <p style="margin:0 0 14px">${escapeHtml(copy.body)}</p>

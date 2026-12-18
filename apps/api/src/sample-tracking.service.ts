@@ -264,6 +264,7 @@ export class SampleTrackingService implements OnModuleInit, OnModuleDestroy {
         trackingCode,
         carrierUrl: trackingCode ? trackingUrl(tracking.carrier, trackNumber(trackingCode)) : null,
         at: m.at,
+        origin: row.shipment.origin ?? null,
       };
       await this.db.$executeRawUnsafe(
         `INSERT INTO "CustomerNotificationOutbox"
