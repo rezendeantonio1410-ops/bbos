@@ -29,7 +29,7 @@ import { useBrazilianCepAutofill } from "@/lib/use-brazilian-cep-autofill";
 import { useCnpjRegistryAutofill } from "@/lib/use-cnpj-registry-autofill";
 import { CnpjRegistryPanel, CnpjSearchButton } from "@/components/cnpj-registry-panel";
 import { searchSignaEndCustomers } from "@/lib/signa-end-customer-search";
-import { formatCnpj, validateSignaEndCustomerForm } from "@/lib/signa-end-customer-form";
+import { formatTaxId, looksLikeCpf, signaClientNfChecklist, validateSignaEndCustomerForm } from "@/lib/signa-end-customer-form";
 import { parseSignaOrderSubmission, reuseOrCreateSignaOrderSubmission, signaOrderSubmissionStorageKey, type SignaOrderSubmission } from "@/lib/signa-order-submission";
 import { createSignaOrderDraft, parseSignaOrderDraft, signaOrderDraftKey, signaServerDraftEditTarget, signaServerDraftRecoveryIsCurrent, type SignaOrderDraftScope } from "@/lib/signa-order-draft";
 
@@ -290,8 +290,10 @@ export function PartnerOrderWorkspace({
     fiscalReady: boolean;
   }>>([]);
   const [billingRecipientId, setBillingRecipientId] = useState("");
+  // "end-customer": NF in the name of the Signa client chosen above; Signa still pays.
+  const [endCustomerOption, setEndCustomerOption] = useState("");
 
-  const [endCustomers, setEndCustomers] = useState<Array<{id:string;name:string;taxId?:string|null;postalCode?:string|null;street?:string|null;number?:string|null;district?:string|null;complement?:string|null;city?:string|null;state?:string|null;stateRegistration?:string|null}>>([]);
+  const [endCustomers, setEndCustomers] = useState<Array<{id:string;name:string;taxId?:string|null;postalCode?:string|null;street?:string|null;number?:string|null;district?:string|null;complement?:string|null;city?:string|null;state?:string|null;stateRegistration?:string|null;email?:string|null;phone?:string|null;fiscalIssues?:string[]}>>([]);
   const [partnerEndCustomerId, setPartnerEndCustomerId] = useState("");
   const [endCustomerSearch, setEndCustomerSearch] = useState("");
   const [newEndCustomerName, setNewEndCustomerName] = useState("");
@@ -304,6 +306,10 @@ export function PartnerOrderWorkspace({
   const [newEndCustomerCity, setNewEndCustomerCity] = useState("");
   const [newEndCustomerState, setNewEndCustomerState] = useState("");
   const [newEndCustomerStateRegistration, setNewEndCustomerStateRegistration] = useState("");
+  // IE situation for the NF-e: NUMBER (typed below), ISENTO or NAO CONTRIBUINTE.
+  const [newEndCustomerIeKind, setNewEndCustomerIeKind] = useState<"" | "NUMBER" | "ISENTO" | "NAO CONTRIBUINTE">("");
+  const [newEndCustomerEmail, setNewEndCustomerEmail] = useState("");
+  const [newEndCustomerPhone, setNewEndCustomerPhone] = useState("");
   const [savingEndCustomer, setSavingEndCustomer] = useState(false);
   const [editingEndCustomerId, setEditingEndCustomerId] = useState("");
   // CEP loaded from a saved record: re-opening it for edit must not overwrite
@@ -394,6 +400,7 @@ export function PartnerOrderWorkspace({
       setNewEndCustomerCity(current => keep(current, record.city, "city"));
       setNewEndCustomerState(current => keep(current, record.state, "state"));
       setNewEndCustomerStateRegistration(current => keep(current, record.suggestedStateRegistration ?? null, "suggestedStateRegistration"));
+      if (record.suggestedStateRegistration) setNewEndCustomerIeKind(current => current || "NUMBER");
     },
   });
   const customerCepLookup = useBrazilianCepAutofill({
@@ -446,6 +453,7 @@ export function PartnerOrderWorkspace({
     setBillingLoading(true);
     void portalApi<{
       enabled: boolean;
+      endCustomerOption?: string;
       recipients: Array<{
         id: string;
         name: string;
@@ -458,6 +466,7 @@ export function PartnerOrderWorkspace({
         if (!active) return;
         setBillingEnabled(result.enabled);
         setBillingRecipients(result.recipients);
+        setEndCustomerOption(result.endCustomerOption ?? "");
         // A new order must never preselect its fiscal recipient.
         setBillingRecipientId("");
       })
@@ -471,7 +480,7 @@ export function PartnerOrderWorkspace({
   useEffect(() => {
     if (!isDistributor) return;
     let active = true;
-    void portalApi<{customers: Array<{id:string;name:string;city?:string|null;state?:string|null}>}>("/end-customers")
+    void portalApi<{customers: Array<{id:string;name:string;city?:string|null;state?:string|null;fiscalIssues?:string[]}>}>("/end-customers")
       .then(result => { if(active) setEndCustomers(result.customers); })
       .catch(() => { /* Optional commercial customer list may not yet be configured. */ });
     return () => { active = false; };
@@ -746,6 +755,7 @@ export function PartnerOrderWorkspace({
       );
       setBillingRecipientId(
         billingRecipients.some(recipient => recipient.id === saved.payload.billingRecipientId)
+          || (endCustomerOption && saved.payload.billingRecipientId === endCustomerOption)
           ? saved.payload.billingRecipientId || "" : "",
       );
       setDeliveryMode(saved.payload.deliveryMode);
@@ -949,6 +959,12 @@ export function PartnerOrderWorkspace({
     }
   }
 
+  function endCustomerIeValue() {
+    if (looksLikeCpf(newEndCustomerTaxId)) return "";
+    if (newEndCustomerIeKind === "NUMBER") return newEndCustomerStateRegistration;
+    return newEndCustomerIeKind;
+  }
+
   function resetEndCustomerForm() {
     endCustomerLoadedCep.current = "";
     setEditingEndCustomerId("");
@@ -958,6 +974,7 @@ export function PartnerOrderWorkspace({
     setNewEndCustomerCity("");
     setNewEndCustomerState("");
     setNewEndCustomerStateRegistration("");
+    setNewEndCustomerIeKind(""); setNewEndCustomerEmail(""); setNewEndCustomerPhone("");
   }
 
   async function saveEndCustomer() {
@@ -965,7 +982,8 @@ export function PartnerOrderWorkspace({
       name: newEndCustomerName, taxId: newEndCustomerTaxId, postalCode: newEndCustomerCep,
       street: newEndCustomerStreet, number: newEndCustomerNumber, district: newEndCustomerDistrict,
       complement: newEndCustomerComplement, city: newEndCustomerCity, state: newEndCustomerState,
-      stateRegistration: newEndCustomerStateRegistration,
+      stateRegistration: endCustomerIeValue(),
+      email: newEndCustomerEmail, phone: newEndCustomerPhone,
     });
     if (!validation.ok) { setError(validation.error); return; }
     const payload = validation.payload;
@@ -973,7 +991,7 @@ export function PartnerOrderWorkspace({
     setError("");
     const editingId = editingEndCustomerId;
     try {
-      const result = await portalApi<{id:string;name:string;taxId?:string|null;postalCode?:string|null;street?:string|null;number?:string|null;district?:string|null;complement?:string|null;city?:string|null;state?:string|null;stateRegistration?:string|null}>(
+      const result = await portalApi<{id:string;name:string;taxId?:string|null;postalCode?:string|null;street?:string|null;number?:string|null;district?:string|null;complement?:string|null;city?:string|null;state?:string|null;stateRegistration?:string|null;email?:string|null;phone?:string|null}>(
         editingId ? `/end-customers/${encodeURIComponent(editingId)}` : "/end-customers",
         {
           method: editingId ? "PATCH" : "POST",
@@ -987,6 +1005,7 @@ export function PartnerOrderWorkspace({
         district: result.district ?? payload.district, complement: result.complement ?? (payload.complement || null),
         city: result.city ?? payload.city, state: result.state ?? payload.state,
         stateRegistration: result.stateRegistration ?? (payload.stateRegistration || null),
+        email: result.email ?? (payload.email || null), phone: result.phone ?? (payload.phone || null),
       };
       setEndCustomers(previous => (
         editingId ? previous.map(customer => customer.id === editingId ? entry : customer) : [...previous, entry]
@@ -995,6 +1014,8 @@ export function PartnerOrderWorkspace({
       setPartnerEndCustomerId(result.id);
       resetEndCustomerForm();
       showToast(editingId ? "Cliente atualizado." : "Cliente cadastrado.");
+      // The API says what the NF-e in this client's name still needs.
+      void portalApi<{customers: typeof endCustomers}>("/end-customers").then(fresh => setEndCustomers(fresh.customers)).catch(() => undefined);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Não foi possível salvar o cliente comercial.");
     } finally { setSavingEndCustomer(false); }
@@ -1008,7 +1029,11 @@ export function PartnerOrderWorkspace({
       return;
     }
     if (billingEnabled && !billingRecipientId) {
-      setError("Selecione Signa (CNPJ) ou Rodrigo (CPF) como destinatário fiscal.");
+      setError("Selecione para quem sai a NF: Signa, Rodrigo ou o cliente escolhido.");
+      return;
+    }
+    if (endCustomerOption && billingRecipientId === endCustomerOption && !partnerEndCustomerId) {
+      setError("Escolha o cliente final que vai receber a NF.");
       return;
     }
     if (!quote) {
@@ -2046,9 +2071,9 @@ export function PartnerOrderWorkspace({
             )}
             {isDistributor && (
               <div>
-                <label htmlFor="signa-end-customer" className="block text-sm font-semibold text-slate-900">Cliente final (registro comercial, não consta na NF-e)</label>
+                <label htmlFor="signa-end-customer" className="block text-sm font-semibold text-slate-900">Cliente final{endCustomerOption ? " (pode receber a NF: escolha em “Faturar para”)" : " (registro comercial, não consta na NF-e)"}</label>
                 <input type="search" aria-label="Pesquisar cliente atendido" placeholder="Pesquisar pelo nome, CNPJ, cidade ou UF" value={endCustomerSearch} onChange={event=>{ setEndCustomerSearch(event.target.value); setPartnerEndCustomerId(""); setEditingEndCustomerId(""); }} className="mt-1.5 w-full rounded-md border border-[#B7C5C3] bg-white px-3 py-2 text-sm text-[#0E191D] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#0E3A31]" />
-                <select id="signa-end-customer" value={partnerEndCustomerId} onChange={event=>{ setPartnerEndCustomerId(event.target.value); setEditingEndCustomerId(""); }} className="mt-1.5 w-full rounded-md border border-[#B7C5C3] bg-white px-3 py-2 text-sm text-[#0E191D] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#0E3A31]">
+                <select id="signa-end-customer" value={partnerEndCustomerId} onChange={event=>{ setPartnerEndCustomerId(event.target.value); setEditingEndCustomerId(""); if (!event.target.value && billingRecipientId === endCustomerOption) setBillingRecipientId(""); }} className="mt-1.5 w-full rounded-md border border-[#B7C5C3] bg-white px-3 py-2 text-sm text-[#0E191D] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#0E3A31]">
                   <option value="">Não indicar cliente final</option>
                   {searchSignaEndCustomers(endCustomers, endCustomerSearch).map(customer=><option key={customer.id} value={customer.id}>{customer.name}{customer.city ? ` — ${customer.city}` : ""}</option>)}
                 </select>
@@ -2062,15 +2087,18 @@ export function PartnerOrderWorkspace({
                      setNewEndCustomerTaxId(chosen.taxId ?? "");setNewEndCustomerCep(chosen.postalCode ?? "");setNewEndCustomerStreet(chosen.street ?? "");setNewEndCustomerNumber(chosen.number ?? "");setNewEndCustomerDistrict(chosen.district ?? "");setNewEndCustomerComplement(chosen.complement ?? "");
                     setNewEndCustomerCity(chosen.city ?? "");
                     setNewEndCustomerState(chosen.state ?? "");
-                    setNewEndCustomerStateRegistration(chosen.stateRegistration ?? "");
+                    const ie = chosen.stateRegistration ?? "";
+                    setNewEndCustomerIeKind(ie === "ISENTO" || ie === "NAO CONTRIBUINTE" ? ie : ie ? "NUMBER" : "");
+                    setNewEndCustomerStateRegistration(ie === "ISENTO" || ie === "NAO CONTRIBUINTE" ? "" : ie);
+                    setNewEndCustomerEmail(chosen.email ?? ""); setNewEndCustomerPhone(chosen.phone ?? "");
                   }}>Editar cliente selecionado</button>
                 )}
                 <details key={editingEndCustomerId ? "edit" : "new"} open={Boolean(editingEndCustomerId)} className="mt-3">
-                  <summary className="cursor-pointer text-sm font-semibold text-[#0E191D]">{editingEndCustomerId ? "Editar cliente comercial" : "Cadastrar novo cliente final"}</summary>
+                  <summary className="cursor-pointer text-sm font-semibold text-[#0E191D]">{editingEndCustomerId ? "Editar cliente" : "Cadastrar novo cliente final"}{endCustomerOption ? <span className="font-normal text-slate-600"> · com os dados que a NF exige</span> : null}</summary>
                   {/* Nested inside the order form: Enter must never submit the order. */}
                   <div className="mt-2 grid gap-2 sm:grid-cols-6" onKeyDown={event => { if (event.key === "Enter") event.preventDefault(); }}>
-<label className="grid gap-1 text-xs font-semibold text-stone-700 sm:col-span-6">CNPJ *<span className="flex gap-2"><input aria-label="CNPJ do cliente final" aria-required="true" autoCapitalize="characters" autoComplete="off" spellCheck={false} placeholder="00.000.000/0000-00" value={formatCnpj(newEndCustomerTaxId)} onChange={event=>setNewEndCustomerTaxId(normalizeCnpj(event.target.value).slice(0,14))} className="min-w-0 flex-1 rounded-md border border-[#B7C5C3] bg-white px-3 py-2 text-sm text-[#0E191D] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#0E3A31]" /><CnpjSearchButton onClick={endCustomerCnpjLookup.search} busy={endCustomerCnpjLookup.busy}/></span></label>
-<label className="grid gap-1 text-xs font-semibold text-stone-700 sm:col-span-6">Nome / Razão social *<input aria-label="Nome / Razão social do cliente final" aria-required="true" autoComplete="organization" value={newEndCustomerName} onChange={event=>setNewEndCustomerName(event.target.value)} className="rounded-md border border-[#B7C5C3] bg-white px-3 py-2 text-sm text-[#0E191D] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#0E3A31]" /></label>
+<label className="grid gap-1 text-xs font-semibold text-stone-700 sm:col-span-6">CNPJ ou CPF *<span className="flex gap-2"><input aria-label="CNPJ ou CPF do cliente final" aria-required="true" autoCapitalize="characters" autoComplete="off" spellCheck={false} placeholder="00.000.000/0000-00 ou 000.000.000-00" value={formatTaxId(newEndCustomerTaxId)} onChange={event=>setNewEndCustomerTaxId(normalizeCnpj(event.target.value).slice(0,14))} className="min-w-0 flex-1 rounded-md border border-[#B7C5C3] bg-white px-3 py-2 text-sm text-[#0E191D] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#0E3A31]" />{!looksLikeCpf(newEndCustomerTaxId) && <CnpjSearchButton onClick={endCustomerCnpjLookup.search} busy={endCustomerCnpjLookup.busy}/>}</span></label>
+<label className="grid gap-1 text-xs font-semibold text-stone-700 sm:col-span-6">{looksLikeCpf(newEndCustomerTaxId) ? "Nome completo *" : "Razão social *"}<input aria-label="Nome / Razão social do cliente final" aria-required="true" autoComplete="organization" value={newEndCustomerName} onChange={event=>setNewEndCustomerName(event.target.value)} className="rounded-md border border-[#B7C5C3] bg-white px-3 py-2 text-sm text-[#0E191D] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#0E3A31]" /></label>
 <label className="grid gap-1 text-xs font-semibold text-stone-700 sm:col-span-3">CEP *<input aria-label="CEP do cliente final" aria-required="true" inputMode="numeric" placeholder="00000-000" value={formatBrazilianCep(newEndCustomerCep)} onChange={event=>setNewEndCustomerCep(brazilianCepDigits(event.target.value))} className="rounded-md border border-[#B7C5C3] bg-white px-3 py-2 text-sm text-[#0E191D] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#0E3A31]" /></label>
 {endCustomerCnpjLookup.statusText && <p role="status" className={`text-xs sm:col-span-6 ${endCustomerCnpjLookup.warning ? "font-semibold text-amber-800" : "text-stone-600"}`}>{endCustomerCnpjLookup.statusText}</p>}
 {endCustomerCnpjLookup.record && <div className="sm:col-span-6"><CnpjRegistryPanel record={endCustomerCnpjLookup.record} /></div>}
@@ -2081,7 +2109,27 @@ export function PartnerOrderWorkspace({
 <label className="grid gap-1 text-xs font-semibold text-stone-700 sm:col-span-3">Complemento<input aria-label="Complemento do cliente final" value={newEndCustomerComplement} onChange={event=>setNewEndCustomerComplement(event.target.value)} className="rounded-md border border-[#B7C5C3] bg-white px-3 py-2 text-sm text-[#0E191D] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#0E3A31]" /></label>
 <label className="grid gap-1 text-xs font-semibold text-stone-700 sm:col-span-2">UF *<StateSelect ariaLabel="UF do cliente final" placeholder="UF" value={newEndCustomerState} onChange={uf=>{setNewEndCustomerState(uf);setNewEndCustomerCity("");}} className="rounded-md border border-[#B7C5C3] bg-white px-3 py-2 text-sm text-[#0E191D] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#0E3A31]" /></label>
 <label className="grid gap-1 text-xs font-semibold text-stone-700 sm:col-span-4">Cidade *<CitySelect ariaLabel="Cidade do cliente final" state={newEndCustomerState} value={newEndCustomerCity} onChange={c=>setNewEndCustomerCity(c)} className="rounded-md border border-[#B7C5C3] bg-white px-3 py-2 text-sm text-[#0E191D] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#0E3A31]" /></label>
-<label className="grid gap-1 text-xs font-semibold text-stone-700 sm:col-span-3">Inscrição estadual<input aria-label="Inscrição estadual do cliente final" placeholder="Números ou ISENTO (opcional)" maxLength={20} value={newEndCustomerStateRegistration} onChange={event=>setNewEndCustomerStateRegistration(event.target.value.toUpperCase())} className="rounded-md border border-[#B7C5C3] bg-white px-3 py-2 text-sm text-[#0E191D] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#0E3A31]" /><span className="font-normal text-stone-500">Sugerida pelo cadastro público quando houver; confira.</span></label>
+{!looksLikeCpf(newEndCustomerTaxId) && <label className="grid gap-1 text-xs font-semibold text-stone-700 sm:col-span-3">Inscrição estadual *<select aria-label="Situação da inscrição estadual" value={newEndCustomerIeKind} onChange={event=>setNewEndCustomerIeKind(event.target.value as typeof newEndCustomerIeKind)} className="rounded-md border border-[#B7C5C3] bg-white px-3 py-2 text-sm text-[#0E191D] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#0E3A31]"><option value="">Selecione</option><option value="NUMBER">Tem inscrição estadual</option><option value="ISENTO">Isento</option><option value="NAO CONTRIBUINTE">Não contribuinte do ICMS</option></select></label>}
+{!looksLikeCpf(newEndCustomerTaxId) && newEndCustomerIeKind === "NUMBER" && <label className="grid gap-1 text-xs font-semibold text-stone-700 sm:col-span-3">Número da inscrição *<input aria-label="Inscrição estadual do cliente final" inputMode="numeric" placeholder="Só números" maxLength={20} value={newEndCustomerStateRegistration} onChange={event=>setNewEndCustomerStateRegistration(event.target.value.toUpperCase())} className="rounded-md border border-[#B7C5C3] bg-white px-3 py-2 text-sm text-[#0E191D] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#0E3A31]" /><span className="font-normal text-stone-500">Sugerida pelo cadastro público quando houver; confira.</span></label>}
+<label className="grid gap-1 text-xs font-semibold text-stone-700 sm:col-span-4">E-mail para receber a NF<input aria-label="E-mail do cliente final" type="email" autoComplete="email" placeholder="financeiro@cliente.com.br" value={newEndCustomerEmail} onChange={event=>setNewEndCustomerEmail(event.target.value)} className="rounded-md border border-[#B7C5C3] bg-white px-3 py-2 text-sm text-[#0E191D] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#0E3A31]" /></label>
+<label className="grid gap-1 text-xs font-semibold text-stone-700 sm:col-span-2">Telefone<input aria-label="Telefone do cliente final" type="tel" autoComplete="tel" placeholder="(43) 99999-9999" value={newEndCustomerPhone} onChange={event=>setNewEndCustomerPhone(event.target.value)} className="rounded-md border border-[#B7C5C3] bg-white px-3 py-2 text-sm text-[#0E191D] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#0E3A31]" /></label>
+{endCustomerOption && (() => {
+  const checklist = signaClientNfChecklist({ name: newEndCustomerName, taxId: newEndCustomerTaxId, postalCode: newEndCustomerCep, street: newEndCustomerStreet, number: newEndCustomerNumber, district: newEndCustomerDistrict, complement: newEndCustomerComplement, city: newEndCustomerCity, state: newEndCustomerState, stateRegistration: endCustomerIeValue(), email: newEndCustomerEmail });
+  const ready = checklist.every(item => item.ok || item.optional);
+  return (
+    <div className="rounded-md border border-[#d5dedc] bg-white px-3 py-2.5 sm:col-span-6" aria-live="polite">
+      <p className={`text-xs font-bold ${ready ? "text-[#1f6b4f]" : "text-[#0E191D]"}`}>{ready ? "Pronto para a NF sair no nome deste cliente" : "Para a NF sair no nome deste cliente"}</p>
+      <ul className="mt-1.5 grid gap-1 sm:grid-cols-2">
+        {checklist.map(item => (
+          <li key={item.label} className={`flex items-center gap-1.5 text-xs ${item.ok ? "text-[#1f6b4f]" : item.optional ? "text-slate-500" : "text-amber-800"}`}>
+            <span aria-hidden className={`grid size-4 place-items-center rounded-full text-[10px] font-bold ${item.ok ? "bg-[#1f6b4f] text-white" : "border border-current"}`}>{item.ok ? "✓" : ""}</span>
+            {item.label}{item.optional && !item.ok ? " (recomendado)" : ""}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+})()}
 </div>
 <button type="button" disabled={savingEndCustomer || !newEndCustomerName.trim()} onClick={()=>void saveEndCustomer()} className="mt-3 rounded-md bg-[#0E191D] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{savingEndCustomer ? "Salvando..." : editingEndCustomerId ? "Salvar alterações" : "Salvar cliente"}</button>
                   {editingEndCustomerId && <button type="button" className="ml-3 text-sm underline" onClick={resetEndCustomerForm}>Cancelar edição</button>}
@@ -2106,13 +2154,36 @@ export function PartnerOrderWorkspace({
                         </span>
                       </label>
                     ))}
+                    {endCustomerOption && (() => {
+                      const chosen = endCustomers.find(customer => customer.id === partnerEndCustomerId);
+                      const missing = chosen?.fiscalIssues ?? [];
+                      const selected = billingRecipientId === endCustomerOption;
+                      return (
+                        <label className={`flex min-h-11 items-center gap-2 rounded-md border px-3 py-2 transition-colors focus-within:outline focus-within:outline-2 focus-within:outline-offset-1 focus-within:outline-[#0E3A31] sm:col-span-2 ${!chosen || missing.length ? "cursor-not-allowed border-dashed border-[#d5dedc] bg-white opacity-70" : selected ? "cursor-pointer border-[#0E191D] bg-[#E0EAE9]" : "cursor-pointer border-[#d5dedc] bg-white hover:bg-[#F3F6F5]"}`}>
+                          <input type="radio" name="signa-billing-recipient" required
+                            disabled={billingLoading || !chosen || missing.length > 0} value={endCustomerOption} checked={selected}
+                            onChange={() => setBillingRecipientId(endCustomerOption)}
+                            className="size-4 accent-[#0E191D]" />
+                          <span className="text-sm font-semibold text-[#0E191D]">
+                            {chosen ? chosen.name : "Cliente da Signa"}
+                            <span className="block text-xs font-normal text-slate-600">
+                              {chosen && missing.length
+                                ? `Para a NF sair no nome dele, complete o cadastro (Editar cliente selecionado): ${missing.join(", ")}`
+                                : chosen
+                                ? `NF no nome do cliente${chosen.taxId ? ` · ${String(chosen.taxId).replace(/\D/g, "").length === 11 ? "CPF" : "CNPJ"}` : ""} · a cobrança continua com a Signa`
+                                : "Escolha o cliente final acima para a NF sair no nome dele"}
+                            </span>
+                          </span>
+                        </label>
+                      );
+                    })()}
                   </div>
                   {!billingRecipientId && <p className="mt-2 text-xs font-medium text-amber-800">Selecione o destinatário fiscal antes de enviar o pedido.</p>}
                   {!billingLoading && billingRecipients.length === 0 && <p className="mt-2 text-xs font-medium text-red-700">Nenhum destinatário fiscal disponível. Contacte a Bispo.</p>}
                 </fieldset>
                 <p className="mt-2 text-xs text-slate-600">
-                  O preço permanece o da tabela exclusiva Signa, inclusive quando o faturamento é para Rodrigo.
-                  O cliente final acima é apenas um registro comercial.
+                  O preço permanece o da tabela exclusiva Signa, para qualquer destinatário da NF.
+                  {endCustomerOption ? " Quando a NF sai no nome do cliente, o título e o boleto continuam com a Signa." : " O cliente final acima é apenas um registro comercial."}
                 </p>
                 {billingRecipients.some((recipient) => recipient.id === billingRecipientId && (
                   recipient.taxIdVerificationStatus !== "VERIFIED" || !recipient.fiscalReady

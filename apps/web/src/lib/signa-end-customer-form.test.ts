@@ -3,6 +3,9 @@ import test from "node:test";
 import {
   emptySignaEndCustomerForm,
   formatCnpj,
+  formatTaxId,
+  normalizeStateRegistration,
+  signaClientNfChecklist,
   isValidCnpj,
   validateSignaEndCustomerForm,
 } from "./signa-end-customer-form";
@@ -52,4 +55,18 @@ test("Signa form accepts the new alphanumeric CNPJ (official example) and masks 
   });
   assert.equal(result.ok, true);
   if (result.ok) assert.equal(result.payload.taxId, "12ABC34501DE35");
+});
+
+test("cliente que vai receber a NF: CPF, situação da IE, e-mail e lista do que falta", () => {
+  assert.equal(formatTaxId("52998224725"), "529.982.247-25");
+  assert.equal(formatTaxId("11222333000181"), "11.222.333/0001-81");
+  const cpf = validateSignaEndCustomerForm({ ...emptySignaEndCustomerForm, name: "Pessoa Exemplo", taxId: "529.982.247-25", postalCode: "86010-010", street: "Rua A", number: "1", district: "Centro", city: "Londrina", state: "PR" });
+  assert.ok(cpf.ok && cpf.payload.taxId === "52998224725");
+  const bad = validateSignaEndCustomerForm({ ...emptySignaEndCustomerForm, name: "Pessoa", taxId: "529.982.247-26", postalCode: "86010-010", street: "Rua A", number: "1", district: "Centro", city: "Londrina", state: "PR" });
+  assert.ok(!bad.ok && /CPF inválido/.test(bad.error));
+  assert.equal(normalizeStateRegistration("não contribuinte"), "NAO CONTRIBUINTE");
+  const list = signaClientNfChecklist({ ...emptySignaEndCustomerForm, name: "Cafeteria Exemplo", taxId: "11.222.333/0001-81" });
+  assert.equal(list.find(i => i.label.startsWith("Inscrição"))?.ok, false);
+  assert.equal(list.find(i => i.label.startsWith("CNPJ"))?.ok, true);
+  assert.equal(list.find(i => i.label.startsWith("E-mail"))?.optional, true);
 });

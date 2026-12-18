@@ -100,3 +100,11 @@ test("inscrição estadual manual e opcional: números, pontuação removida, IS
   assert.equal(parsePartnerEndCustomerPatch({ stateRegistration: "" }).stateRegistration, null);
   assert.throws(() => parsePartnerEndCustomerPatch({ stateRegistration: "123456789012345678" }), /Inscrição estadual/);
 });
+
+test("aceita CPF, não contribuinte e confere a IE com a UF", () => {
+  assert.equal(parsePartnerEndCustomerPatch({ taxId: "529.982.247-25" }).taxId, "52998224725");
+  assert.throws(() => parsePartnerEndCustomerPatch({ taxId: "529.982.247-26" }), /CPF inválido/);
+  assert.equal(parsePartnerEndCustomerPatch({ stateRegistration: "Não contribuinte" }).stateRegistration, "NAO CONTRIBUINTE");
+  assert.throws(() => parsePartnerEndCustomerPatch({ stateRegistration: "123", state: "PR" }), /Inscrição estadual inválida para PR/);
+  assert.equal(parsePartnerEndCustomerPatch({ stateRegistration: "90123456-78", state: "PR" }).stateRegistration, "9012345678");
+});

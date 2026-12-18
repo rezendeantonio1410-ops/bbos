@@ -1,3 +1,4 @@
+import { receivableCustomerId } from "./sales-order-payer";
 import {
   BadRequestException,
   ForbiddenException,
@@ -269,7 +270,7 @@ export class SalesOrderPaymentsService {
           receivable = await transaction.accountsReceivable.create({
             data: {
               companyId: order.companyId,
-              customerId: order.customerId,
+              customerId: await receivableCustomerId(transaction, order.id, order.customerId),
               salesOrderId: order.id,
               issueDate: paidAt,
               dueDate: paidAt,
