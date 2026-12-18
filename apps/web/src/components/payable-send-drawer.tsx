@@ -68,7 +68,7 @@ export function PayableSendDrawer({ row, onClose, onPaid }: { row: BoardPayable;
   React.useEffect(() => setMounted(true), []);
   if (!mounted) return null;
   return createPortal(
-    <div className="fixed inset-0 z-[200] flex justify-end bg-[rgba(29,45,62,.35)]" role="dialog" aria-modal="true" aria-label="Enviar para pagamento" onClick={onClose}>
+    <div data-bbos-theme className="fixed inset-0 z-[200] flex justify-end bg-[rgba(29,45,62,.35)]" role="dialog" aria-modal="true" aria-label="Enviar para pagamento" onClick={onClose}>
       <aside className="flex h-full w-full max-w-[480px] flex-col overflow-y-auto bg-[#fff] text-[#1d2d3e] shadow-xl" onClick={(e) => e.stopPropagation()}>
         <header className="flex items-start justify-between gap-3 border-b border-[#d9e1e8] px-5 py-4">
           <div>
@@ -145,7 +145,7 @@ export function PayableSendDrawer({ row, onClose, onPaid }: { row: BoardPayable;
         </footer>
       </aside>
     </div>,
-    document.body,
+    document.querySelector("[data-bbos-app-shell]") ?? document.body,
   );
 }
 
