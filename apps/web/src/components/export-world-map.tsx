@@ -14,6 +14,8 @@ import {
   isOnTheWay,
   routeProgress,
   shipmentNote,
+  shipmentPosition,
+  placeLabel,
   type Destination,
   type MapShipment,
 } from "@/lib/export-map";
@@ -48,6 +50,8 @@ const INK = "#1d2d3e";
 const MUTE = "#556b82";
 const BLUE = "#0a6ed1";
 const AMBER = "#f2a600";
+/** Amber dark enough to read as text on white. */
+const AMBER_TEXT = "#8a5a00";
 const NAVY = "#073e7d";
 const STEPS = ["#dbe9f9", "#a9cdf2", "#6aa8e6", "#2f7fd6"];
 const RED = "#aa0808";
@@ -111,6 +115,11 @@ export function ExportWorldMap({
 
   const shipments = destinations.flatMap((d) => d.shipments.map((s) => ({ s, d })));
   const moving = shipments.filter(({ s }) => isOnTheWay(s));
+  // Goods the carrier still places in or around Londrina (picked up, not yet flown out).
+  const atOrigin = moving.filter(({ s, d }) => {
+    const at = shipmentPosition(s, { country: d.country, coords: d.coords }).coords;
+    return !!at && Math.abs(at[0] - ORIGIN.coords[0]) < 1.5 && Math.abs(at[1] - ORIGIN.coords[1]) < 1.5;
+  }).length;
   const samplesMoving = destinations.reduce((t, d) => t + d.samplesOnTheWay, 0);
   const deals = destinations.reduce((t, d) => t + d.deals, 0);
   const countries = new Set(destinations.map((d) => d.country));
@@ -218,23 +227,27 @@ export function ExportWorldMap({
 
               {/* Shipments with tracking: one segment and one circle per checkpoint. */}
               {filter !== "sample" && view.points.map(({ d, coords }) => coords && d.shipments.map((s, index) => {
-                const along = geoInterpolate(ORIGIN.coords, coords);
-                const progress = routeProgress(s);
+                // The goods sit where the carrier last placed them; with no place yet, estimated from the stage.
+                const pos = shipmentPosition(s, { country: d.country, coords });
+                const here = pos.coords ?? (geoInterpolate(ORIGIN.coords, coords)(routeProgress(s)) as [number, number]);
+                const along = geoInterpolate(ORIGIN.coords, here);
+                const arrived = s.stage === "DELIVERED";
                 const n = Math.max(1, s.events.length);
-                const marks = Array.from({ length: n }, (_, k) => (progress * (k + 1)) / n);
+                const marks = Array.from({ length: n }, (_, k) => (k + 1) / n);
                 const depth = Math.min(1, 0.35 + n * 0.08);
                 const offset = index * 4;
-                const latest = view.projection(along(progress) as [number, number]);
+                const latest = view.projection(here);
+                const nearOrigin = latest && view.origin ? Math.hypot(latest[0] - view.origin[0], latest[1] - view.origin[1]) < 30 : false;
                 return (
                   <g key={`ship-${s.orderId}`} transform={offset ? `translate(0,${offset})` : undefined}>
-                    {progress < 1 && (
-                      <path d={line(along(progress) as [number, number], coords)} fill="none" stroke={AMBER} strokeWidth={2} strokeDasharray="5 5" opacity={0.75} className="export-route-moving" />
+                    {!arrived && (
+                      <path d={line(here, coords)} fill="none" stroke={AMBER} strokeWidth={2} strokeDasharray="5 5" opacity={0.75} className="export-route-moving" />
                     )}
                     {marks.map((t, k) => (
                       <path key={k} d={line(along(k ? marks[k - 1]! : 0) as [number, number], along(t) as [number, number])} fill="none"
                         stroke={amberShade(((k + 1) / n) * depth)} strokeWidth={4} strokeLinecap="round" />
                     ))}
-                    {s.events.length > 0 && marks.map((t, k) => {
+                    {s.events.length > 0 && !nearOrigin && marks.map((t, k) => {
                       const xy = view.projection(along(t) as [number, number]);
                       if (!xy) return null;
                       const e = s.events[k];
@@ -244,8 +257,18 @@ export function ExportWorldMap({
                         </circle>
                       );
                     })}
-                    {progress < 1 && latest && (
-                      <circle cx={latest[0]} cy={latest[1]} r={8} fill="none" stroke={amberShade(depth)} strokeWidth={1.6} className="export-pulse" />
+                    {!arrived && latest && (
+                      <>
+                        <circle cx={latest[0]} cy={latest[1]} r={6} fill={amberShade(depth)} stroke="#fff" strokeWidth={1.6}>
+                          <title>{pos.place ? `Agora: ${pos.place}${pos.at ? ` · ${dateBr(pos.at, true)}` : ""}` : "Posição estimada pela etapa do envio"}</title>
+                        </circle>
+                        <circle cx={latest[0]} cy={latest[1]} r={10} fill="none" stroke={amberShade(depth)} strokeWidth={1.8} className="export-pulse" />
+                        {!nearOrigin && pos.place && (
+                          <text x={latest[0] + 12} y={latest[1] + 5} fontSize={14} fontWeight={700} fill={INK} stroke="#fff" strokeWidth={3.2} paintOrder="stroke">
+                            {`Agora: ${pos.place}`}
+                          </text>
+                        )}
+                      </>
                     )}
                   </g>
                 );
@@ -275,6 +298,11 @@ export function ExportWorldMap({
                   <circle r={9} fill={AMBER} opacity={0.25} />
                   <circle r={5.5} fill={INK} stroke="#fff" strokeWidth={2} />
                   <text x={11} y={19} fontSize={16} fontWeight={800} fill={INK} stroke="#fff" strokeWidth={3.2} paintOrder="stroke">{ORIGIN.name}</text>
+                  {atOrigin > 0 && (
+                    <text x={11} y={36} fontSize={14} fontWeight={700} fill={AMBER_TEXT} stroke="#fff" strokeWidth={3.2} paintOrder="stroke">
+                      {atOrigin === 1 ? "carga saindo daqui" : `${atOrigin} cargas saindo daqui`}
+                    </text>
+                  )}
                 </g>
               )}
             </svg>
@@ -428,7 +456,12 @@ function ShipmentCard({ s, d, compact = false, onOpen }: { s: MapShipment; d: De
           ))}
         </ol>
       )}
-      {compact && latest && <p className="mt-1 truncate text-[11.5px]"><b>Último ponto:</b> {latest.description}{latest.location ? ` · ${latest.location}` : ""}</p>}
+      {!delivered && latest && (
+        <p className="mt-1.5 truncate text-[12px]">
+          <b>Onde está:</b> {latest.location ? placeLabel(latest.location) : latest.description} · {dateBr(latest.at, true)}
+          {latest.location ? <span className="text-[#556b82]"> · {latest.description}</span> : null}
+        </p>
+      )}
       {!compact && !s.events.length && (
         <p className="mt-1.5 text-[11.5px] text-[#556b82]">{s.syncedAt ? "A transportadora ainda não mandou os pontos do caminho." : "O BBOS consulta a transportadora sozinho; os pontos aparecem aqui e no mapa."}</p>
       )}

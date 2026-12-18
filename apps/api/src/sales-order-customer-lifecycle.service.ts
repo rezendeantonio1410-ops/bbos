@@ -145,7 +145,8 @@ export class SalesOrderCustomerLifecycleService {
                 c."addressNumber",c."addressComplement",c.district,c.city,c.state,c."postalCode",
                 broker.name AS "brokerName",broker.email AS "brokerEmail",broker.active AS "brokerActive",
                 partner.id AS "partnerId",partner.name AS "partnerName",partner.email AS "partnerEmail",
-                partner.active AS "partnerActive",sfo.id AS "storefrontOrderId"
+                partner.active AS "partnerActive",sfo.id AS "storefrontOrderId",
+                (so."channelPayload"->'exportShipment') IS NOT NULL AS "isExport"
            FROM "SalesOrder" so JOIN "Customer" c ON c.id=so."customerId"
            LEFT JOIN "Broker" broker ON broker.id=so."brokerId"
            LEFT JOIN "StorefrontPartner" partner ON partner.id=broker."businessPartnerId"
@@ -157,6 +158,8 @@ export class SalesOrderCustomerLifecycleService {
       const order = orders[0];
       if (!order) return null;
       if (order.storefrontOrderId) return null;
+      // Abroad, "delivered" comes from the carrier (EXPORT_DELIVERED), never from the BBOS status.
+      if (order.isExport && eventType === "DELIVERED") return null;
       const items = await transaction.$queryRawUnsafe<any[]>(
         `SELECT "productName" AS name,sku,quantity,"unitPrice","totalAmount"
            FROM "SalesOrderItem" WHERE "salesOrderId"=$1 ORDER BY "createdAt" ASC`,

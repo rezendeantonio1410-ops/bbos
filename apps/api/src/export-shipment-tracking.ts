@@ -71,18 +71,22 @@ const NOTICE_STAGE: Record<string, ShipmentStage> = {
 };
 
 /**
- * Stage of the shipment: the furthest of what the team marked (export
- * notices, order status) and what the carrier says. Customs ↔ transit follows
- * the carrier when it is the latest word.
+ * Stage of the shipment. Once the carrier has answered, only the carrier can
+ * say "delivered": an order marked delivered in BBOS (the goods left the
+ * company) must not show the shipment as arrived while the carrier still reads
+ * it on the way. Below delivered, the furthest of what the team marked and
+ * what the carrier says wins; customs ↔ transit follows the carrier when it is
+ * the latest word. Without carrier data, what the team marked is all we have.
  */
 export function shipmentStage(input: { orderStatus: string; notices: string[]; carrierStep: ShipmentStage | null }): ShipmentStage | null {
   const marked = input.notices.map((n) => NOTICE_STAGE[n]).filter((s): s is ShipmentStage => Boolean(s));
   if (input.orderStatus === "DELIVERED") marked.push("DELIVERED");
   else if (input.orderStatus === "SHIPPED") marked.push("SHIPPED");
-  const best = marked.reduce<ShipmentStage | null>((acc, s) => (!acc || RANK[s] > RANK[acc] ? s : acc), null);
+  const furthest = (list: ShipmentStage[]) => list.reduce<ShipmentStage | null>((acc, s) => (!acc || RANK[s] > RANK[acc] ? s : acc), null);
   const carrier = input.carrierStep;
-  if (!carrier) return best;
+  if (!carrier) return furthest(marked);
+  if (carrier === "DELIVERED") return "DELIVERED";
+  const best = furthest(marked.filter((s) => s !== "DELIVERED"));
   if (!best) return carrier;
-  if (best === "DELIVERED" || carrier === "DELIVERED") return "DELIVERED";
   return RANK[carrier] >= RANK[best] || (best === "CUSTOMS" && carrier === "IN_TRANSIT") ? carrier : best;
 }

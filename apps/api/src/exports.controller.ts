@@ -214,7 +214,8 @@ export class ExportsController {
     );
     const stale = rows.some((row) => {
       const tracking = row.shipment?.tracking as Partial<ShipmentTracking> | undefined;
-      if (tracking?.step === "DELIVERED" || row.status === "DELIVERED") return false;
+      // An order marked delivered in BBOS still needs the carrier: the goods may be on the way.
+      if (tracking?.step === "DELIVERED") return false;
       return !tracking?.syncedAt || Date.now() - new Date(tracking.syncedAt).getTime() > 30 * 60_000;
     });
     if (stale && this.tracking.enabled()) void this.tracking.syncOrders({ companyId: actor.companyId }).catch(() => undefined);
@@ -224,7 +225,9 @@ export class ExportsController {
       const carrier = tracking?.carrier ?? guessCarrier(String(shipment.trackingCode));
       const notices = (row.notices ?? []) as Array<{ stage: string; at: string }>;
       const events = tracking?.events ?? [];
-      const shippedAt = notices.find((n) => n.stage === "EXPORT_SHIPPED")?.at ?? events[0]?.at ?? null;
+      // The first checkpoint with a place is the pickup; "label created" comes before the goods move.
+      const shippedAt = notices.find((n) => n.stage === "EXPORT_SHIPPED")?.at ?? events.find((e) => e.location)?.at ?? events[0]?.at ?? null;
+      const stage = shipmentStage({ orderStatus: row.status, notices: notices.map((n) => n.stage), carrierStep: tracking?.step ?? null });
       return {
         orderId: row.id,
         code: row.code,
@@ -239,9 +242,9 @@ export class ExportsController {
         trackingCode: shipment.trackingCode,
         carrier,
         trackingUrl: trackingUrl(carrier, String(shipment.trackingCode).replace(/\s+/g, "")),
-        stage: shipmentStage({ orderStatus: row.status, notices: notices.map((n) => n.stage), carrierStep: tracking?.step ?? null }),
+        stage,
         shippedAt,
-        deliveredAt: row.deliveredAt ?? null,
+        deliveredAt: stage !== "DELIVERED" ? null : tracking?.step === "DELIVERED" ? (events[events.length - 1]?.at ?? row.deliveredAt ?? null) : (row.deliveredAt ?? null),
         statusText: tracking?.statusText ?? null,
         problem: tracking?.problem ?? null,
         syncedAt: tracking?.syncedAt ?? null,

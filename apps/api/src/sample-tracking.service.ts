@@ -11,7 +11,16 @@ import {
   readTrackInfo,
   track17,
 } from "./sample-tracking";
-import { carrierCode, guessCarrier, trackNumber, trackingFromReading, type ShipmentTracking } from "./export-shipment-tracking";
+import { carrierCode, guessCarrier, trackNumber, trackingFromReading, type ShipmentStage, type ShipmentTracking } from "./export-shipment-tracking";
+import { exportStageEvent, type ExportStage } from "./export-notices";
+import { SalesOrderCustomerLifecycleService } from "./sales-order-customer-lifecycle.service";
+
+const NOTICE_FOR_STAGE: Record<ShipmentStage, ExportStage> = {
+  SHIPPED: "EXPORT_SHIPPED",
+  IN_TRANSIT: "EXPORT_IN_TRANSIT",
+  CUSTOMS: "EXPORT_CUSTOMS",
+  DELIVERED: "EXPORT_DELIVERED",
+};
 
 // A prepared sample with a tracking code is synced too: the carrier tells when it left.
 const ACTIVE = ["PREPARED", "SENT", "IN_TRANSIT", "CUSTOMS"];
@@ -27,6 +36,8 @@ export class SampleTrackingService implements OnModuleInit, OnModuleDestroy {
   private readonly db: any = prisma;
   private readonly logger = new Logger(SampleTrackingService.name);
   private timer?: NodeJS.Timeout;
+
+  constructor(private readonly customerLifecycle: SalesOrderCustomerLifecycleService) {}
 
   enabled() {
     return Boolean(process.env.TRACK17_API_KEY?.trim());
@@ -177,6 +188,8 @@ export class SampleTrackingService implements OnModuleInit, OnModuleDestroy {
         const next = trackingFromReading(readTrackInfo(entry), order.tracking, guessCarrier(order.code));
         if (next.events.length !== (order.tracking?.events?.length ?? 0) || next.step !== order.tracking?.step) changed += 1;
         await this.saveOrderTracking(order.id, order.code, next);
+        if (next.step) await this.noticeCustomer(order.id, next.step).catch((error) =>
+          this.logger.warn(`Export notice failed for ${order.id}: ${error instanceof Error ? error.message : String(error)}`));
       }
       return { synced: registered.length, changed, message: null };
     } catch (error) {
@@ -184,6 +197,38 @@ export class SampleTrackingService implements OnModuleInit, OnModuleDestroy {
       this.logger.warn(`Order tracking failed: ${error instanceof Error ? error.message : String(error)}`);
       return { synced: 0, changed: 0, message: "Não foi possível consultar o rastreio agora." };
     }
+  }
+
+  /**
+   * Tells the customer the stage the carrier reports (embarcado, em trânsito,
+   * alfândega, entregue): a public event on the tracking page plus the e-mail.
+   * Same key as the manual notice, so each stage goes out once. Waits for the
+   * customer's e-mail: a stage recorded without it could never be sent later.
+   */
+  private async noticeCustomer(orderId: string, step: ShipmentStage) {
+    const rows: Array<{ code: string; status: string; email: string | null; customerName: string | null; shipment: Record<string, string | null> | null }> =
+      await this.db.$queryRawUnsafe(
+        `SELECT COALESCE(so."orderNumber",so.code) AS code,so.status::text AS status,c.email,c.name AS "customerName",
+                so."channelPayload"->'exportShipment' AS shipment
+           FROM "SalesOrder" so JOIN "Customer" c ON c.id=so."customerId" WHERE so.id=$1`,
+        orderId,
+      );
+    const row = rows[0];
+    if (!row?.shipment || ["DRAFT", "CANCELLED"].includes(row.status)) return;
+    if (!String(row.email ?? "").includes("@")) return;
+    const stage = NOTICE_FOR_STAGE[step];
+    const event = exportStageEvent(stage, {
+      customerName: String(row.customerName ?? ""),
+      orderCode: row.code,
+      modeLabel: row.shipment.modeLabel ?? null,
+      origin: row.shipment.origin ?? null,
+      destination: row.shipment.destination ?? null,
+      trackingCode: row.shipment.trackingCode ?? null,
+    });
+    await this.customerLifecycle.record(orderId, stage, event.title, event.detail, "CARRIER", `export-notice:${orderId}:${stage}`, {
+      trackingCode: row.shipment.trackingCode ?? null,
+      fromCarrier: true,
+    });
   }
 
   /** Writes the tracking only while the order still carries the same code. */
