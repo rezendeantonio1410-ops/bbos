@@ -3,7 +3,10 @@
 import * as React from "react";
 import Link from "next/link";
 import { geoCentroid, geoGraticule10, geoInterpolate, geoNaturalEarth1, geoPath } from "d3-geo";
-import { feature, mesh } from "topojson-client";
+import {
+  AMBER, AMBER_TEXT, BLUE, BRAZIL, GREEN, INK, ISO_NUMERIC, MUTE, NAVY, RED, STEPS,
+  amberShade, dateBr, loadShapes, type WorldShapes,
+} from "./export-map-shared";
 import { ExternalLink, RefreshCw, X } from "lucide-react";
 import {
   CARRIER_NAME,
@@ -20,6 +23,7 @@ import {
   type MapShipment,
 } from "@/lib/export-map";
 import { countryName, flag } from "@/lib/exports";
+import { ExportGlobe } from "./export-globe";
 
 /**
  * World map of the export area, in the same language as the sales map of
@@ -32,60 +36,6 @@ import { countryName, flag } from "@/lib/exports";
  * segment darker than the last; the rest of the way stays dashed and moving.
  * Delivered = the whole route solid.
  */
-
-type CountryFeature = GeoJSON.Feature<GeoJSON.Geometry, { name: string }> & { id?: string };
-type WorldShapes = { countries: CountryFeature[]; borders: GeoJSON.MultiLineString };
-
-// ISO 3166 alpha-2 → numeric (world-atlas ids) for the countries the team trades with.
-const ISO_NUMERIC: Record<string, string> = {
-  US: "840", DE: "276", JP: "392", IT: "380", BE: "056", KR: "410", NL: "528", GB: "826", FR: "250", CA: "124",
-  AU: "036", CN: "156", TW: "158", SA: "682", AE: "784", CH: "756", SE: "752", NO: "578", DK: "208", ES: "724",
-  PT: "620", RU: "643", CL: "152", AR: "032", MX: "484", HK: "344", SG: "702", FI: "246", AT: "040", PL: "616",
-  IE: "372", NZ: "554", ZA: "710", TR: "792", GR: "300", IL: "376", QA: "634", KW: "414", TH: "764", MY: "458",
-  ID: "360", PH: "608", VN: "704", IN: "356", CO: "170", PE: "604", UY: "858", CZ: "203", HU: "348", RO: "642",
-};
-const BRAZIL = "076";
-
-const INK = "#1d2d3e";
-const MUTE = "#556b82";
-const BLUE = "#0a6ed1";
-const AMBER = "#f2a600";
-/** Amber dark enough to read as text on white. */
-const AMBER_TEXT = "#8a5a00";
-const NAVY = "#073e7d";
-const STEPS = ["#dbe9f9", "#a9cdf2", "#6aa8e6", "#2f7fd6"];
-const RED = "#aa0808";
-const GREEN = "#256f3a";
-
-let shapesPromise: Promise<WorldShapes> | null = null;
-function loadShapes() {
-  shapesPromise ??= fetch("/maps/countries-50m.json", { cache: "force-cache" })
-    .then((response) => response.json())
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- world-atlas TopoJSON
-    .then((topology: any) => {
-      const collection = feature(topology, topology.objects.countries) as unknown as GeoJSON.FeatureCollection<GeoJSON.Geometry, { name: string }>;
-      return {
-        countries: (collection.features as CountryFeature[]).filter((country) => country.id !== "010"),
-        borders: mesh(topology, topology.objects.countries, (a, b) => a !== b) as GeoJSON.MultiLineString,
-      };
-    });
-  return shapesPromise;
-}
-
-/** Amber that darkens towards burnt orange: 0 = light, 1 = dark. */
-function amberShade(t: number) {
-  const from = [247, 200, 115];
-  const to = [154, 74, 0];
-  const k = Math.max(0, Math.min(1, t));
-  return `rgb(${from.map((f, i) => Math.round(f + (to[i]! - f) * k)).join(",")})`;
-}
-
-const dateBr = (iso: string | null | undefined, withTime = false) => {
-  if (!iso) return "—";
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "—";
-  return d.toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", ...(withTime ? { hour: "2-digit", minute: "2-digit" } : { year: "numeric" }) });
-};
 
 type Filter = "all" | "sample" | "deal";
 const WIDTH = 960;
@@ -107,6 +57,15 @@ export function ExportWorldMap({
   const [filter, setFilter] = React.useState<Filter>("all");
   const [selected, setSelected] = React.useState<string | null>(null);
   const [hover, setHover] = React.useState<string | null>(null);
+  // Globe by default; the flat map stays one click away (remembered on this device).
+  const [mode, setMode] = React.useState<"globe" | "flat">("globe");
+  React.useEffect(() => {
+    try { if (window.localStorage.getItem("bbos.exportMap.mode") === "flat") setMode("flat"); } catch { /* private mode */ }
+  }, []);
+  const chooseMode = (next: "globe" | "flat") => {
+    setMode(next);
+    try { window.localStorage.setItem("bbos.exportMap.mode", next); } catch { /* private mode */ }
+  };
   React.useEffect(() => {
     let alive = true;
     loadShapes().then((value) => alive && setShapes(value)).catch(() => alive && setFailed(true));
@@ -120,6 +79,7 @@ export function ExportWorldMap({
     const at = shipmentPosition(s, { country: d.country, coords: d.coords }).coords;
     return !!at && Math.abs(at[0] - ORIGIN.coords[0]) < 1.5 && Math.abs(at[1] - ORIGIN.coords[1]) < 1.5;
   }).length;
+  const lastSync = shipments.map(({ s }) => s.syncedAt).filter((v): v is string => !!v).sort().pop() ?? null;
   const samplesMoving = destinations.reduce((t, d) => t + d.samplesOnTheWay, 0);
   const deals = destinations.reduce((t, d) => t + d.deals, 0);
   const countries = new Set(destinations.map((d) => d.country));
@@ -160,6 +120,19 @@ export function ExportWorldMap({
           <p className="text-[12px] text-[#556b82]">Amostras, negócios e envios saindo de Londrina · clique num destino para abrir</p>
         </div>
         <div className="ml-auto flex flex-wrap items-center gap-2">
+          {lastSync && (
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#eaf4ec] px-2.5 py-1 text-[11.5px] font-semibold text-[#256f3a]" title={`Última consulta ${dateBr(lastSync, true)}`}>
+              <i className="inline-block size-[7px] rounded-full bg-[#256f3a] export-pulse" />Ao vivo · transportadora consultada {sinceLabel(lastSync)}
+            </span>
+          )}
+          <div role="group" aria-label="Visão" className="inline-flex overflow-hidden rounded-lg border border-[#d9e1e8]">
+            {([["globe", "Globo"], ["flat", "Mapa plano"]] as Array<["globe" | "flat", string]>).map(([key, label]) => (
+              <button key={key} type="button" aria-pressed={mode === key} onClick={() => chooseMode(key)}
+                className={`border-r border-[#d9e1e8] px-3 py-1.5 text-[12.5px] font-semibold last:border-r-0 ${mode === key ? "bg-[#e8f1fb] text-[#0a6ed1]" : "text-[#556b82] hover:bg-[#f7f9fb]"}`}>
+                {label}
+              </button>
+            ))}
+          </div>
           {onSync && shipments.length > 0 && (
             <button type="button" onClick={onSync} disabled={syncing}
               className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-[#d9e1e8] bg-[#fff] px-3 text-[12.5px] font-semibold text-[#0a6ed1] hover:bg-[#f7f9fb] disabled:opacity-60">
@@ -199,6 +172,8 @@ export function ExportWorldMap({
             <p className="p-10 text-center text-sm text-[#556b82]">Não foi possível carregar o mapa agora.</p>
           ) : !view ? (
             <div className="aspect-[960/470] w-full animate-pulse rounded-lg bg-[#eef1f4]" />
+          ) : mode === "globe" ? (
+            <ExportGlobe shapes={shapes!} destinations={destinations} filter={filter} selected={selected} onSelect={setSelected} />
           ) : (
             <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} className="block h-auto w-full" role="img" aria-label="Mapa-múndi com as rotas de amostras, negócios e envios saindo de Londrina">
               <path d={view.path(geoGraticule10()) ?? undefined} fill="none" stroke="#e6ebf0" strokeWidth={0.5} />
@@ -307,7 +282,7 @@ export function ExportWorldMap({
               )}
             </svg>
           )}
-          <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 px-1 text-[11px] text-[#556b82]">
+          {mode === "flat" && <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 px-1 text-[11px] text-[#556b82]">
             <span className="inline-flex items-center gap-1.5">sem atividade <i className="inline-block h-2.5 w-4 rounded-sm bg-[#eef1f4]" />{STEPS.map((s) => <i key={s} className="inline-block h-2.5 w-4 rounded-sm" style={{ background: s }} />)} mais atividade</span>
             <span className="inline-flex items-center gap-1.5"><i className="inline-block h-2.5 w-4 rounded-sm" style={{ background: NAVY, outline: `1.5px solid ${AMBER}` }} />destino de envio a caminho</span>
             <span className="inline-flex items-center gap-1.5"><i className="inline-block w-5 border-t-2 border-dashed" style={{ borderColor: AMBER }} />rota de Londrina</span>
@@ -315,7 +290,7 @@ export function ExportWorldMap({
               <i className="inline-block h-[3px] w-7 rounded" style={{ background: `linear-gradient(90deg, ${amberShade(0.15)}, ${amberShade(1)})` }} />
               <i className="inline-block size-2 rounded-full" style={{ background: amberShade(0.9) }} />cada ponto do rastreio escurece a rota
             </span>
-          </div>
+          </div>}
         </div>
 
         <aside className="min-w-0 p-4 sm:p-5">
@@ -365,7 +340,8 @@ export function ExportWorldMap({
       </div>
       <style>{`.export-route-moving{animation:export-route 1.4s linear infinite}@keyframes export-route{to{stroke-dashoffset:-20}}
 .export-pulse{transform-box:fill-box;transform-origin:center;animation:export-pulse 2s ease-out infinite}@keyframes export-pulse{0%{opacity:.9;transform:scale(.7)}100%{opacity:0;transform:scale(1.6)}}
-@media (prefers-reduced-motion:reduce){.export-route-moving,.export-pulse{animation:none}}`}</style>
+.export-pulse-soft{animation:export-pulse-soft 2.2s ease-in-out infinite}@keyframes export-pulse-soft{0%,100%{box-shadow:0 0 0 0 rgba(10,110,209,.35)}50%{box-shadow:0 0 0 7px rgba(10,110,209,0)}}
+@media (prefers-reduced-motion:reduce){.export-route-moving,.export-pulse,.export-pulse-soft{animation:none}}`}</style>
     </section>
   );
 }
@@ -468,4 +444,12 @@ function ShipmentCard({ s, d, compact = false, onOpen }: { s: MapShipment; d: De
       {s.syncedAt && <p className="mt-1 text-[10.5px] text-[#556b82]">Consultado {dateBr(s.syncedAt, true)}</p>}
     </div>
   );
+}
+
+function sinceLabel(iso: string): string {
+  const minutes = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
+  if (minutes < 1) return "agora";
+  if (minutes < 60) return `há ${minutes} min`;
+  const hours = Math.round(minutes / 60);
+  return hours < 24 ? `há ${hours} h` : `há ${Math.round(hours / 24)} d`;
 }
