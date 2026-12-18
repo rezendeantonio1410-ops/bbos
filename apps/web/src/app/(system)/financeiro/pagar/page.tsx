@@ -418,7 +418,7 @@ export default function PayablesPage() {
             return (
               <div
                 key={row.id}
-                className="grid gap-2 border-b border-stone-100 p-4 text-xs md:grid-cols-8 md:items-center"
+                className={`grid gap-2 border-b border-stone-100 p-4 text-xs md:grid-cols-8 md:items-center ${row.status === "CANCELLED" ? "text-stone-400 opacity-60" : ""}`}
               >
                 <span className="font-semibold">{row.category}</span>
                 <span className="col-span-2 min-w-0">
@@ -450,16 +450,20 @@ export default function PayablesPage() {
                   tone={
                     row.status === "PAID"
                       ? "success"
-                      : isOverdue
-                        ? "danger"
-                        : "warning"
+                      : row.status === "CANCELLED"
+                        ? "neutral"
+                        : isOverdue
+                          ? "danger"
+                          : "warning"
                   }
                 >
                   {row.status === "PAID"
                     ? "Pago"
-                    : isOverdue
-                      ? "Vencido"
-                      : "A pagar"}
+                    : row.status === "CANCELLED"
+                      ? "Cancelada"
+                      : isOverdue
+                        ? "Vencido"
+                        : "A pagar"}
                 </Badge>
                 {isOpen ? (
                   <button
@@ -470,7 +474,9 @@ export default function PayablesPage() {
                     Dar baixa
                   </button>
                 ) : (
-                  <span className="text-[11px] text-stone-400">Concluído</span>
+                  <span className="text-[11px] text-stone-400">
+                    {row.status === "CANCELLED" ? "Não será paga" : "Concluído"}
+                  </span>
                 )}
               </div>
             );
