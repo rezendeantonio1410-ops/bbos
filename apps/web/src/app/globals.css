@@ -449,3 +449,14 @@ label:has(input[name="productionHarvest"]) {
 html:has(.signa-portal) {
   scroll-padding-top: 5rem;
 }
+
+/* Aula ao vivo: entradas e números que contam, para prender a atenção no telão. */
+@keyframes aulaUp { from { opacity: 0; transform: translateY(28px); } to { opacity: 1; transform: none; } }
+@keyframes aulaPop { 0% { opacity: 0; transform: scale(.86); } 70% { opacity: 1; transform: scale(1.03); } 100% { opacity: 1; transform: none; } }
+@keyframes aulaGrow { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@keyframes aulaTimer { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+.aula-up { animation: aulaUp .7s cubic-bezier(.2,.8,.2,1) both; }
+.aula-pop { animation: aulaPop .7s cubic-bezier(.2,.8,.2,1) both; }
+.aula-grow { transform-origin: left center; animation: aulaGrow 1.1s cubic-bezier(.2,.8,.2,1) both; }
+.aula-timer { transform-origin: left center; animation: aulaTimer linear both; }
+@media (prefers-reduced-motion: reduce) { .aula-up, .aula-pop, .aula-grow, .aula-timer { animation: none; } }

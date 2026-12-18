@@ -5,14 +5,14 @@ import { createPortal } from "react-dom";
 import Link from "next/link";
 import { ClassMapSlide, type ClassMapData } from "@/components/cupping-class-map";
 import { useParams } from "next/navigation";
-import { ChevronLeft, ChevronRight, Eye, EyeOff, Maximize2, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Eye, EyeOff, Maximize2, Power, X } from "lucide-react";
 import { NotesResult, SlideView, type NotesAgg } from "@/components/cupping-class-notes";
 import { ClickableSlide } from "@/components/cupping-class-slide";
 import { GuidedRound } from "@/components/cupping-class-round";
 import { CameraBubble } from "@/components/cupping-class-camera";
 import { HostChatPanel, TelaoFeed, type Feed } from "@/components/cupping-class-feed";
 import { SLIDE_SPOTS } from "@/lib/cupping-class-slide-spots";
-import { ProfileEditor, ResultReveal, type ProfileResult, type ResultCoffee } from "@/components/cupping-class-result";
+import { CountUp, ProfileEditor, ResultReveal, type ProfileResult, type ResultCoffee } from "@/components/cupping-class-result";
 import { CityBoard, CoffeeDot } from "@/components/cupping-class-ui";
 import { CUPS, MIX_EXPERIMENTS, STAGES, TASTE_LABEL, coffeeLabel, roundCodes } from "@/lib/cupping-class";
 import { MixesResult, ModulationCards, TastesResult, UmamiCard, type MixesAgg, type TastesAgg } from "@/components/cupping-class-appreciation";
@@ -67,6 +67,16 @@ export default function ConduzirAulaPage() {
     } catch (e) { setError(e instanceof Error ? e.message : "Erro."); } finally { setBusy(false); }
   };
 
+  const closeClass = async () => {
+    if (!window.confirm("Encerrar a aula? Ninguém mais poderá responder. Cada pessoa continua vendo o próprio relatório.")) return;
+    setBusy(true);
+    try {
+      const r = await fetch(`/api/cupping-class/sessions/${id}/close`, { method: "POST", credentials: "include" });
+      if (!r.ok) throw new Error((await r.json()).message ?? "Não foi possível encerrar a aula.");
+      await load();
+    } catch (e) { setError(e instanceof Error ? e.message : "Erro."); } finally { setBusy(false); }
+  };
+
   const elapsed = useElapsed(data?.live.stageStartedAt);
   if (!data) return <main className="p-6 text-stone-500">{error || "Carregando a aula..."}</main>;
   const stage = data.live.stage;
@@ -78,7 +88,9 @@ export default function ConduzirAulaPage() {
     <div className="flex flex-wrap gap-2">
       <button disabled={busy || stage <= -1 || !open} onClick={() => void setState({ stage: stage - 1 })} className="inline-flex items-center gap-1 rounded-xl border border-stone-200 px-3 py-2.5 text-sm font-bold disabled:opacity-40"><ChevronLeft size={16} />Voltar</button>
       {stage >= 0 && stage < FINAL && <button disabled={busy || !open} onClick={() => void setState({ reveal: !data.live.reveal })} className="inline-flex items-center gap-1.5 rounded-xl bg-[#e76500] px-4 py-2.5 text-sm font-bold text-white disabled:opacity-40">{data.live.reveal ? <><EyeOff size={16} />Ocultar resultado</> : <><Eye size={16} />Revelar resultado para a turma</>}</button>}
-      <button disabled={busy || stage >= FINAL || !open} onClick={() => void setState({ stage: stage + 1 })} className="inline-flex items-center gap-1 rounded-xl bg-[#1d2d3e] px-4 py-2.5 text-sm font-bold text-white disabled:opacity-40">{stage < 0 ? "Começar a aula" : stage === FINAL - 1 ? "Encerrar e mostrar relatórios" : "Próxima etapa"}<ChevronRight size={16} /></button>
+      {stage >= FINAL
+        ? <button disabled={busy || !open} onClick={() => void closeClass()} className="inline-flex items-center gap-1.5 rounded-xl bg-[#aa0808] px-4 py-2.5 text-sm font-bold text-white disabled:opacity-40"><Power size={15} />{open ? "Encerrar a aula" : "Aula encerrada"}</button>
+        : <button disabled={busy || !open} onClick={() => void setState({ stage: stage + 1 })} className="inline-flex items-center gap-1 rounded-xl bg-[#1d2d3e] px-4 py-2.5 text-sm font-bold text-white disabled:opacity-40">{stage < 0 ? "Começar a aula" : stage === FINAL - 1 ? "Ir para o encerramento" : "Próxima etapa"}<ChevronRight size={16} /></button>}
       <button disabled={busy || !open} onClick={() => void setState({ revealCoffees: !data.live.revealCoffees })} className="rounded-xl border border-stone-200 px-3 py-2.5 text-sm font-bold disabled:opacity-40">{data.live.revealCoffees ? "Esconder ficha dos cafés" : "Revelar ficha dos cafés"}</button>
     </div>
   );
@@ -119,13 +131,13 @@ export default function ConduzirAulaPage() {
           {(!big || data.live.reveal) && data.result && <Results data={data} big={big} />}
         </div>
       )}
-      {stage >= FINAL && (data.live.revealCoffees && data.profileResult ? (
-        <ResultReveal coffees={data.coffees} result={data.profileResult} big={big} />
+      {stage >= FINAL && (open && data.live.revealCoffees && data.profileResult ? (
+        <>
+          <ResultReveal coffees={data.coffees} result={data.profileResult} big={big} />
+          {!big && <p className="mt-3 rounded-xl bg-[#fff4e5] p-3 text-sm text-[#8a4b00]"><b>Para terminar:</b> responda as últimas perguntas e toque em “Encerrar a aula”. O telão mostra o agradecimento e cada celular continua com o próprio relatório.</p>}
+        </>
       ) : (
-        <div className={big ? "mx-auto max-w-5xl pt-16 text-center" : ""}>
-          <p className={big ? "text-4xl font-bold" : "text-lg"}>A turma está vendo a <b>roda dos sabores</b> e pode abrir o <b>relatório da aula</b>. {data.answeredByStage[FINAL - 1] ?? 0} de {data.participants} anotaram a rodada 2.</p>
-          {!big && <p className="mt-2 rounded-xl bg-[#fff4e5] p-3 text-sm text-[#8a4b00]"><b>Próximo passo:</b> toque em “Revelar ficha dos cafés”. O telão mostra como a turma provou cada café, e cada celular mostra o que a pessoa acertou.</p>}
-        </div>
+        <ClosingScreen data={data} big={big} closed={!open} />
       ))}
     </>
   );
@@ -144,7 +156,7 @@ export default function ConduzirAulaPage() {
           <div className="fixed inset-0 z-[1000] overflow-auto p-8 text-[#1d2d3e]" style={{ background: "#ffffff" }}>
             <div className="mb-6 flex items-center justify-between">
               <img src="/brand/logo/bispo-logo-official-transparent.png" alt="Bispo Coffees" className="w-48" />
-              <div className="flex items-center gap-4 text-xl"><span className="font-bold text-[#bb0000]">● AO VIVO</span><span>{data.participants} na sala</span>{stage >= 0 && stage < FINAL && <span>{answered} responderam</span>}
+              <div className="flex items-center gap-4 text-xl">{open ? <><span className="font-bold text-[#bb0000]">● AO VIVO</span><span>{data.participants} na sala</span></> : <span className="font-bold text-[#556b82]">Aula encerrada</span>}{stage >= 0 && stage < FINAL && <span>{answered} responderam</span>}
                 <button onClick={() => setScreen(false)} className="rounded-xl border border-stone-200 p-2" aria-label="Sair do telão"><X /></button></div>
             </div>
             {body(true)}
@@ -167,7 +179,7 @@ export default function ConduzirAulaPage() {
           {open && <span className="font-bold text-[#bb0000]">● AO VIVO · {data.participants} na sala</span>}
           <button onClick={() => setScreen(true)} className="inline-flex items-center gap-1.5 rounded-xl border border-stone-200 px-3 py-2 text-sm font-bold"><Maximize2 size={15} />Modo telão</button>
           <button onClick={() => setEditing((v) => !v)} className="rounded-xl border border-stone-200 px-3 py-2 text-sm font-bold">Cafés</button>
-          {open && <button onClick={() => { if (window.confirm("Encerrar a aula? Ninguém mais poderá responder.")) void fetch(`/api/cupping-class/sessions/${id}/close`, { method: "POST", credentials: "include" }).then(load); }} className="rounded-xl border border-stone-200 px-3 py-2 text-sm text-stone-600">Encerrar</button>}
+          {open && <button onClick={() => void closeClass()} className="rounded-xl border border-stone-200 px-3 py-2 text-sm text-stone-600">Encerrar</button>}
         </div>
       </div>
       {error && <p className="mt-3 rounded-xl bg-amber-50 p-2 text-sm text-amber-800">{error}</p>}
@@ -213,6 +225,60 @@ function Results({ data, big }: { data: Live; big: boolean }) {
   if (r.stage === "mixes") return box(<MixesResult agg={r as unknown as MixesAgg} big={big} />);
   if (r.stage === "notes1" || r.stage === "notes2") return box(<><p className={`mb-3 font-bold ${big ? "text-4xl" : "text-sm"}`}>O que a turma sentiu · {r.answered} anotaram</p><NotesResult agg={r as unknown as NotesAgg} label={label} big={big} /></>);
   return null;
+}
+
+/** Encerramento: agradecimento, o que cada um leva no celular e o QR para voltar ao relatório. */
+function ClosingScreen({ data, big, closed }: { data: Live; big: boolean; closed: boolean }) {
+  const noted = data.answeredByStage[FINAL - 1] ?? 0;
+  const cities = data.map?.cities.length ?? data.cities.length;
+  // Dezembro e começo de janeiro: a despedida leva os votos de fim de ano.
+  const now = new Date();
+  const holidays = now.getMonth() === 11 || (now.getMonth() === 0 && now.getDate() <= 6);
+  const wishes = holidays ? `Desejamos a você e à sua família um Feliz Natal e um ${now.getMonth() === 11 ? now.getFullYear() + 1 : now.getFullYear()} de muita saúde, paz e bons cafés.` : "Desejamos a você e à sua família muitos bons cafés pela frente.";
+  const steps = closed
+    ? ["Sua roda dos sabores e o relatório continuam no seu celular.", "Os cafés que você mais gostou estão indicados no relatório."]
+    : ["Sua roda dos sabores e o relatório da aula já estão no seu celular.", "A seguir, a ficha de cada café: origem, processo e notas.", "Se ficou alguma dúvida, envie sua pergunta pelo chat."];
+  if (!big) {
+    return (
+      <div>
+        <p className="text-[12px] font-bold uppercase tracking-[.12em] text-[#e76500]">{closed ? "Aula encerrada" : "Encerramento"}</p>
+        <h2 className="text-2xl font-bold">Muito obrigado pela presença.</h2>
+        <p className="mt-1 text-sm text-[#1d2d3e]">{wishes}</p>
+        <p className="mt-1 text-sm text-[#556b82]">Parceiro: <b className="text-[#1d2d3e]">Signa Coffee · Glaucia e Rodrigo</b>. Obrigado pela parceria neste encontro.</p>
+        <p className="mt-1 text-sm text-[#556b82]">{data.participants} na sala · {noted} anotaram a rodada 2{cities ? ` · ${cities} cidades` : ""}</p>
+        <ol className="mt-3 grid gap-2 md:grid-cols-3">{steps.map((s, i) => <li key={s} className="rounded-xl border border-[#d9e1e8] p-3 text-sm"><b className="mr-1 text-[#556b82]">{String(i + 1).padStart(2, "0")}</b>{s}</li>)}</ol>
+        {!closed && <p className="mt-3 rounded-xl bg-[#fff4e5] p-3 text-sm text-[#8a4b00]"><b>Próximo passo:</b> toque em “Revelar ficha dos cafés”. Depois das perguntas, toque em “Encerrar a aula”.</p>}
+      </div>
+    );
+  }
+  return (
+    <div key={closed ? "fim" : "encerramento"} className="mx-auto grid w-full max-w-[1500px] grid-cols-[1fr_auto] items-center gap-20 pt-6">
+      <div>
+        <p className="aula-up text-lg font-bold uppercase tracking-[.22em] text-[#e76500]">{closed ? "Aula encerrada" : "Encerramento"}</p>
+        <h2 className="aula-up mt-4 text-7xl font-bold leading-[1.06] tracking-tight text-[#1d2d3e]" style={{ animationDelay: "150ms" }}>Muito obrigado<br />pela presença.</h2>
+        <p className="aula-up mt-6 max-w-[900px] text-3xl leading-snug text-[#1d2d3e]" style={{ animationDelay: "450ms" }}>{wishes}</p>
+        <div className="aula-up mt-10 h-px w-24 bg-[#e76500]" style={{ animationDelay: "700ms" }} />
+        <ol className="mt-8 space-y-4">{steps.map((s, i) => <li key={s} style={{ animationDelay: `${900 + i * 300}ms` }} className="aula-up flex items-baseline gap-6 text-2xl leading-snug text-[#1d2d3e]"><span className="w-10 shrink-0 font-semibold tabular-nums text-[#556b82]">{String(i + 1).padStart(2, "0")}</span><span>{s}</span></li>)}</ol>
+        <p className="aula-up mt-8 text-xl text-[#556b82]" style={{ animationDelay: "1800ms" }}><CountUp value={data.participants} ms={1500} /> pessoas na sala · <CountUp value={noted} ms={1500} /> anotaram a rodada 2{cities > 0 && <> · <CountUp value={cities} ms={1500} /> cidades</>}</p>
+        <div className="aula-up mt-10 flex items-center gap-4 border-t border-[#d9e1e8] pt-6" style={{ animationDelay: "2100ms" }}>
+          <img src="/brand/founders/suzi-ninov.jpg" alt="Suzi Ninov" className="h-16 w-16 rounded-full object-cover" />
+          <img src="/brand/founders/jose-rezende.jpg" alt="José Rezende" className="-ml-7 h-16 w-16 rounded-full border-4 border-white object-cover" />
+          <p className="text-2xl text-[#556b82]"><span className="font-semibold text-[#1d2d3e]">Suzi Ninov e José Rezende</span><br />Bispo True Coffee</p>
+          <div className="ml-auto flex items-center gap-5 border-l border-[#d9e1e8] pl-8">
+            <p className="text-xl leading-snug text-[#556b82]">Parceiro<br /><span className="font-semibold text-[#1d2d3e]">Glaucia e Rodrigo</span></p>
+            <img src="/brand/partners/signa-coffee-logo.svg" alt="Signa Coffee" className="h-14 w-auto" />
+          </div>
+        </div>
+      </div>
+      {data.qrCodeDataUrl && (
+        <div className="aula-up flex w-[360px] flex-col items-center rounded-3xl border border-[#d9e1e8] p-6 text-center" style={{ background: "#ffffff", animationDelay: "1200ms" }}>
+          <img src={data.qrCodeDataUrl} alt="QR da aula" className="h-[300px] w-[300px]" />
+          <b className="mt-3 text-xl font-semibold text-[#1d2d3e]">Seu relatório da aula</b>
+          <span className="text-lg text-[#556b82]">Fechou a página? Aponte a câmera para voltar.</span>
+        </div>
+      )}
+    </div>
+  );
 }
 
 /** Sala de espera: 3 telas aprovadas que se revezam, com QR, link e contagem ao vivo por cima. */
