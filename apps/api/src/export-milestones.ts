@@ -18,6 +18,8 @@ export type Milestone = {
   title: string;
   detail: string;
   at: string;
+  /** Where it happened, when the carrier said ("Campinas, SP" in "BR"). */
+  place?: { city: string; label: string; country: string | null } | null;
 };
 
 const SMALL = new Set(["de", "da", "do", "das", "dos", "e"]);
@@ -92,7 +94,7 @@ export function shipmentMilestones(input: {
   const pickup = events.find((e) => PICKUP.test(e.description)) ?? events.find((e) => readPlace(e.location)?.country === "BR");
   if (pickup) {
     const where = readPlace(pickup.location)?.city ?? origin;
-    add({ key: "PICKED_UP", eventType: "EXPORT_SHIPPED", at: pickup.at, title: where ? `Coletado em ${where}` : "Pedido coletado",
+    add({ key: "PICKED_UP", eventType: "EXPORT_SHIPPED", at: pickup.at, place: readPlace(pickup.location), title: where ? `Coletado em ${where}` : "Pedido coletado",
       detail: `A transportadora coletou seu café${where ? ` em ${where}` : ""}. Agora ele segue para ${destination}.` });
   }
 
@@ -106,7 +108,7 @@ export function shipmentMilestones(input: {
   const originKey = (origin ?? readPlace(pickup?.location)?.city ?? "").toLowerCase();
   const gateway = placed.find(({ place }) => place?.country === "BR" && place.city.toLowerCase() !== originKey);
   if (gateway && originKey) {
-    add({ key: "GATEWAY", eventType: "EXPORT_IN_TRANSIT", at: gateway.e.at, title: `Chegou em ${gateway.place!.city}`,
+    add({ key: "GATEWAY", eventType: "EXPORT_IN_TRANSIT", at: gateway.e.at, place: gateway.place, title: `Chegou em ${gateway.place!.city}`,
       detail: `Seu café chegou em ${gateway.place!.label}, de onde segue para fora do Brasil.` });
   }
   const customsIn = (country: "BR" | "DEST") => placed.filter(({ place }) => (country === "BR" ? place?.country === "BR" : place?.country !== "BR"));
@@ -125,12 +127,12 @@ export function shipmentMilestones(input: {
   const arrived = destCountry ? abroad.find((e) => readPlace(e.location)?.country === destCountry) : undefined;
   if (firstAbroad && (!arrived || firstAbroad !== arrived)) {
     const place = readPlace(firstAbroad.location)!;
-    add({ key: "LEFT_BRAZIL", eventType: "EXPORT_IN_TRANSIT", at: firstAbroad.at, title: "Saiu do Brasil",
+    add({ key: "LEFT_BRAZIL", eventType: "EXPORT_IN_TRANSIT", at: firstAbroad.at, place, title: "Saiu do Brasil",
       detail: `Seu café já saiu do Brasil e passou por ${place.label}, ${countryNamePt(place.country!)}, a caminho de ${destination}.` });
   }
   if (arrived && destCountry) {
     const place = readPlace(arrived.location)!;
-    add({ key: "ARRIVED", eventType: "EXPORT_IN_TRANSIT", at: arrived.at, title: `Chegou ${toCountry(destCountry)}`,
+    add({ key: "ARRIVED", eventType: "EXPORT_IN_TRANSIT", at: arrived.at, place, title: `Chegou ${toCountry(destCountry)}`,
       detail: `Seu café chegou ${toCountry(destCountry)}: está em ${place.label}, a caminho de ${destination}.` });
   }
 

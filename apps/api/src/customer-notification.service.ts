@@ -1,3 +1,4 @@
+import { exportMilestoneCopy, renderExportMilestoneEmail, type ExportMilestoneEmailPayload } from "./export-milestone-email";
 import { renderStaffPasswordEmail } from "./staff-access-email";
 import { Injectable } from "@nestjs/common";
 import { prisma } from "@bbos/database";
@@ -118,6 +119,14 @@ export class CustomerNotificationService {
             content_type: "application/pdf",
           },
         ],
+      });
+    }
+    if (row.template === "EXPORT_MILESTONE") {
+      const milestone = payload as unknown as ExportMilestoneEmailPayload;
+      return this.sendTransactionalEmail({
+        destination: row.destination,
+        subject: exportMilestoneCopy(milestone).subject,
+        html: renderExportMilestoneEmail(milestone, this.emailAssets()),
       });
     }
     return this.sendTransactionalEmail({

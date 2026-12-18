@@ -13,6 +13,8 @@ import {
 } from "./sample-tracking";
 import { carrierCode, guessCarrier, trackNumber, trackingFromReading, type ShipmentTracking } from "./export-shipment-tracking";
 import { shipmentMilestones } from "./export-milestones";
+import type { ExportMilestoneEmailPayload } from "./export-milestone-email";
+import { trackingUrl } from "./export-input";
 import { SalesOrderCustomerLifecycleService } from "./sales-order-customer-lifecycle.service";
 
 // A prepared sample with a tracking code is synced too: the carrier tells when it left.
@@ -208,14 +210,18 @@ export class SampleTrackingService implements OnModuleInit, OnModuleDestroy {
    * sent later.
    */
   private async noticeCustomer(orderId: string, tracking: ShipmentTracking) {
-    const rows: Array<{ code: string; status: string; email: string | null; country: string | null; shipment: Record<string, string | null> | null }> =
+    const rows: Array<{
+      companyId: string; code: string; status: string; email: string | null; customerName: string | null;
+      country: string | null; language: string | null; shipment: Record<string, string | null> | null;
+    }> =
       await this.db.$queryRawUnsafe(
-        `SELECT COALESCE(so."orderNumber",so.code) AS code,so.status::text AS status,c.email,
-                so."channelPayload"->'exportShipment' AS shipment,COALESCE(cb.country,nb.country) AS country
+        `SELECT so."companyId",COALESCE(so."orderNumber",so.code) AS code,so.status::text AS status,c.email,c.name AS "customerName",
+                so."channelPayload"->'exportShipment' AS shipment,COALESCE(cb.country,nb.country) AS country,
+                COALESCE(cb.language,nb.language) AS language
            FROM "SalesOrder" so JOIN "Customer" c ON c.id=so."customerId"
            LEFT JOIN "ExportContract" ec ON ec."companyId"=so."companyId" AND ec.code=so."customerReference" AND ec.status<>'CANCELLED'
            LEFT JOIN "ExportBuyer" cb ON cb.id=ec."buyerId"
-           LEFT JOIN LATERAL (SELECT b.country FROM "ExportBuyer" b WHERE b."companyId"=so."companyId" AND lower(b.name)=lower(c.name) LIMIT 1) nb ON TRUE
+           LEFT JOIN LATERAL (SELECT b.country,b.language FROM "ExportBuyer" b WHERE b."companyId"=so."companyId" AND lower(b.name)=lower(c.name) LIMIT 1) nb ON TRUE
           WHERE so.id=$1`,
         orderId,
       );
@@ -236,10 +242,36 @@ export class SampleTrackingService implements OnModuleInit, OnModuleDestroy {
       orderId, `${prefix}%`,
     );
     const fresh = milestones.filter((m) => !told.some((t) => t.key === prefix + m.key));
+    // Buyers abroad hear from us in British English; a buyer set to Portuguese gets the usual Portuguese e-mail.
+    const english = !/^pt/i.test(String(row.language ?? ""));
+    const trackingCode = row.shipment.trackingCode ?? null;
     for (const [index, m] of fresh.entries()) {
-      const tracked = row.shipment.trackingCode ? ` Rastreio: ${row.shipment.trackingCode}.` : "";
-      await this.customerLifecycle.record(orderId, m.eventType, m.title, m.detail + tracked, "CARRIER", prefix + m.key,
-        { trackingCode: row.shipment.trackingCode ?? null, milestone: m.key, carrierAt: m.at }, index === fresh.length - 1);
+      const latest = index === fresh.length - 1;
+      const tracked = trackingCode ? ` Rastreio: ${trackingCode}.` : "";
+      const inserted = await this.customerLifecycle.record(orderId, m.eventType, m.title, m.detail + tracked, "CARRIER", prefix + m.key,
+        { trackingCode, milestone: m.key, carrierAt: m.at }, latest && !english);
+      if (!latest || !english || !inserted) continue;
+      const payload: ExportMilestoneEmailPayload = {
+        milestone: m.key,
+        orderCode: row.code,
+        customerName: String(row.customerName ?? ""),
+        destination: row.shipment.destination ?? null,
+        destCountry: row.country,
+        place: m.place ?? null,
+        carrier: tracking.carrier,
+        trackingCode,
+        carrierUrl: trackingCode ? trackingUrl(tracking.carrier, trackNumber(trackingCode)) : null,
+        at: m.at,
+      };
+      await this.db.$executeRawUnsafe(
+        `INSERT INTO "CustomerNotificationOutbox"
+          (id,"companyId","storefrontOrderId","orderEventId","salesOrderId","salesOrderEventId",
+           channel,destination,template,payload,status,attempts,"idempotencyKey","createdAt","updatedAt")
+         VALUES ($1,$2,NULL,NULL,$3,$4,'EMAIL',$5,'EXPORT_MILESTONE',$6::jsonb,'PENDING',0,$7,NOW(),NOW())
+         ON CONFLICT ("idempotencyKey") DO NOTHING`,
+        randomUUID(), row.companyId, orderId, inserted.id, String(row.email).trim().toLowerCase(), JSON.stringify(payload),
+        `notify:email:${prefix}${m.key}`,
+      );
     }
   }
 
