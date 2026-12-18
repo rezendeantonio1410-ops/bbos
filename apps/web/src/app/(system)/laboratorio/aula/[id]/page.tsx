@@ -14,7 +14,7 @@ import { HostChatPanel, TelaoFeed, type Feed } from "@/components/cupping-class-
 import { SLIDE_SPOTS } from "@/lib/cupping-class-slide-spots";
 import { CountUp, ProfileEditor, ResultReveal, type ProfileResult, type ResultCoffee } from "@/components/cupping-class-result";
 import { CityBoard, CoffeeDot } from "@/components/cupping-class-ui";
-import { CUPS, MIX_EXPERIMENTS, STAGES, TASTE_LABEL, coffeeLabel, roundCodes } from "@/lib/cupping-class";
+import { CUPS, MIX_EXPERIMENTS, STAGES, TASTE_LABEL, coffeeLabel, roundCodes, SIGNA_CLASS_COFFEES } from "@/lib/cupping-class";
 import { MixesResult, ModulationCards, TastesResult, UmamiCard, type MixesAgg, type TastesAgg } from "@/components/cupping-class-appreciation";
 
 type Coffee = ResultCoffee;
@@ -349,6 +349,12 @@ function CoffeeEditor({ data, onSaved }: { data: Live; onSaved: () => void }) {
     <section className="mt-4 rounded-2xl border border-stone-200 bg-[#fff] p-4">
       <h2 className="font-bold">Cafés</h2>
       <p className="text-sm text-stone-500">Use o mesmo nome do pacote que a pessoa recebeu (ex.: Clássico, Frutado): ele aparece para a turma desde o começo. Origem, processo, pontuação, notas e perfil só aparecem quando você tocar em “Revelar ficha dos cafés”.</p>
+      {coffees.length === SIGNA_CLASS_COFFEES.length && (
+        <button type="button" onClick={() => setCoffees((list) => list.map((c, i) => ({ ...c, ...SIGNA_CLASS_COFFEES[i]!, profile: { ...SIGNA_CLASS_COFFEES[i]!.profile } })))}
+          className="mt-3 rounded-xl border border-[#0a6ed1] px-3 py-2 text-sm font-bold text-[#0a6ed1] hover:bg-[#eef5fc]">
+          Preencher com os 4 cafés da Signa
+        </button>
+      )}
       <label className="mt-3 block text-sm font-semibold">Nome da aula<input value={title} onChange={(e) => setTitle(e.target.value)} className="mt-1 w-full rounded-xl border border-stone-200 p-2 font-normal" /></label>
       <div className="mt-3 space-y-4">
         {coffees.map((c, i) => (
