@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { geoCentroid, geoCircle, geoDistance, geoGraticule10, geoInterpolate, geoOrthographic, geoPath } from "d3-geo";
-import { Play } from "lucide-react";
+import { ChevronLeft, ChevronRight, Play } from "lucide-react";
 import {
   ORIGIN,
   destinationNote,
@@ -79,41 +79,67 @@ export function ExportGlobe({
   }), [places]);
   const trip = trips[0] ?? null;
 
-  // Rotation: opens on Londrina and turns to the trip on the way; dragging takes over.
-  const target = React.useMemo(() => focusRotation(ORIGIN.coords, trip?.to ?? null), [trip?.to]);
+  // Rotation: opens on Londrina and turns to the trip on the way. Dragging,
+  // the arrow buttons or choosing a destination (here or in the list) turn it.
   const [rotation, setRotation] = React.useState<[number, number]>(() => focusRotation(ORIGIN.coords));
-  const dragged = React.useRef(false);
-  React.useEffect(() => {
-    if (dragged.current) return;
+  const rotationRef = React.useRef(rotation);
+  rotationRef.current = rotation;
+  const flight = React.useRef(0);
+  const flyTo = React.useCallback((target: [number, number]) => {
+    cancelAnimationFrame(flight.current);
     if (prefersReducedMotion()) { setRotation(target); return; }
-    let frame = 0;
-    const from = rotation;
+    const from = rotationRef.current;
+    // Take the short way round.
+    const dLon = ((((target[0] - from[0]) % 360) + 540) % 360) - 180;
     const started = performance.now();
     const step = (t: number) => {
-      const k = Math.min(1, (t - started) / 1600);
+      const k = Math.min(1, (t - started) / 1400);
       const ease = 1 - Math.pow(1 - k, 3);
-      setRotation([from[0] + (target[0] - from[0]) * ease, from[1] + (target[1] - from[1]) * ease]);
-      if (k < 1) frame = requestAnimationFrame(step);
+      setRotation([from[0] + dLon * ease, from[1] + (target[1] - from[1]) * ease]);
+      if (k < 1) flight.current = requestAnimationFrame(step);
     };
-    frame = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(frame);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- animate only when the target changes
-  }, [target[0], target[1]]);
+    flight.current = requestAnimationFrame(step);
+  }, []);
+  React.useEffect(() => () => cancelAnimationFrame(flight.current), []);
 
-  const drag = React.useRef<{ x: number; y: number; r: [number, number] } | null>(null);
+  const tripTo = trip?.to ?? null;
+  React.useEffect(() => {
+    flyTo(focusRotation(ORIGIN.coords, tripTo));
+  }, [flyTo, tripTo?.[0], tripTo?.[1]]); // eslint-disable-line react-hooks/exhaustive-deps -- turn only when the trip changes
+
+  const selectedCoords = places.find((p) => p.d.key === selected)?.coords ?? null;
+  React.useEffect(() => {
+    if (selectedCoords) flyTo([-selectedCoords[0], -selectedCoords[1] * 0.6]);
+  }, [flyTo, selectedCoords?.[0], selectedCoords?.[1]]); // eslint-disable-line react-hooks/exhaustive-deps -- turn only when the choice changes
+
+  const turn = (deg: number) => flyTo([rotationRef.current[0] + deg, rotationRef.current[1]]);
+
+  const drag = React.useRef<{ x: number; y: number; r: [number, number]; moved: boolean } | null>(null);
+  const justDragged = React.useRef(false);
   const onPointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
-    drag.current = { x: e.clientX, y: e.clientY, r: rotation };
-    (e.target as Element).setPointerCapture?.(e.pointerId);
+    cancelAnimationFrame(flight.current);
+    drag.current = { x: e.clientX, y: e.clientY, r: rotationRef.current, moved: false };
   };
   const onPointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
     if (!drag.current) return;
     const dx = e.clientX - drag.current.x;
     const dy = e.clientY - drag.current.y;
-    if (Math.abs(dx) + Math.abs(dy) > 3) dragged.current = true;
-    const phi = Math.max(-70, Math.min(70, drag.current.r[1] - dy * 0.3));
-    setRotation([drag.current.r[0] + dx * 0.3, phi]);
+    if (!drag.current.moved && Math.abs(dx) + Math.abs(dy) > 4) {
+      drag.current.moved = true;
+      e.currentTarget.setPointerCapture?.(e.pointerId);
+    }
+    if (!drag.current.moved) return;
+    // Same feel at any width: a drag across the globe turns it about 180°.
+    const box = e.currentTarget.getBoundingClientRect();
+    const k = 360 / Math.max(240, box.width);
+    const phi = Math.max(-70, Math.min(70, drag.current.r[1] - dy * k));
+    setRotation([drag.current.r[0] + dx * k, phi]);
   };
-  const onPointerUp = () => { drag.current = null; };
+  const onPointerUp = (e: React.PointerEvent<SVGSVGElement>) => {
+    justDragged.current = Boolean(drag.current?.moved);
+    if (drag.current?.moved) e.currentTarget.releasePointerCapture?.(e.pointerId);
+    drag.current = null;
+  };
 
   // "Rever a viagem": the plane flies again from Londrina to where it is now.
   const [replay, setReplay] = React.useState<number | null>(null);
@@ -158,7 +184,7 @@ export function ExportGlobe({
     <div className="relative">
       <svg viewBox={`0 0 ${SIZE} ${SIZE}`} className="mx-auto block h-auto w-full max-w-[620px] cursor-grab touch-none select-none active:cursor-grabbing"
         role="img" aria-label="Globo com as rotas da Bispo saindo de Londrina e o lado da Terra onde é noite agora"
-        onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerLeave={onPointerUp}>
+        onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}>
         <defs>
           <radialGradient id="globe-ocean" cx="38%" cy="32%" r="78%">
             <stop offset="0" stopColor="#ffffff" /><stop offset=".7" stopColor="#f1f6fb" /><stop offset="1" stopColor="#dde8f3" />
@@ -225,7 +251,7 @@ export function ExportGlobe({
           return (
             <g key={`p-${d.key}`} transform={`translate(${xy[0]},${xy[1]})`} className="cursor-pointer" role="button" tabIndex={0}
               aria-label={`${d.city || countryName(d.country)}: ${destinationNote(d)}`}
-              onClick={(e) => { e.stopPropagation(); onSelect(active ? null : d.key); }}
+              onClick={(e) => { e.stopPropagation(); if (justDragged.current) { justDragged.current = false; return; } onSelect(active ? null : d.key); }}
               onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onSelect(active ? null : d.key); } }}>
               <circle r={10} fill={AMBER} opacity={0.22} />
               <circle r={5.5} fill={active ? INK : "#e08a00"} stroke="#fff" strokeWidth={1.8} />
@@ -247,12 +273,20 @@ export function ExportGlobe({
           );
         })()}
       </svg>
+      <div className="mt-1 flex items-center justify-center gap-2 text-[12px] text-[#556b82]">
+        <button type="button" onClick={() => turn(60)} aria-label="Girar o globo para oeste"
+          className="grid size-8 place-items-center rounded-full border border-[#d9e1e8] bg-[#fff] text-[#0a6ed1] hover:border-[#0a6ed1]"><ChevronLeft size={16} /></button>
+        <button type="button" onClick={() => flyTo(focusRotation(ORIGIN.coords, tripTo))}
+          className="rounded-full border border-[#d9e1e8] bg-[#fff] px-3 py-1.5 font-semibold text-[#0a6ed1] hover:border-[#0a6ed1]">Voltar para a viagem</button>
+        <button type="button" onClick={() => turn(-60)} aria-label="Girar o globo para leste"
+          className="grid size-8 place-items-center rounded-full border border-[#d9e1e8] bg-[#fff] text-[#0a6ed1] hover:border-[#0a6ed1]"><ChevronRight size={16} /></button>
+      </div>
 
       {trip && <TripCard trip={trip} />}
       <Clocks now={now} trip={trip} />
       {trip && <Journey trip={trip} onReplay={startReplay} replaying={replay !== null} />}
       <p className="mt-2 text-center text-[10.5px] text-[#8396a8]">
-        Arraste para girar · lado sombreado = noite agora · linha dourada = onde o sol nasce e se põe
+        Arraste o globo, use as setas ou clique num destino da lista · lado sombreado = noite agora · linha dourada = onde o sol nasce e se põe
       </p>
     </div>
   );
