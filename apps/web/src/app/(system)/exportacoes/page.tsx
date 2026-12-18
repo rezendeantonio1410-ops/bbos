@@ -57,7 +57,12 @@ export default function ExportsPage() {
       })
       .catch((reason) => setError(reason instanceof Error ? reason.message : "Não foi possível carregar Exportações."));
     // Shipments of export orders: a failure here never hides the rest of the page.
-    exportsApi<MapShipment[]>("/shipments").then((rows) => setShipments(Array.isArray(rows) ? rows : [])).catch(() => undefined);
+    const loadShipments = () =>
+      exportsApi<MapShipment[]>("/shipments").then((rows) => setShipments(Array.isArray(rows) ? rows : [])).catch(() => undefined);
+    void loadShipments();
+    // The map follows the carrier by itself while the page is open (the API asks the carrier every 20 minutes).
+    const timer = window.setInterval(() => { if (document.visibilityState === "visible") void loadShipments(); }, 2 * 60_000);
+    return () => window.clearInterval(timer);
   }, []);
 
   const syncShipments = React.useCallback(() => {

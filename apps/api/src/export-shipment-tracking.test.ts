@@ -19,7 +19,10 @@ test("etapa do envio: o mais adiantado entre a equipe e a transportadora", () =>
   assert.equal(shipmentStage({ orderStatus: "SHIPPED", notices: ["EXPORT_SHIPPED"], carrierStep: "IN_TRANSIT" }), "IN_TRANSIT");
   assert.equal(shipmentStage({ orderStatus: "SHIPPED", notices: ["EXPORT_CUSTOMS"], carrierStep: "IN_TRANSIT" }), "IN_TRANSIT");
   assert.equal(shipmentStage({ orderStatus: "SHIPPED", notices: ["EXPORT_IN_TRANSIT"], carrierStep: "SHIPPED" }), "IN_TRANSIT");
-  assert.equal(shipmentStage({ orderStatus: "DELIVERED", notices: [], carrierStep: "CUSTOMS" }), "DELIVERED");
+  // Pedido marcado como entregue no BBOS, mas a transportadora ainda leva a carga: segue a transportadora.
+  assert.equal(shipmentStage({ orderStatus: "DELIVERED", notices: [], carrierStep: "IN_TRANSIT" }), "IN_TRANSIT");
+  assert.equal(shipmentStage({ orderStatus: "DELIVERED", notices: ["EXPORT_DELIVERED"], carrierStep: "CUSTOMS" }), "CUSTOMS");
+  assert.equal(shipmentStage({ orderStatus: "DELIVERED", notices: [], carrierStep: null }), "DELIVERED");
   assert.equal(shipmentStage({ orderStatus: "SHIPPED", notices: [], carrierStep: "DELIVERED" }), "DELIVERED");
 });
 

@@ -883,6 +883,9 @@ export class SalesOrderApprovalsController {
         orderId,
       ),
     ]);
-    return { ...orders[0], events, shipment: shipments[0] ?? null };
+    // An export order is delivered when the carrier says so (EXPORT_DELIVERED);
+    // "delivered" in BBOS only means the goods left the company.
+    const visible = orders[0].exportShipment ? events.filter((event) => event.eventType !== "DELIVERED") : events;
+    return { ...orders[0], events: visible, shipment: shipments[0] ?? null };
   }
 }

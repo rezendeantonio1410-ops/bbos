@@ -64,3 +64,20 @@ test("envio de exportação com rastreio aparece no destino e avança a rota a c
   const delivered = buildDestinations({ buyers, samples: [], contracts: [], orders: [], shipments: [{ ...shipment, stage: "DELIVERED" }] });
   assert.equal(destinationNote(delivered[0]!), "envio entregue");
 });
+
+test("a carga fica onde a transportadora a viu por último", async () => {
+  const { shipmentPosition, placeLabel, ORIGIN } = await import("./export-map");
+  const dest = { country: "US", coords: [-81.38, 28.54] as [number, number] };
+  const events = [
+    { at: "2026-01-05T22:16:00Z", description: "Shipment information sent", location: null },
+    { at: "2026-01-06T17:28:00Z", description: "Picked up", location: "LONDRINA, PR, BR" },
+  ];
+  const inLondrina = shipmentPosition({ stage: "IN_TRANSIT", events }, dest);
+  assert.deepEqual(inLondrina.coords, ORIGIN.coords);
+  assert.equal(inLondrina.place, "Londrina, PR");
+  const inMemphis = shipmentPosition({ stage: "IN_TRANSIT", events: [...events, { at: "2026-01-07T08:00:00Z", description: "At local facility", location: "MEMPHIS, TN, US" }] }, dest);
+  assert.deepEqual(inMemphis.coords, [-90.05, 35.15]);
+  assert.equal(shipmentPosition({ stage: "DELIVERED", events }, dest).coords, dest.coords);
+  assert.equal(shipmentPosition({ stage: "IN_TRANSIT", events: [events[0]!] }, dest).estimated, true);
+  assert.equal(placeLabel("SAO PAULO, SP, BR"), "Sao Paulo, SP");
+});

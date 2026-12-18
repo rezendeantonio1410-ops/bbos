@@ -30,6 +30,19 @@ const CITY_COORDS: Record<string, [number, number]> = {
   toronto: [-79.38, 43.65], vancouver: [-123.12, 49.28], montreal: [-73.57, 45.5], mexicocity: [-99.13, 19.43], cidadedomexico: [-99.13, 19.43],
   santiago: [-70.67, -33.45], buenosaires: [-58.38, -34.6], lima: [-77.04, -12.05], bogota: [-74.07, 4.71], sydney: [151.21, -33.87],
   melbourne: [144.96, -37.81], auckland: [174.76, -36.85], johannesburg: [28.05, -26.2], capetown: [18.42, -33.92],
+  orlando: [-81.38, 28.54], tampa: [-82.46, 27.95], atlanta: [-84.39, 33.75], dallas: [-96.8, 32.78], washington: [-77.04, 38.91],
+};
+
+/**
+ * Places the carriers report on the way (hubs and Brazilian gateways), so the
+ * map can put the goods where the last checkpoint says they are.
+ */
+const HUB_COORDS: Record<string, [number, number]> = {
+  londrina: [-51.16, -23.31], maringa: [-51.94, -23.42], curitiba: [-49.27, -25.43], saopaulo: [-46.63, -23.55], guarulhos: [-46.53, -23.46],
+  campinas: [-47.06, -22.91], viracopos: [-47.13, -23.01], riodejaneiro: [-43.17, -22.91], memphis: [-90.05, 35.15], indianapolis: [-86.16, 39.77],
+  louisville: [-85.76, 38.25], cincinnati: [-84.51, 39.1], anchorage: [-149.9, 61.22], newark: [-74.17, 40.73], oakland: [-122.27, 37.8],
+  fortworth: [-97.33, 32.76], jacksonville: [-81.66, 30.33], panama: [-79.52, 8.98], cologne: [6.96, 50.94], koln: [6.96, 50.94],
+  leipzig: [12.37, 51.34], liege: [5.57, 50.63],
 };
 
 export function normalizeName(text?: string | null) {
@@ -152,6 +165,47 @@ export function routeProgress(s: Pick<MapShipment, "stage" | "events">) {
   const room = s.stage === "CUSTOMS" ? 0.12 : s.stage === "IN_TRANSIT" ? 0.34 : 0.22;
   const n = s.events.length;
   return Math.min(0.95, base + room * (n / (n + 4)));
+}
+
+/** "LONDRINA, PR, BR" → "Londrina, PR" */
+export function placeLabel(location: string) {
+  const parts = location.split(",").map((p) => p.trim()).filter(Boolean);
+  if (parts.length > 1 && /^[A-Z]{2}$/i.test(parts[parts.length - 1]!)) parts.pop();
+  return parts.map((p, i) => (i > 0 && p.length <= 3 ? p.toUpperCase() : p.toLowerCase().replace(/(^|[\s-])(\p{L})/gu, (_, a: string, b: string) => a + b.toUpperCase()))).join(", ");
+}
+
+/**
+ * Where a carrier checkpoint is on the map: the city when known, the origin
+ * for a place in Brazil, the destination for a place in the buyer's country;
+ * null when it cannot be placed.
+ */
+export function checkpointCoords(location: string | null | undefined, dest: { country: string; coords: [number, number] | null }): [number, number] | null {
+  if (!location) return null;
+  const parts = location.split(",").map((p) => p.trim()).filter(Boolean);
+  const country = parts.length > 1 && /^[A-Z]{2}$/i.test(parts[parts.length - 1]!) ? parts[parts.length - 1]!.toUpperCase() : null;
+  const city = normalizeName(parts[0]);
+  const known = HUB_COORDS[city] ?? CITY_COORDS[city];
+  if (known) return known;
+  if (country === "BR") return ORIGIN.coords;
+  if (country && country === dest.country.toUpperCase()) return dest.coords;
+  return null;
+}
+
+/**
+ * Where the goods are drawn: at the destination once delivered, at the last
+ * checkpoint the carrier placed, or (with no place yet) estimated along the
+ * route from the stage.
+ */
+export function shipmentPosition(s: Pick<MapShipment, "stage" | "events">, dest: { country: string; coords: [number, number] | null }): {
+  coords: [number, number] | null; place: string | null; at: string | null; estimated: boolean;
+} {
+  if (s.stage === "DELIVERED") return { coords: dest.coords, place: null, at: null, estimated: false };
+  for (let i = s.events.length - 1; i >= 0; i -= 1) {
+    const e = s.events[i]!;
+    const coords = checkpointCoords(e.location, dest);
+    if (coords) return { coords, place: placeLabel(e.location!), at: e.at, estimated: false };
+  }
+  return { coords: null, place: null, at: null, estimated: true };
 }
 
 /** "1 amostra a caminho · 1 pedido" */
