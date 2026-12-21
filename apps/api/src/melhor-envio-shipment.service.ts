@@ -1,5 +1,5 @@
 import { carrierTransportHistory } from "./carrier-transport-history";
-import { checkoutDecision, ME_GENERATED, readRemoteOrder, retryable, transientStatus } from "./melhor-envio-flow";
+import { checkoutDecision, ME_GENERATED, readRemoteOrder, retryable, transientStatus, freightPriceDecision } from "./melhor-envio-flow";
 import {
   BadRequestException,
   Injectable,
@@ -542,22 +542,93 @@ export class MelhorEnvioShipmentService
    * Paga a etiqueta só se ainda não foi paga e se o preço é o cotado.
    * Retomar depois de uma falha não paga duas vezes nem aceita preço novo.
    */
-  private async payIfNeeded(companyId: string, externalId: string, shipmentId: string, expectedCents: number | null) {
+  private async payIfNeeded(
+    companyId: string,
+    externalId: string,
+    shipmentId: string,
+    expectedCents: number | null,
+    acceptedCents?: number | null,
+  ) {
     const remote = readRemoteOrder(
       await this.request(companyId, `/me/orders/${encodeURIComponent(externalId)}`, { method: "GET" }).catch(() => null),
     );
-    const decision = checkoutDecision(remote, expectedCents);
+    let decision = checkoutDecision(remote, expectedCents);
+    let priceCents = expectedCents;
+    if (decision === "PRICE_CHANGED" && remote && expectedCents) {
+      const freight = freightPriceDecision(expectedCents, remote.priceCents, acceptedCents);
+      if (freight !== "NEEDS_APPROVAL") {
+        await this.recordFreightAdjustment(shipmentId, expectedCents, remote.priceCents, freight);
+        priceCents = remote.priceCents;
+        decision = checkoutDecision(remote, remote.priceCents);
+      }
+    }
     if (decision === "PRICE_CHANGED") {
       await this.database.$executeRawUnsafe(
         `UPDATE "Shipment" SET status='EXCEPTION',metadata=COALESCE(metadata,'{}'::jsonb) || $2::jsonb,"updatedAt"=NOW() WHERE id=$1`,
         shipmentId,
         JSON.stringify({ priceChanged: { expectedCents, remoteCents: remote?.priceCents, checkedAt: new Date().toISOString() } }),
       );
-      throw new BadRequestException("O valor da transportadora mudou após a cotação. Pedido enviado para conferência.");
+      throw new BadRequestException(freightChangedMessage(expectedCents, remote?.priceCents));
     }
     if (decision === "CHECKOUT")
       await this.request(companyId, "/me/shipment/checkout", { method: "POST", body: JSON.stringify({ orders: [externalId] }) });
-    return remote;
+    return { remote, priceCents };
+  }
+
+  /** Registra que a etiqueta saiu por outro valor (a diferença fica com a Bispo). */
+  private async recordFreightAdjustment(shipmentId: string, quotedCents: number, actualCents: number, decision: string) {
+    await this.database.$executeRawUnsafe(
+      `UPDATE "Shipment"
+          SET "providerPriceCents"=$2,
+              metadata=(COALESCE(metadata,'{}'::jsonb) - 'priceChanged') || $3::jsonb,
+              "updatedAt"=NOW()
+        WHERE id=$1`,
+      shipmentId,
+      actualCents,
+      JSON.stringify({ freightAdjusted: { quotedCents, actualCents, decision, at: new Date().toISOString() } }),
+    );
+  }
+
+  /**
+   * Aceita o novo valor do frete de um pedido parado em "Problema na entrega"
+   * e libera a geração da etiqueta, reaproveitando a remessa do carrinho.
+   */
+  async acceptFreightPrice(input: { salesOrderId?: string; storefrontOrderId?: string; companyId: string; acceptedCents: number; actor: string }) {
+    const rows = await this.database.$queryRawUnsafe<any[]>(
+      `SELECT * FROM "Shipment"
+        WHERE "companyId"=$1 AND (("salesOrderId"=$2 AND $2<>'') OR ("storefrontOrderId"=$3 AND $3<>''))
+        ORDER BY "updatedAt" DESC LIMIT 1`,
+      input.companyId,
+      input.salesOrderId ?? "",
+      input.storefrontOrderId ?? "",
+    );
+    const shipment = rows[0];
+    if (!shipment) throw new BadRequestException("Este pedido ainda não tem remessa no Melhor Envio.");
+    if (shipment.labelUrl) return { idempotent: true, status: shipment.status };
+    if (shipment.status !== "EXCEPTION")
+      throw new BadRequestException("A remessa não está parada por mudança de frete.");
+    const accepted = Math.round(Number(input.acceptedCents));
+    const meta = shipment.metadata || {};
+    const seen = Math.round(Number(meta.priceChanged?.remoteCents || meta.cartPriceCents || 0));
+    if (!Number.isFinite(accepted) || accepted <= 0 || (seen && accepted < seen))
+      throw new BadRequestException("Valor de frete inválido.");
+    if (accepted > Math.max(seen, Number(shipment.providerPriceCents) || 0) * 2)
+      throw new BadRequestException("O valor aceito é muito maior que o cobrado pela transportadora.");
+    await this.database.$executeRawUnsafe(
+      `UPDATE "Shipment"
+          SET status=CASE WHEN "externalId" IS NULL OR "externalId"='' THEN 'PENDING' ELSE 'CARTED' END,
+              metadata=COALESCE(metadata,'{}'::jsonb) || $2::jsonb,
+              "updatedAt"=NOW()
+        WHERE id=$1`,
+      shipment.id,
+      JSON.stringify({ acceptedPriceCents: accepted, acceptedBy: input.actor, acceptedAt: new Date().toISOString() }),
+    );
+    if (shipment.storefrontOrderId)
+      await this.database.$executeRawUnsafe(
+        `UPDATE "StorefrontOrder" SET status='INVOICED',"updatedAt"=NOW() WHERE id=$1 AND status='EXCEPTION'`,
+        shipment.storefrontOrderId,
+      );
+    return { accepted: true, acceptedCents: accepted, shipmentId: shipment.id };
   }
 
   /** Gera a etiqueta; se já estava gerada (retomada), segue para o PDF. */
@@ -661,7 +732,9 @@ export class MelhorEnvioShipmentService
       );
     if (order.status !== "INVOICED")
       throw new BadRequestException(
-        "A etiqueta só pode ser comprada após a autorização da NF-e.",
+        order.status === "EXCEPTION"
+          ? "O frete deste pedido mudou. Aceite o novo valor no pedido antes de gerar a etiqueta."
+          : "A etiqueta só pode ser comprada após a autorização da NF-e.",
       );
     if (order.shippingProvider !== "MELHOR_ENVIO")
       throw new BadRequestException("Este pedido não utiliza Melhor Envio.");
@@ -671,6 +744,7 @@ export class MelhorEnvioShipmentService
       orderId,
     );
     if (prior[0]?.labelUrl) return { ...prior[0], idempotent: true };
+    const acceptedCents = Number(prior[0]?.metadata?.acceptedPriceCents) || null;
 
     const shipmentId = prior[0]?.id || randomUUID();
     if (!prior[0]) {
@@ -763,13 +837,19 @@ export class MelhorEnvioShipmentService
       const cartPriceCents = Math.round(
         Number(cartResult?.price || cartResult?.custom_price || 0) * 100,
       );
+      const storefrontFreight = freightPriceDecision(Number(order.providerPriceCents), cartPriceCents, acceptedCents);
+      if (cartPriceCents > 0 && cartPriceCents !== Number(order.providerPriceCents) && storefrontFreight !== "NEEDS_APPROVAL") {
+        await this.recordFreightAdjustment(shipmentId, Number(order.providerPriceCents), cartPriceCents, storefrontFreight);
+        order.providerPriceCents = cartPriceCents;
+      }
       if (
         cartPriceCents > 0 &&
         cartPriceCents !== Number(order.providerPriceCents)
       ) {
         await this.database.$executeRawUnsafe(
-          `UPDATE "Shipment" SET status='EXCEPTION',metadata=$2::jsonb,"updatedAt"=NOW() WHERE id=$1`,
+          `UPDATE "Shipment" SET status='EXCEPTION',"externalId"=NULLIF($3,''),metadata=COALESCE(metadata,'{}'::jsonb) || $2::jsonb,"updatedAt"=NOW() WHERE id=$1`,
           shipmentId,
+          externalId,
           JSON.stringify({
             reason: "PRICE_CHANGED",
             quotedCents: Number(order.providerPriceCents),
@@ -791,7 +871,7 @@ export class MelhorEnvioShipmentService
           { quotedCents: Number(order.providerPriceCents), cartPriceCents },
         );
         throw new BadRequestException(
-          "O valor da transportadora mudou após a compra. Pedido enviado para conferência, sem cobrança adicional ao cliente.",
+          `${freightChangedMessage(Number(order.providerPriceCents), cartPriceCents)} Sem cobrança adicional ao cliente.`,
         );
       }
     }
@@ -805,7 +885,9 @@ export class MelhorEnvioShipmentService
       externalId,
     );
 
-    const remoteState = await this.payIfNeeded(order.companyId, externalId, shipmentId, Number(order.providerPriceCents) || null);
+    const paid = await this.payIfNeeded(order.companyId, externalId, shipmentId, Number(order.providerPriceCents) || null, acceptedCents);
+    const remoteState = paid.remote;
+    if (paid.priceCents) order.providerPriceCents = paid.priceCents;
     await this.database.$executeRawUnsafe(
       `UPDATE "Shipment" SET status='PURCHASED',"updatedAt"=NOW() WHERE id=$1`,
       shipmentId,
@@ -1242,6 +1324,7 @@ export class MelhorEnvioShipmentService
       );
     }
     if (prior[0]?.labelUrl) return { ...prior[0], idempotent: true };
+    const acceptedCents = Number(prior[0]?.metadata?.acceptedPriceCents) || null;
 
     const items = await this.database.$queryRawUnsafe<any[]>(
       `SELECT soi.id,soi."productName",soi.quantity,soi."unitPrice",pv."netWeightGrams"
@@ -1362,17 +1445,21 @@ export class MelhorEnvioShipmentService
           JSON.stringify({ cartResult, cartPriceCents }),
         );
       }
+      const freight = freightPriceDecision(Number(order.providerPriceCents), cartPriceCents, acceptedCents);
+      if (cartPriceCents > 0 && cartPriceCents !== Number(order.providerPriceCents) && freight !== "NEEDS_APPROVAL") {
+        await this.recordFreightAdjustment(shipmentId, Number(order.providerPriceCents), cartPriceCents, freight);
+        order.providerPriceCents = cartPriceCents;
+      }
       if (
         cartPriceCents > 0 &&
         cartPriceCents !== Number(order.providerPriceCents)
       ) {
         await this.database.$executeRawUnsafe(
-          `UPDATE "Shipment" SET status='EXCEPTION',"updatedAt"=NOW() WHERE id=$1`,
+          `UPDATE "Shipment" SET status='EXCEPTION',metadata=COALESCE(metadata,'{}'::jsonb) || $2::jsonb,"updatedAt"=NOW() WHERE id=$1`,
           shipmentId,
+          JSON.stringify({ priceChanged: { expectedCents: Number(order.providerPriceCents), remoteCents: cartPriceCents, checkedAt: new Date().toISOString() } }),
         );
-        throw new BadRequestException(
-          "O valor da transportadora mudou após a cotação. Pedido enviado para conferência.",
-        );
+        throw new BadRequestException(freightChangedMessage(Number(order.providerPriceCents), cartPriceCents));
       }
     }
 
@@ -1386,7 +1473,9 @@ export class MelhorEnvioShipmentService
       shipmentId,
       externalId,
     );
-    const remoteState = await this.payIfNeeded(order.companyId, externalId, shipmentId, Number(order.providerPriceCents) || null);
+    const paid = await this.payIfNeeded(order.companyId, externalId, shipmentId, Number(order.providerPriceCents) || null, acceptedCents);
+    const remoteState = paid.remote;
+    if (paid.priceCents) order.providerPriceCents = paid.priceCents;
     await this.database.$executeRawUnsafe(
       `UPDATE "Shipment" SET status='PURCHASED',"updatedAt"=NOW() WHERE id=$1`,
       shipmentId,
@@ -1609,7 +1698,7 @@ export class MelhorEnvioShipmentService
       );
     }
 
-    const remoteState = await this.payIfNeeded(reexpedition.companyId, externalId, shipmentId, null);
+    const remoteState = (await this.payIfNeeded(reexpedition.companyId, externalId, shipmentId, null)).remote;
     await this.database.$executeRawUnsafe(
       `UPDATE "Shipment" SET status='PURCHASED',"updatedAt"=NOW() WHERE id=$1`,
       shipmentId,
@@ -2224,4 +2313,11 @@ export class MelhorEnvioShipmentService
       storefrontOrderId: shipment.storefrontOrderId ?? null,
     };
   }
+}
+
+const brl = (cents: number) => (Number(cents) / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+function freightChangedMessage(quotedCents?: number | null, actualCents?: number | null) {
+  return quotedCents && actualCents
+    ? `O frete mudou de ${brl(quotedCents)} para ${brl(actualCents)}. Confira e aceite o novo valor no pedido.`
+    : "O valor da transportadora mudou após a cotação. Pedido enviado para conferência.";
 }

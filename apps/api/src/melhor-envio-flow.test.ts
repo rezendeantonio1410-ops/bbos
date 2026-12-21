@@ -45,3 +45,24 @@ test("service wiring: timeout, no double checkout, superseded shipments skipped,
   const dashboard = readFileSync(join(__dirname, "dashboard.service.ts"), "utf8");
   assert.match(dashboard, /sem etiqueta há mais de 3 dias/);
 });
+
+import { freightPriceDecision } from "./melhor-envio-flow";
+
+test("frete: mesmo valor, mais barato ou sem cotação segue", () => {
+  assert.equal(freightPriceDecision(1588, 1588), "SAME");
+  assert.equal(freightPriceDecision(1588, 1500), "CHEAPER");
+  assert.equal(freightPriceDecision(0, 1641), "SAME");
+});
+
+test("frete: aumento pequeno é aceito sozinho (até R$ 2,00 ou 10%)", () => {
+  assert.equal(freightPriceDecision(1588, 1641), "AUTO_ACCEPTED");
+  assert.equal(freightPriceDecision(1588, 1788), "AUTO_ACCEPTED");
+  assert.equal(freightPriceDecision(5000, 5450), "AUTO_ACCEPTED");
+});
+
+test("frete: aumento grande pede aprovação, salvo valor já aceito", () => {
+  assert.equal(freightPriceDecision(1588, 1789), "NEEDS_APPROVAL");
+  assert.equal(freightPriceDecision(5000, 5600), "NEEDS_APPROVAL");
+  assert.equal(freightPriceDecision(5000, 5600, 5600), "ACCEPTED");
+  assert.equal(freightPriceDecision(5000, 5700, 5600), "NEEDS_APPROVAL");
+});
