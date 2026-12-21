@@ -789,6 +789,26 @@ export class SalesOrdersController {
     return this.shipment.createLabelForSalesOrder(id);
   }
 
+  @Post(":id/shipment/accept-price")
+  async acceptFreightPrice(
+    @Param("id") id: string,
+    @Body() body: { acceptedCents?: number },
+    @Req() request: any,
+  ) {
+    const actor = await this.actorForOrder(request, id);
+    if (actor.role !== UserRole.ADMIN && actor.role !== UserRole.EXECUTIVE) {
+      throw new ForbiddenException(
+        "Somente um administrador pode aceitar um novo valor de frete.",
+      );
+    }
+    return this.shipment.acceptFreightPrice({
+      salesOrderId: id,
+      companyId: actor.companyId,
+      acceptedCents: Number(body?.acceptedCents),
+      actor: actor.name,
+    });
+  }
+
   @Post(":id/reexpedition/prepare")
   async prepareReexpedition(
     @Param("id") id: string,

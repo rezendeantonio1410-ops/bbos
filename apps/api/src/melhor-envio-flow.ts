@@ -24,6 +24,30 @@ export function readRemoteOrder(details: any): RemoteOrder | null {
  * foi pago) ou pagar. Sem resposta do Melhor Envio, segue para o pagamento —
  * o próprio Melhor Envio recusa pagar duas vezes.
  */
+/** Aumento de frete que a Bispo absorve sozinha: até R$ 2,00 ou 10% do cotado. */
+export const FREIGHT_AUTO_ACCEPT_CENTS = 200;
+export const FREIGHT_AUTO_ACCEPT_RATIO = 0.1;
+
+/**
+ * O preço cobrado pela transportadora pode seguir? Igual, mais barato, dentro
+ * da tolerância ou até o valor que alguém aceitou no pedido: sim.
+ */
+export function freightPriceDecision(
+  quotedCents: number,
+  actualCents: number,
+  acceptedCents?: number | null,
+): "SAME" | "CHEAPER" | "AUTO_ACCEPTED" | "ACCEPTED" | "NEEDS_APPROVAL" {
+  const quoted = Math.round(Number(quotedCents) || 0);
+  const actual = Math.round(Number(actualCents) || 0);
+  if (!quoted || !actual || actual === quoted) return "SAME";
+  if (actual < quoted) return "CHEAPER";
+  const accepted = Math.round(Number(acceptedCents) || 0);
+  if (accepted && actual <= accepted) return "ACCEPTED";
+  const increase = actual - quoted;
+  if (increase <= FREIGHT_AUTO_ACCEPT_CENTS || increase <= quoted * FREIGHT_AUTO_ACCEPT_RATIO) return "AUTO_ACCEPTED";
+  return "NEEDS_APPROVAL";
+}
+
 export function checkoutDecision(remote: RemoteOrder | null, expectedCents: number | null): "SKIP" | "PRICE_CHANGED" | "CHECKOUT" {
   if (remote && ME_PAID.has(remote.status)) return "SKIP";
   if (remote && expectedCents && remote.priceCents > 0 && remote.priceCents !== expectedCents) return "PRICE_CHANGED";

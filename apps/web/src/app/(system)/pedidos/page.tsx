@@ -404,6 +404,12 @@ const carrierLabelPosted = (shipment: { status?: string | null; postedAt?: strin
 };
 
 type ShipmentInfo = {
+  providerPriceCents?: number | null;
+  metadata?: {
+    cartPriceCents?: number | null;
+    priceChanged?: { expectedCents?: number | null; remoteCents?: number | null } | null;
+    freightAdjusted?: { quotedCents?: number | null; actualCents?: number | null; decision?: string } | null;
+  } | null;
   transportDetails?: OrderTransportDetailsData | null;
   postedAt?: string | null;
   id?: string | null;
@@ -4461,6 +4467,36 @@ function OrderDrawer({
     fulfillment?.fiscalPdfUrl || fulfillment?.fiscalDanfeUrl || null;
   const printableLabelUrl =
     fulfillment?.printableLabelUrl || fulfillment?.labelUrl || null;
+  // Frete cobrado pela transportadora diferente do cotado: etiqueta parada.
+  const freightChange =
+    fulfillment?.status === "EXCEPTION" && !printableLabelUrl
+      ? (() => {
+          const quoted = Number(fulfillment.metadata?.priceChanged?.expectedCents ?? fulfillment.providerPriceCents ?? 0);
+          const actual = Number(fulfillment.metadata?.priceChanged?.remoteCents ?? fulfillment.metadata?.cartPriceCents ?? 0);
+          return quoted > 0 && actual > 0 && actual !== quoted ? { quoted, actual } : null;
+        })()
+      : null;
+  const acceptFreight = async () => {
+    if (!freightChange) return;
+    setFulfillmentBusy(true);
+    setError("");
+    try {
+      const response = await fetch(`${salesOrdersApi()}/${order.id}/shipment/accept-price`, {
+        method: "POST",
+        credentials: "include",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ acceptedCents: freightChange.actual }),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.message ?? "Não foi possível aceitar o novo frete.");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Não foi possível aceitar o novo frete.");
+      setFulfillmentBusy(false);
+      return;
+    }
+    setFulfillmentBusy(false);
+    await generateLabel();
+  };
   const originalFiscalDocumentUrl =
     fulfillment?.reexpeditionOriginalFiscalPdfUrl ||
     fulfillment?.reexpeditionOriginalFiscalDanfeUrl ||
@@ -6117,6 +6153,23 @@ function OrderDrawer({
                                 : "NF-e cancelada no Bling"}
                             </button>
                           )}
+                          {freightChange ? (
+                            <div className="flex w-full flex-wrap items-center gap-3 rounded-xl border border-[#f5c99b] bg-[#fff6ec] px-3 py-2">
+                              <p className="min-w-0 flex-1 text-[12px] text-[#1d2d3e]">
+                                <strong className="text-[#e76500]">Frete mudou:</strong>{" "}
+                                {money.format(freightChange.quoted / 100)} → {money.format(freightChange.actual / 100)}
+                                <span className="text-[#556b82]"> · diferença de {money.format((freightChange.actual - freightChange.quoted) / 100)} fica com a Bispo, sem cobrar o cliente</span>
+                              </p>
+                              <button
+                                type="button"
+                                disabled={fulfillmentBusy || busy}
+                                onClick={() => void acceptFreight()}
+                                className="rounded-xl bg-[#e76500] px-4 py-2 text-[11px] font-bold text-white disabled:opacity-50"
+                              >
+                                {fulfillmentBusy ? "Gerando…" : "Aceitar novo valor e gerar etiqueta"}
+                              </button>
+                            </div>
+                          ) : (
                           <button
                             type="button"
                             disabled={fulfillmentBusy || busy}
@@ -6125,6 +6178,7 @@ function OrderDrawer({
                           >
                             {fulfillmentBusy ? "Gerando…" : "Gerar etiqueta"}
                           </button>
+                          )}
                         </>
                       ) : null)}
                   </div>
