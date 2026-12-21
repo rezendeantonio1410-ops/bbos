@@ -167,6 +167,10 @@ test("pagamento parcial do cliente baixa parte do título e o resto fica em aber
   assert.deepEqual(by.half!.settlement!.allocations.map((a) => [a.id, a.amount, a.open]), [["r-old", 200, 200], ["r-new", 300, 1000]]);
   // Pagou mais do que deve: não baixa nada sozinho, fica para classificar.
   assert.equal(by.more!.group, "INCOME");
+  // ...e nunca como "venda sem pedido": aparece como divergência para conferir.
+  assert.equal(by.more!.suggestion!.sure, false);
+  assert.equal(by.more!.suggestion!.category, "");
+  assert.match(by.more!.suggestion!.note ?? "", /Divergência: o cliente tem 400,00 em aberto \(P-2099-000003\)/);
 });
 
 test("dois Pix do mesmo cliente no mesmo dia baixam os pedidos dele, nunca o de outro cliente com palavra parecida", () => {

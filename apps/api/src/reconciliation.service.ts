@@ -18,10 +18,39 @@ export class ReconciliationService implements OnModuleDestroy {
   onModuleDestroy() { return this.database.$disconnect(); }
 
   async list(query: ReconciliationQuery = {}) {
-    return this.database.reconciliationItem.findMany({
-      where: { companyId: query.companyId, financialAccountId: query.financialAccountId, currency: query.currency, status: query.status, direction: query.direction, amount: { gte: query.minAmount ? Number(query.minAmount) : undefined, lte: query.maxAmount ? Number(query.maxAmount) : undefined }, occurredAt: { gte: query.from ? new Date(query.from) : undefined, lte: query.to ? new Date(query.to + (query.to.length === 10 ? "T23:59:59.999" : "")) : undefined }, OR: query.search ? [{ description: { contains: query.search, mode: "insensitive" } }, { documentReference: { contains: query.search, mode: "insensitive" } }, { counterpartyName: { contains: query.search, mode: "insensitive" } }] : undefined },
+    const items = await this.database.reconciliationItem.findMany({
+      where: { companyId: query.companyId, financialAccountId: query.financialAccountId, currency: query.currency, status: query.status, direction: query.direction, amount: { gte: query.minAmount ? Number(query.minAmount) : undefined, lte: query.maxAmount ? Number(query.maxAmount) : undefined }, occurredAt: { gte: query.from ? new Date(query.from) : undefined, lte: query.to ? new Date(query.to + (query.to.length === 10 ? "T23:59:59.999" : "")) : undefined }, OR: query.search ? [{ description: { contains: query.search, mode: "insensitive" } }, { documentReference: { contains: query.search, mode: "insensitive" } }, { counterpartyName: { contains: query.search, mode: "insensitive" } }, { notes: { contains: query.search, mode: "insensitive" } }] : undefined },
       include: { financialAccount: { include: { financialInstitution: true } }, financialTransaction: { include: { payment: { include: { accountsReceivable: { include: { customer: true, salesOrder: true } }, accountsPayable: { include: { supplier: true } } } }, costCenter: true } }, bankTransaction: true, customer: true, supplier: true, events: { orderBy: { createdAt: "desc" } } },
       orderBy: { occurredAt: "desc" },
+    });
+    return this.withLinkedOrders(items, query.companyId);
+  }
+
+  /**
+   * Para onde o dinheiro de cada linha foi: o pedido do lançamento ligado ou,
+   * nas baixas feitas pelo extrato, os pedidos citados na nota ("Baixa: P-...").
+   */
+  private async withLinkedOrders<T extends { notes: string | null; direction: string; financialTransaction: { payment: { accountsReceivable: { customer: { name: string }; salesOrder: { id: string; code: string; orderNumber: string | null } | null } | null } | null } | null }>(items: T[], companyId?: string) {
+    const ORDER_CODE = /\b(?:[A-Z]{1,3}-\d{4}-\d{4,}|WEB-\d{8}-[A-Z0-9]+)\b/g;
+    // Só nas entradas: nas saídas o mesmo número aparece em comissão e conta a pagar.
+    const noteOf = (item: T) => (item.direction === "IN" ? (item.notes ?? "").split(/antes estava em/i)[0] ?? "" : "");
+    const codes = new Set<string>();
+    for (const item of items) for (const code of noteOf(item).match(ORDER_CODE) ?? []) codes.add(code);
+    const orders = codes.size && companyId
+      ? await this.database.salesOrder.findMany({ where: { companyId, OR: [{ code: { in: [...codes] } }, { orderNumber: { in: [...codes] } }] }, select: { id: true, code: true, orderNumber: true, customer: { select: { name: true } } } })
+      : [];
+    const byCode = new Map<string, (typeof orders)[number]>();
+    for (const order of orders) { byCode.set(order.code, order); if (order.orderNumber) byCode.set(order.orderNumber, order); }
+    return items.map((item) => {
+      const linked = new Map<string, { id: string; code: string; customer: string | null }>();
+      const receivable = item.financialTransaction?.payment?.accountsReceivable;
+      if (receivable?.salesOrder) linked.set(receivable.salesOrder.id, { id: receivable.salesOrder.id, code: receivable.salesOrder.orderNumber ?? receivable.salesOrder.code, customer: receivable.customer?.name ?? null });
+      // Só a parte "Baixa: ..." da nota; o que vem depois de "antes estava em" é histórico.
+      for (const code of noteOf(item).match(ORDER_CODE) ?? []) {
+        const order = byCode.get(code);
+        if (order && !linked.has(order.id)) linked.set(order.id, { id: order.id, code: order.orderNumber ?? order.code, customer: order.customer?.name ?? null });
+      }
+      return { ...item, linkedOrders: [...linked.values()] };
     });
   }
 
