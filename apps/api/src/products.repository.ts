@@ -7,6 +7,7 @@ import {
 } from "@bbos/database";
 import {
   assertProductPresentationAllowed,
+  isValidGtin,
   normalizeProductCode,
   productSlug,
   validateCreateCatalogProduct,
@@ -424,6 +425,39 @@ export class ProductsRepository implements OnModuleDestroy {
     return this.database.productVariant.update({
       where: { id: current.id },
       data: { active: input.active },
+    });
+  }
+
+  /**
+   * Confere e confirma os dados fiscais de uma apresentação já cadastrada,
+   * liberando o envio ao Bling.
+   */
+  async confirmVariantFiscal(
+    id: string,
+    input: { ncm?: string; originCode?: number | string; cest?: string | null; gtin?: string | null; productionType?: string },
+    companyId: string,
+  ) {
+    const current = await this.database.productVariant.findFirst({
+      where: { id, product: { productLine: { companyId } } },
+    });
+    if (!current) throw new Error("Apresentação não encontrada.");
+    const ncm = String(input?.ncm ?? current.ncm ?? "").replace(/\D/g, "");
+    const cest = String(input?.cest ?? "").replace(/\D/g, "");
+    const gtin = String(input?.gtin ?? "").replace(/\D/g, "");
+    const originCode = Number(input?.originCode ?? current.originCode);
+    const productionType = String(input?.productionType ?? current.productionType ?? "P").toUpperCase();
+    if (!/^\d{8}$/.test(ncm)) throw new Error("O NCM deve conter 8 dígitos.");
+    if (cest && !/^\d{7}$/.test(cest)) throw new Error("O CEST deve conter 7 dígitos.");
+    if (!Number.isInteger(originCode) || originCode < 0 || originCode > 8)
+      throw new Error("A origem fiscal deve ficar entre 0 e 8.");
+    if (gtin && !isValidGtin(gtin)) throw new Error("O GTIN/EAN informado é inválido.");
+    if (!["P", "T"].includes(productionType)) throw new Error("Tipo de produção inválido.");
+    if (!current.netWeightGrams || !current.grossWeightGrams)
+      throw new Error("Informe o peso da embalagem na ficha do produto antes de confirmar.");
+    return this.database.productVariant.update({
+      where: { id: current.id },
+      data: { ncm, cest: cest || null, gtin: gtin || null, originCode, productionType, fiscalValidated: true },
+      select: { id: true, sku: true, fiscalValidated: true },
     });
   }
 

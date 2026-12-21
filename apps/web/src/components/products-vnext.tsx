@@ -588,7 +588,7 @@ export function ProductsVNext() {
                     <td className="px-3 py-2.5 text-right">{sku.maxDiscountPercent.toLocaleString("pt-BR")}%</td>
                     <td className="px-3 py-2.5"><LabPill tone={cost ? "ok" : "bad"}>{cost ? "✓ calculado" : "falta"}</LabPill></td>
                     <td className="px-3 py-2.5"><LabPill tone={price ? "ok" : "warn"}>{price ? "✓ vigente" : "falta"}</LabPill></td>
-                    <td className="px-3 py-2.5"><BlingStatus status={sku.blingSync} variantId={sku.id} onRetried={() => window.location.reload()} /></td>
+                    <td className="px-3 py-2.5"><BlingStatus status={sku.blingSync} variantId={sku.id} sku={sku} productName={product.name} onRetried={() => window.location.reload()} /></td>
                     <td className="px-4 py-2.5 text-right sm:px-5"><Link href={`/produtos/${product.id}`} className="text-[12px] font-bold text-[#0a6ed1] hover:underline">{cost ? "Abrir ficha" : "Calcular custo"} →</Link></td>
                   </tr>
                 ))}
@@ -1303,12 +1303,17 @@ function Field({
 function BlingStatus({
   status,
   variantId,
+  sku,
+  productName,
   onRetried,
 }: {
   status: CatalogProduct["skus"][number]["blingSync"];
   variantId: string;
+  sku?: CatalogProduct["skus"][number];
+  productName?: string;
   onRetried: () => void;
 }) {
+  const [fiscalOpen, setFiscalOpen] = React.useState(false);
   const [retrying, setRetrying] = React.useState(false);
   const [error, setError] = React.useState("");
   const state = status?.state ?? "NOT_QUEUED";
@@ -1363,11 +1368,142 @@ function BlingStatus({
           {retrying ? "…" : "enviar"}
         </button>
       )}
+      {state === "PENDING_VALIDATION" && sku && (
+        <button
+          type="button"
+          onClick={() => setFiscalOpen(true)}
+          className="text-[11px] font-bold text-[#0a6ed1] hover:underline"
+        >
+          conferir dados fiscais
+        </button>
+      )}
+      {state === "RETRYING" && status?.lastError && (
+        <span className="w-full max-w-60 text-[10px] leading-4 text-[#aa0808]">
+          {status.lastError}
+        </span>
+      )}
       {error && (
         <span className="max-w-52 text-right text-[10px] text-red-700">
           {error}
         </span>
       )}
+      {fiscalOpen && sku && (
+        <FiscalConfirmDialog
+          sku={sku}
+          productName={productName ?? sku.sku}
+          onClose={() => setFiscalOpen(false)}
+          onDone={() => {
+            setFiscalOpen(false);
+            onRetried();
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+const ORIGIN_OPTIONS = [
+  [0, "0 · Nacional"],
+  [1, "1 · Estrangeira, importação direta"],
+  [2, "2 · Estrangeira, adquirida no mercado interno"],
+  [3, "3 · Nacional, mais de 40% de conteúdo importado"],
+  [4, "4 · Nacional, processos produtivos básicos"],
+  [5, "5 · Nacional, até 40% de conteúdo importado"],
+  [6, "6 · Estrangeira, importação direta sem similar"],
+  [7, "7 · Estrangeira, mercado interno sem similar"],
+  [8, "8 · Nacional, mais de 70% de conteúdo importado"],
+] as const;
+
+function FiscalConfirmDialog({
+  sku,
+  productName,
+  onClose,
+  onDone,
+}: {
+  sku: CatalogProduct["skus"][number];
+  productName: string;
+  onClose: () => void;
+  onDone: () => void;
+}) {
+  const [ncm, setNcm] = React.useState(sku.ncm ?? "");
+  const [originCode, setOriginCode] = React.useState(Number(sku.originCode ?? 0));
+  const [cest, setCest] = React.useState(sku.cest ?? "");
+  const [gtin, setGtin] = React.useState(sku.gtin ?? "");
+  const [productionType, setProductionType] = React.useState<"P" | "T">(sku.productionType ?? "P");
+  const [confirmed, setConfirmed] = React.useState(false);
+  const [busy, setBusy] = React.useState(false);
+  const [error, setError] = React.useState("");
+  const input = "mt-1 min-h-10 w-full rounded-lg border border-[#d9e1e8] bg-white px-3 text-sm text-[#1d2d3e] outline-none focus:border-[#0a6ed1]";
+  const submit = async () => {
+    if (!confirmed || busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      const response = await fetch(
+        `${api}/products/variants/${encodeURIComponent(sku.id)}/fiscal-validation`,
+        {
+          method: "POST",
+          credentials: "include",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ ncm, originCode, cest: cest || null, gtin: gtin || null, productionType }),
+        },
+      );
+      if (!response.ok) throw new Error(await productRequestError(response));
+      onDone();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Não foi possível confirmar.");
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="fixed inset-0 z-[60] grid place-items-center bg-[#07120f]/55 p-4" onClick={onClose}>
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Conferir dados fiscais"
+        onClick={(event) => event.stopPropagation()}
+        className="w-full max-w-lg rounded-2xl bg-white p-6 text-left shadow-xl"
+      >
+        <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-[#556b82]">Antes de enviar ao Bling</p>
+        <h2 className="mt-1 text-lg font-bold text-[#1d2d3e]">Conferir dados fiscais</h2>
+        <p className="mt-1 text-sm text-[#556b82]">
+          {productName} · <span className="font-semibold text-[#1d2d3e]">{sku.sku}</span> · {sku.packageWeightG} g
+        </p>
+        <div className="mt-4 grid gap-3 sm:grid-cols-2">
+          <label className="text-xs font-bold text-[#1d2d3e]">NCM
+            <input value={ncm} onChange={(e) => setNcm(e.target.value)} inputMode="numeric" maxLength={10} className={input} />
+            <span className="mt-1 block font-normal text-[#556b82]">Café torrado em grão ou moído: 0901.21.00</span>
+          </label>
+          <label className="text-xs font-bold text-[#1d2d3e]">Origem
+            <select value={originCode} onChange={(e) => setOriginCode(Number(e.target.value))} className={input}>
+              {ORIGIN_OPTIONS.map(([code, label]) => <option key={code} value={code}>{label}</option>)}
+            </select>
+          </label>
+          <label className="text-xs font-bold text-[#1d2d3e]">CEST <span className="font-normal text-[#556b82]">(opcional)</span>
+            <input value={cest} onChange={(e) => setCest(e.target.value)} inputMode="numeric" maxLength={9} className={input} />
+          </label>
+          <label className="text-xs font-bold text-[#1d2d3e]">Código de barras (GTIN/EAN) <span className="font-normal text-[#556b82]">(opcional)</span>
+            <input value={gtin} onChange={(e) => setGtin(e.target.value)} inputMode="numeric" maxLength={14} className={input} />
+          </label>
+          <label className="text-xs font-bold text-[#1d2d3e] sm:col-span-2">Produção
+            <select value={productionType} onChange={(e) => setProductionType(e.target.value === "T" ? "T" : "P")} className={input}>
+              <option value="P">Própria (torrado por nós)</option>
+              <option value="T">Terceiros (comprado pronto)</option>
+            </select>
+          </label>
+        </div>
+        <label className="mt-4 flex items-start gap-2 rounded-xl border border-[#d9e1e8] bg-[#f5f8fa] p-3 text-xs text-[#1d2d3e]">
+          <input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} className="mt-0.5 size-4 accent-[#0a6ed1]" />
+          <span><strong>Confirmo que estes dados fiscais estão corretos.</strong> Depois de confirmar, o produto vai ao Bling: se já existir lá com o código {sku.sku}, ele é ligado; se não, é criado.</span>
+        </label>
+        {error && <p className="mt-3 rounded-lg border border-[#f2c4c4] bg-[#fdf2f2] p-3 text-xs text-[#aa0808]">{error}</p>}
+        <div className="mt-5 flex justify-end gap-2">
+          <button type="button" onClick={onClose} className="min-h-10 rounded-lg border border-[#d9e1e8] px-4 text-xs font-bold text-[#1d2d3e]">Voltar</button>
+          <button type="button" disabled={!confirmed || busy} onClick={() => void submit()} className="min-h-10 rounded-lg bg-[#0a6ed1] px-4 text-xs font-bold text-white disabled:bg-[#b8c4cf]">
+            {busy ? "Enviando…" : "Confirmar e enviar ao Bling"}
+          </button>
+        </div>
+      </div>
     </div>
   );
 }

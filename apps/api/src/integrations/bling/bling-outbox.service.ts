@@ -845,12 +845,21 @@ export class BlingOutboxService {
       slug,
     );
     const mapping = mappings[0];
-    if (!mapping?.externalId) {
+    if (mapping?.externalId) return mapping.externalId as string;
+    // Produto ainda sem vínculo: procura no Bling pelo código (SKU) e liga,
+    // ou cria, antes de seguir com o pedido.
+    try {
+      const synced = await this.blingCatalogSync.syncVariant(companyId, variantId);
+      if (synced?.blingProductId) return String(synced.blingProductId);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
       throw new Error(
-        `SKU ${sku || variantId} ainda não está mapeado no Bling. Sincronize o catálogo antes de processar o pedido.`,
+        `SKU ${sku || variantId} ainda não está no Bling e não foi possível enviá-lo: ${reason}${/valida[çc][ãa]o fiscal/i.test(reason) ? " Abra Estoque → Produtos e clique em “conferir dados fiscais” na coluna Bling." : ""}`,
       );
     }
-    return mapping.externalId as string;
+    throw new Error(
+      `SKU ${sku || variantId} ainda não está mapeado no Bling. Sincronize o catálogo antes de processar o pedido.`,
+    );
   }
 
   private async processStorefrontPaid(row: any) {
