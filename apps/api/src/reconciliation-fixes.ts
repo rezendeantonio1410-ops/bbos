@@ -26,8 +26,10 @@ export type FixLine = {
   loose: boolean;
   relink?: { label: string; customer?: string | null } | null;
 };
-export type FixManual = { paymentId: string; receivableId: string; label: string; customer: string; taxId: string; amount: number; paidAt: string };
-export type FixReceivable = { id: string; label: string; customer: string; taxId: string; open: number; total: number; dueDate: string };
+/** Quem pode ter pago: o cliente, o pagador do pedido e o parceiro que criou o pedido no portal. */
+export type Payer = { taxId: string; name: string };
+export type FixManual = { paymentId: string; receivableId: string; label: string; customer: string; taxId: string; payers?: Payer[]; amount: number; paidAt: string };
+export type FixReceivable = { id: string; label: string; customer: string; taxId: string; payers?: Payer[]; open: number; total: number; dueDate: string };
 
 export type Fix = {
   itemId: string;
@@ -44,8 +46,9 @@ const cents = (value: number) => Math.round(value * 100);
 const days = (a: string, b: string) => Math.abs((Date.parse(a) - Date.parse(b)) / 86_400_000);
 const brl = (value: number) => new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(value).replace(/\u00a0/g, " ");
 const day = (iso: string) => iso.slice(0, 10).split("-").reverse().slice(0, 2).join("/");
-const samePayer = (line: FixLine, taxId: string, name: string) =>
-  line.taxId && taxId ? sameTaxId(line.taxId, taxId) : strongName(name, line.counterparty);
+const samePayer = (line: FixLine, taxId: string, name: string, others: Payer[] = []) =>
+  [{ taxId, name }, ...others].some((payer) =>
+    line.taxId && payer.taxId ? sameTaxId(line.taxId, payer.taxId) : Boolean(payer.name) && strongName(payer.name, line.counterparty));
 
 export function planFixes(input: { lines: FixLine[]; manual: FixManual[]; receivables: FixReceivable[] }): Fix[] {
   const fixes: Fix[] = [];
@@ -63,7 +66,7 @@ export function planFixes(input: { lines: FixLine[]; manual: FixManual[]; receiv
         cents(line.amount) === cents(manual.amount) &&
         days(line.occurredAt, manual.paidAt) <= 7 &&
         !line.current.some((c) => c.receivableId === manual.receivableId) &&
-        samePayer(line, manual.taxId, manual.customer),
+        samePayer(line, manual.taxId, manual.customer, manual.payers),
     );
     if (candidates.length !== 1) continue; // nenhum ou ambíguo: não chuta
     const line = candidates[0]!;
@@ -99,7 +102,7 @@ export function planFixes(input: { lines: FixLine[]; manual: FixManual[]; receiv
     if (!line.loose && line.status === "MATCHED") continue;
     if (line.status === "IGNORED") continue;
     const fits = input.receivables
-      .filter((r) => (open.get(r.id) ?? 0) > 0 && cents(open.get(r.id)!) >= cents(line.amount) && samePayer(line, r.taxId, r.customer))
+      .filter((r) => (open.get(r.id) ?? 0) > 0 && cents(open.get(r.id)!) >= cents(line.amount) && samePayer(line, r.taxId, r.customer, r.payers))
       .sort((a, b) => a.dueDate.localeCompare(b.dueDate));
     const exact = fits.filter((r) => cents(open.get(r.id)!) === cents(line.amount));
     const target = exact[0] ?? (fits.length === 1 ? fits[0] : undefined);

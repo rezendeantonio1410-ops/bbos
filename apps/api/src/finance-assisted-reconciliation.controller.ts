@@ -185,6 +185,19 @@ export class FinanceAssistedReconciliationController {
     const iso = (date: Date) => date.toISOString().slice(0, 10);
     const label = (order: { code: string; orderNumber: string | null } | null | undefined, fallback: string) =>
       order?.code ?? order?.orderNumber ?? fallback;
+    const cleanTax = (value: string | null | undefined) => String(value ?? "").replace(/[^0-9A-Z]/gi, "").toUpperCase();
+    // Pedido feito pelo parceiro no portal (ex.: distribuidor para o cliente final) costuma ser pago pelo parceiro.
+    const payerInclude = {
+      payerCustomer: { select: { name: true, taxId: true } },
+      createdByStorefrontPartner: { select: { name: true, legalName: true, taxId: true } },
+    } as const;
+    type PayerOrder = { payerCustomer: { name: string; taxId: string | null } | null; createdByStorefrontPartner: { name: string; legalName: string | null; taxId: string | null } | null } | null | undefined;
+    const payersOf = (order: PayerOrder) => [
+      ...(order?.payerCustomer ? [{ name: order.payerCustomer.name, taxId: cleanTax(order.payerCustomer.taxId) }] : []),
+      ...(order?.createdByStorefrontPartner
+        ? [{ name: order.createdByStorefrontPartner.legalName ?? order.createdByStorefrontPartner.name, taxId: cleanTax(order.createdByStorefrontPartner.taxId) }]
+        : []),
+    ];
 
     const manualRows = await this.db.payment.findMany({
       where: {
@@ -197,7 +210,7 @@ export class FinanceAssistedReconciliationController {
         ],
         transaction: { is: { reconciliationItem: { is: null } } },
       },
-      include: { accountsReceivable: { include: { salesOrder: true, customer: true } } },
+      include: { accountsReceivable: { include: { salesOrder: { include: payerInclude }, customer: true } } },
       take: 200,
     });
     const manual: FixManual[] = manualRows.map((row) => ({
@@ -205,7 +218,8 @@ export class FinanceAssistedReconciliationController {
       receivableId: row.accountsReceivableId!,
       label: label(row.accountsReceivable?.salesOrder, "pedido"),
       customer: row.accountsReceivable?.customer.name ?? "",
-      taxId: String(row.accountsReceivable?.customer.taxId ?? "").replace(/[^0-9A-Z]/gi, "").toUpperCase(),
+      taxId: cleanTax(row.accountsReceivable?.customer.taxId),
+      payers: payersOf(row.accountsReceivable?.salesOrder),
       amount: Number(row.amount),
       paidAt: iso(row.paidAt),
     }));
@@ -263,14 +277,15 @@ export class FinanceAssistedReconciliationController {
 
     const receivableRows = await this.db.accountsReceivable.findMany({
       where: { companyId, status: { notIn: [ReceivableStatus.PAID, ReceivableStatus.CANCELLED] }, openAmount: { gt: 0 } },
-      include: { customer: true, salesOrder: true },
+      include: { customer: true, salesOrder: { include: payerInclude } },
       take: 500,
     });
     const receivables: FixReceivable[] = receivableRows.map((row) => ({
       id: row.id,
       label: label(row.salesOrder, "título"),
       customer: row.customer.name,
-      taxId: String(row.customer.taxId ?? "").replace(/[^0-9A-Z]/gi, "").toUpperCase(),
+      taxId: cleanTax(row.customer.taxId),
+      payers: payersOf(row.salesOrder),
       open: Number(row.openAmount),
       total: Number(row.amount),
       dueDate: iso(row.dueDate),
