@@ -47,7 +47,9 @@ export class ProductsController {
       skus: product.skus.map((sku: any) => ({
         ...sku,
         blingSync:
-          statuses[sku.id] ??
+          (sku.fiscalValidated || statuses[sku.id]?.state !== "NOT_QUEUED"
+            ? statuses[sku.id]
+            : undefined) ??
           (sku.fiscalValidated
             ? { state: "NOT_QUEUED", label: "Ainda não enviado" }
             : {
@@ -243,6 +245,22 @@ export class ProductsController {
     try {
       const actor = await requireSession(req, this.auth);
       return await this.products.updateVariant(id, input, actor.companyId);
+    } catch (error) {
+      throwProductError(error);
+    }
+  }
+
+  @Post("variants/:id/fiscal-validation")
+  async confirmFiscal(
+    @Param("id") id: string,
+    @Body() input: { ncm?: string; originCode?: number; cest?: string | null; gtin?: string | null; productionType?: string },
+    @Req() req: Request,
+  ) {
+    try {
+      const actor = await requireSession(req, this.auth);
+      const variant = await this.products.confirmVariantFiscal(id, input, actor.companyId);
+      const blingSync = await this.blingOutbox.retryProductVariant(actor.companyId, variant.id);
+      return { ...variant, blingSync };
     } catch (error) {
       throwProductError(error);
     }

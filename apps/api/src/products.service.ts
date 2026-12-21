@@ -76,6 +76,14 @@ export class ProductsService {
     return this.repository.updateVariant(id, input, companyId);
   }
 
+  confirmVariantFiscal(
+    id: string,
+    input: Parameters<ProductsRepository["confirmVariantFiscal"]>[1],
+    companyId: string,
+  ) {
+    return this.repository.confirmVariantFiscal(id, input, companyId);
+  }
+
   addStorefrontImage(
     productId: string,
     companyId: string,
