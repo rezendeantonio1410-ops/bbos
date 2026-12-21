@@ -74,6 +74,51 @@ function Bar({ value, warn }: { value: number | null; warn?: boolean }) {
   );
 }
 
+type MarginSort = "margem" | "lucro" | "receita";
+const MARGIN_BANDS: Array<{ key: string; label: string; hint: string; test: (p: number | null) => boolean; tone: string }> = [
+  { key: "alta", label: "Margem alta", hint: "60% ou mais", test: (p) => p !== null && p >= 60, tone: "text-teal-800" },
+  { key: "media", label: "Margem média", hint: "de 50% a 60%", test: (p) => p !== null && p >= 50 && p < 60, tone: "text-stone-700" },
+  { key: "baixa", label: "Margem baixa", hint: "abaixo de 50% · rever preço ou custo", test: (p) => p !== null && p < 50, tone: "text-amber-700" },
+  { key: "sem", label: "Sem custo cadastrado", hint: "ajuste em Matéria-prima", test: (p) => p === null, tone: "text-stone-500" },
+];
+/** Cafés separados por faixa de margem (ou ordenados por lucro/receita), para ver onde ganhar mais. */
+function CoffeeMargins({ list }: { list: Bucket[] }) {
+  const [sort, setSort] = useState<MarginSort>("margem");
+  const ordered = [...list].sort((a, b) =>
+    sort === "margem" ? (b.marginPercent ?? -1) - (a.marginPercent ?? -1) || b.revenue - a.revenue
+    : sort === "lucro" ? (b.margin ?? -Infinity) - (a.margin ?? -Infinity)
+    : b.revenue - a.revenue);
+  const groups = sort === "margem"
+    ? MARGIN_BANDS.map((band) => ({ band, rows: ordered.filter((b) => band.test(b.marginPercent)) })).filter((g) => g.rows.length)
+    : [{ band: null, rows: ordered }];
+  const row = (b: Bucket) => (
+    <div key={b.name} className="grid grid-cols-[minmax(0,1fr)_56px] items-center gap-x-3 gap-y-1.5 py-2.5 text-sm sm:grid-cols-[minmax(0,1.3fr)_1fr_52px_84px]">
+      <div className="min-w-0"><p className="truncate font-semibold">{b.name}</p><p className="text-xs leading-4 text-stone-500">vendeu {short(b.revenue)} · {num(b.kg)} kg{b.margin !== null ? ` · sobrou ${short(b.margin)}` : ""}{b.estimatedShare >= 50 ? " · custo estimado" : ""}</p></div>
+      <span className={`text-right font-bold sm:order-3 ${(b.marginPercent ?? 100) < 50 ? "text-amber-700" : ""}`}>{b.marginPercent === null ? "—" : `${num(b.marginPercent)}%`}</span>
+      <div className="col-span-2 sm:order-2 sm:col-span-1"><Bar value={b.marginPercent} warn={(b.marginPercent ?? 100) < 50} /></div>
+      <span className="hidden text-right text-xs text-stone-500 sm:order-4 sm:block">{b.pricePerKg ? `${brl.format(b.pricePerKg)}/kg` : "—"}</span>
+    </div>
+  );
+  return (
+    <div className="rounded-2xl border border-stone-200 bg-white p-5">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div><h2 className="font-bold">Margem por café</h2><p className="text-xs text-stone-500">quanto sobra de cada R$ 100 vendidos, e o preço médio por kg</p></div>
+        <div className="flex rounded-xl bg-stone-100 p-1 text-xs font-bold" role="group" aria-label="Ordenar cafés">
+          {([["margem", "Por margem"], ["lucro", "Mais lucro"], ["receita", "Mais vendidos"]] as Array<[MarginSort, string]>).map(([key, label]) => (
+            <button key={key} type="button" aria-pressed={sort === key} onClick={() => setSort(key)} className={`min-h-8 rounded-lg px-3 ${sort === key ? "bg-white text-stone-900 shadow-sm" : "text-stone-500"}`}>{label}</button>
+          ))}
+        </div>
+      </div>
+      {groups.map(({ band, rows }) => (
+        <div key={band?.key ?? "all"} className="mt-3">
+          {band && <p className="flex items-baseline justify-between gap-2 border-b border-stone-200 pb-1 text-[11px] font-bold uppercase tracking-[.08em]"><span className={band.tone}>{band.label} · {rows.length}</span><span className="font-semibold normal-case tracking-normal text-stone-500">{band.hint}</span></p>}
+          <div className="divide-y divide-stone-100">{rows.map(row)}</div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function Kpi({ label, value, note, tone }: { label: string; value: string; note?: ReactNode; tone?: string }) {
   return (
     <div className={`${card} p-4`}>
@@ -215,21 +260,8 @@ export function BusinessIntelligence() {
             <Kpi label="Margem bruta" value={m.marginPercent === null ? "—" : `${num(m.marginPercent, 1)}%`} tone="text-teal-800" note={m.margin !== null ? `${short(m.margin)} · antes de frete, comissão e impostos` : "sem custo para calcular"} />
             <Kpi label="Preço médio por kg" value={m.pricePerKg ? brl2.format(m.pricePerKg) : "—"} note={m.pricePerKg && data.averageCostPerRoastedKg ? `sobra cerca de ${brl2.format(m.pricePerKg - data.averageCostPerRoastedKg)}/kg` : undefined} />
           </div>
-          <div className="grid gap-4 lg:grid-cols-[1.35fr_1fr]">
-            <div className="rounded-2xl border border-stone-200 bg-white p-5">
-              <h2 className="font-bold">Margem por café</h2>
-              <p className="text-xs text-stone-500">quanto sobra de cada R$ 100 vendidos, e o preço médio por kg</p>
-              <div className="mt-3 divide-y divide-stone-100">
-                {data.margin.byCoffee.map((b) => (
-                  <div key={b.name} className="grid grid-cols-[minmax(0,150px)_1fr_56px_86px] items-center gap-3 py-2.5 text-sm">
-                    <span className="truncate font-semibold">{b.name}</span>
-                    <Bar value={b.marginPercent} warn={(b.marginPercent ?? 100) < 50} />
-                    <span className={`text-right font-bold ${(b.marginPercent ?? 100) < 50 ? "text-amber-700" : ""}`}>{b.marginPercent === null ? "—" : `${num(b.marginPercent)}%`}</span>
-                    <span className="text-right text-xs text-stone-500">{b.pricePerKg ? `${brl.format(b.pricePerKg)}/kg` : "—"}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
+          <div className="grid gap-4 xl:grid-cols-[1.6fr_1fr]">
+            <CoffeeMargins list={data.margin.byCoffee} />
             <div className="rounded-2xl border border-stone-200 bg-white p-5">
               <h2 className="font-bold">Margem por canal</h2>
               <p className="text-xs text-stone-500">quanto cada canal vende e quanto sobra</p>
@@ -261,7 +293,7 @@ export function BusinessIntelligence() {
               </div>
             ))}
           </div>
-          <div className="grid gap-4 lg:grid-cols-[1.35fr_1fr]">
+          <div className="grid gap-4 xl:grid-cols-[1.6fr_1fr]">
             <div className="rounded-2xl border border-stone-200 bg-white p-5">
               <h2 className="font-bold">Quem chamar esta semana</h2>
               <p className="text-xs text-stone-500">ordem: valor do pedido médio × atraso no ritmo do cliente</p>
