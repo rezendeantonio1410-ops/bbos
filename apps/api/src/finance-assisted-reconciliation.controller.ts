@@ -16,6 +16,7 @@ import {
 } from "@bbos/database";
 import type { Request } from "express";
 import { AuthService } from "./auth.service";
+import { SalesOrderPaymentsService } from "./sales-order-payments.service";
 import { releaseSalesCommission } from "./sales-commission";
 import { belongsToBankLine, reopenReceivable, settleReceivable } from "./group-payer-settlement";
 
@@ -31,7 +32,10 @@ const normalize = (value: unknown) =>
 export class FinanceAssistedReconciliationController {
   private readonly db = prisma;
 
-  constructor(private readonly auth: AuthService) {}
+  constructor(
+    private readonly auth: AuthService,
+    private readonly salesOrderPayments: SalesOrderPaymentsService,
+  ) {}
 
   private async actor(req: Request) {
     const actor = await this.auth.resolve(this.auth.readToken(req));
@@ -363,13 +367,19 @@ export class FinanceAssistedReconciliationController {
   private async manualPaymentsFor(
     tx: Prisma.TransactionClient,
     companyId: string,
-    item: { amount: Prisma.Decimal | number; occurredAt: Date },
+    item: { amount: Prisma.Decimal | number; occurredAt: Date; financialAccountId?: string | null },
   ) {
     const day = 86_400_000;
     const rows = await tx.payment.findMany({
       where: {
         companyId,
-        idempotencyKey: { startsWith: "sales-order:manual-pix:" },
+        OR: [
+          { idempotencyKey: { startsWith: "sales-order:manual-pix:" } },
+          // Pedido da loja pago por Pix na chave CNPJ e confirmado à mão.
+          ...(item.financialAccountId
+            ? [{ idempotencyKey: { startsWith: "storefront-payment:" }, financialAccountId: item.financialAccountId }]
+            : []),
+        ],
         amount: Number(item.amount),
         paidAt: { gte: new Date(item.occurredAt.getTime() - 7 * day), lte: new Date(item.occurredAt.getTime() + 7 * day) },
         accountsReceivableId: { not: null },
@@ -401,6 +411,31 @@ export class FinanceAssistedReconciliationController {
       select: { id: true },
     });
     return taken ? null : payment;
+  }
+
+  /**
+   * Pedidos da loja pagos por Pix na chave CNPJ que ainda esperam a
+   * conferência: mesmo valor, feitos até 10 dias antes da linha do extrato.
+   */
+  private async storefrontPixFor(
+    tx: Prisma.TransactionClient,
+    companyId: string,
+    item: { amount: Prisma.Decimal | number; occurredAt: Date },
+  ) {
+    const day = 86_400_000;
+    const cents = Math.round(Number(item.amount) * 100);
+    return tx.$queryRaw<Array<{ salesOrderId: string; code: string; customer: string | null; totalCents: number; createdAt: Date }>>`
+      SELECT so.id AS "salesOrderId", sfo.code, sfo.delivery->>'name' AS customer,
+             sfo."totalCents" AS "totalCents", sfo."createdAt" AS "createdAt"
+        FROM "StorefrontOrder" sfo
+        JOIN "SalesOrder" so ON so.code=sfo.code AND so."companyId"=sfo."companyId"
+       WHERE sfo."companyId"=${companyId}
+         AND sfo."paymentProvider"='PIX_CNPJ'
+         AND sfo.status='AWAITING_PAYMENT'
+         AND sfo."totalCents"=${cents}
+         AND sfo."createdAt" BETWEEN ${new Date(item.occurredAt.getTime() - 10 * day)} AND ${new Date(item.occurredAt.getTime() + 2 * day)}
+       ORDER BY sfo."createdAt" DESC
+       LIMIT 10`;
   }
 
   /** Linha de entrada do extrato com o que ela já quitou (para trocar o pedido). */
@@ -490,6 +525,15 @@ export class FinanceAssistedReconciliationController {
       paidAt: row.paidAt,
       amount: Number(row.amount),
     }));
+    const storefront = payments.length
+      ? []
+      : (await this.storefrontPixFor(this.db, actor.companyId, item)).map((row) => ({
+          salesOrderId: row.salesOrderId,
+          orderNumber: row.code,
+          customer: row.customer?.trim() || null,
+          createdAt: row.createdAt,
+          amount: Number(row.totalCents) / 100,
+        }));
     const back = await this.relinkCandidate(this.db, item, payments);
     const relink = back
       ? {
@@ -512,6 +556,7 @@ export class FinanceAssistedReconciliationController {
       options,
       manual,
       relink,
+      storefront,
     };
   }
 
@@ -522,10 +567,12 @@ export class FinanceAssistedReconciliationController {
   @Post(":id/group-payer")
   async groupPayerSettle(
     @Param("id") id: string,
-    @Body() body: { receivableId?: string; paymentId?: string; relink?: boolean },
+    @Body() body: { receivableId?: string; paymentId?: string; relink?: boolean; storefrontSalesOrderId?: string },
     @Req() req: Request,
   ) {
     const actor = await this.actor(req);
+    const storefrontSalesOrderId = String(body?.storefrontSalesOrderId ?? "").trim();
+    if (storefrontSalesOrderId) return this.confirmStorefrontPix(id, storefrontSalesOrderId, actor);
     if (body?.relink === true) return this.relinkLine(id, actor);
     const manualPaymentId = String(body?.paymentId ?? "").trim();
     if (manualPaymentId) return this.linkManualPayment(id, manualPaymentId, actor);
@@ -774,6 +821,84 @@ export class FinanceAssistedReconciliationController {
           },
         });
         return { undone };
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+    );
+  }
+  /**
+   * Pedido da loja pago por Pix na chave CNPJ: a linha do extrato é o
+   * comprovante. Confirma o Pix no pedido (como o botão "Confirmar Pix
+   * recebido") e liga a linha ao pagamento, trocando a entrada avulsa.
+   */
+  private async confirmStorefrontPix(
+    id: string,
+    salesOrderId: string,
+    actor: { id: string; name: string; role: string; companyId: string },
+  ) {
+    const { item, bank, payments } = await this.groupContext(id, actor.companyId);
+    if (payments.length)
+      throw new BadRequestException("Esta linha já pagou outro pedido. Desfaça antes (Desfazer → tirar também o pagamento).");
+    if (!item.financialAccountId) throw new BadRequestException("Linha do extrato sem conta bancária.");
+    const order = (await this.storefrontPixFor(this.db, actor.companyId, item)).find((row) => row.salesOrderId === salesOrderId);
+    if (!order) throw new BadRequestException("Este pedido da loja não serve para este Pix (valor, data ou já pago).");
+    const day = bank.transactionDate.toISOString().slice(0, 10);
+    const paidAt = new Date(`${day}T12:00:00.000Z`);
+    await this.salesOrderPayments.confirmManualPix(
+      salesOrderId,
+      {
+        financialAccountId: item.financialAccountId,
+        reference: `Extrato ${day} · ${(item.counterpartyName ?? item.description).slice(0, 120)}`,
+        paidAt: (paidAt.getTime() > Date.now() ? new Date() : paidAt).toISOString(),
+      },
+      { id: actor.id, name: actor.name, role: actor.role, companyId: actor.companyId },
+    );
+    return this.db.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT id FROM "ReconciliationItem" WHERE id=${id} AND "companyId"=${actor.companyId} FOR UPDATE`;
+        const fresh = await this.groupContext(id, actor.companyId, tx);
+        if (fresh.payments.length) throw new BadRequestException("Esta linha mudou enquanto confirmava. Atualize a página.");
+        const payment = await tx.payment.findFirst({
+          where: {
+            companyId: actor.companyId,
+            idempotencyKey: { startsWith: "storefront-payment:" },
+            accountsReceivable: { salesOrderId },
+            transaction: { isNot: null },
+          },
+          include: { transaction: true, accountsReceivable: true },
+          orderBy: { createdAt: "desc" },
+        });
+        if (!payment?.transaction)
+          throw new BadRequestException("O Pix foi confirmado no pedido, mas o lançamento não apareceu. Use “Pago por terceiro” para ligar.");
+        const taken = await tx.reconciliationItem.findFirst({ where: { financialTransactionId: payment.transaction.id } });
+        if (taken && taken.id !== item.id) throw new BadRequestException("Este pagamento já está ligado a outra linha do extrato.");
+        if (fresh.loose) await tx.financialTransaction.delete({ where: { id: fresh.loose.id } });
+        await tx.reconciliationItem.update({
+          where: { id: item.id },
+          data: {
+            financialTransactionId: payment.transaction.id,
+            matchedAmount: item.amount,
+            difference: 0,
+            status: "MATCHED",
+            matchedAt: new Date(),
+            customerId: payment.accountsReceivable?.customerId ?? item.customerId,
+            notes: `Baixa: ${order.code} · Pix da loja`.slice(0, 500),
+          },
+        });
+        await tx.bankTransaction.update({ where: { id: bank.id }, data: { reconciliationStatus: "MATCHED" } });
+        await tx.reconciliationEvent.create({
+          data: {
+            companyId: actor.companyId,
+            reconciliationItemId: item.id,
+            financialTransactionId: payment.transaction.id,
+            statusFrom: item.status,
+            statusTo: "MATCHED",
+            matchedAmount: item.amount,
+            difference: 0,
+            action: "STOREFRONT_PIX_CONFIRMED",
+            actor: actor.name,
+          },
+        });
+        return { orderNumber: order.code, status: "PAID", openAmount: 0, undone: [] as string[] };
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
     );
