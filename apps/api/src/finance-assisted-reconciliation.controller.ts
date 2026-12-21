@@ -322,6 +322,66 @@ export class FinanceAssistedReconciliationController {
     );
   }
 
+  /** Desfaz as baixas que esta linha do extrato fez (os títulos voltam a ficar em aberto) e apaga a entrada avulsa. */
+  private async undoLine(
+    tx: Prisma.TransactionClient,
+    payments: Array<{ id: string; amount: Prisma.Decimal | number; accountsReceivableId: string | null }>,
+    loose: { id: string } | null,
+  ) {
+    const undone: string[] = [];
+    for (const payment of payments) {
+      await tx.$queryRaw`SELECT id FROM "AccountsReceivable" WHERE id=${payment.accountsReceivableId} FOR UPDATE`;
+      const old = await tx.accountsReceivable.findUnique({
+        where: { id: payment.accountsReceivableId! },
+        include: { salesOrder: true },
+      });
+      if (!old) continue;
+      if (old.status === ReceivableStatus.PAID && old.salesOrder?.brokerId)
+        throw new BadRequestException(
+          `O pedido ${old.salesOrder.code} já liberou comissão de representante. Corrija pelo Contas a receber.`,
+        );
+      await tx.financialTransaction.deleteMany({ where: { paymentId: payment.id } });
+      await tx.payment.delete({ where: { id: payment.id } });
+      const reopened = reopenReceivable(
+        { amount: Number(old.amount), openAmount: Number(old.openAmount) },
+        Number(payment.amount),
+      );
+      await tx.accountsReceivable.update({
+        where: { id: old.id },
+        data: { openAmount: reopened.openAmount, status: reopened.status as ReceivableStatus, paymentDate: null },
+      });
+      undone.push(old.salesOrder?.code ?? old.salesOrder?.orderNumber ?? old.id);
+    }
+    if (loose) await tx.financialTransaction.delete({ where: { id: loose.id } });
+    return undone;
+  }
+
+  /**
+   * Pix já lançado à mão no pedido (botão "Confirmar Pix" do pedido) e ainda
+   * sem linha do extrato: mesmo valor, até 7 dias de diferença.
+   */
+  private async manualPaymentsFor(
+    tx: Prisma.TransactionClient,
+    companyId: string,
+    item: { amount: Prisma.Decimal | number; occurredAt: Date },
+  ) {
+    const day = 86_400_000;
+    const rows = await tx.payment.findMany({
+      where: {
+        companyId,
+        idempotencyKey: { startsWith: "sales-order:manual-pix:" },
+        amount: Number(item.amount),
+        paidAt: { gte: new Date(item.occurredAt.getTime() - 7 * day), lte: new Date(item.occurredAt.getTime() + 7 * day) },
+        accountsReceivableId: { not: null },
+        transaction: { is: { reconciliationItem: { is: null } } },
+      },
+      include: { accountsReceivable: { include: { salesOrder: true, customer: true } }, transaction: true },
+      orderBy: { paidAt: "asc" },
+      take: 20,
+    });
+    return rows.filter((row) => row.transaction && row.accountsReceivable);
+  }
+
   /** Linha de entrada do extrato com o que ela já quitou (para trocar o pedido). */
   private async groupContext(id: string, companyId: string, tx: Prisma.TransactionClient = this.db) {
     const item = await tx.reconciliationItem.findFirst({
@@ -402,6 +462,13 @@ export class FinanceAssistedReconciliationController {
         exact: Number(row.openAmount) === amount,
       }))
       .sort((a, b) => Number(b.exact) - Number(a.exact));
+    const manual = (await this.manualPaymentsFor(this.db, actor.companyId, item)).map((row) => ({
+      paymentId: row.id,
+      orderNumber: row.accountsReceivable!.salesOrder?.code ?? row.accountsReceivable!.salesOrder?.orderNumber ?? null,
+      customer: row.accountsReceivable!.customer.name,
+      paidAt: row.paidAt,
+      amount: Number(row.amount),
+    }));
     return {
       item: {
         id: item.id,
@@ -412,6 +479,7 @@ export class FinanceAssistedReconciliationController {
       },
       current,
       options,
+      manual,
     };
   }
 
@@ -422,10 +490,12 @@ export class FinanceAssistedReconciliationController {
   @Post(":id/group-payer")
   async groupPayerSettle(
     @Param("id") id: string,
-    @Body() body: { receivableId?: string },
+    @Body() body: { receivableId?: string; paymentId?: string },
     @Req() req: Request,
   ) {
     const actor = await this.actor(req);
+    const manualPaymentId = String(body?.paymentId ?? "").trim();
+    if (manualPaymentId) return this.linkManualPayment(id, manualPaymentId, actor);
     const receivableId = String(body?.receivableId ?? "").trim();
     if (!receivableId) throw new BadRequestException("Escolha o pedido que este Pix pagou.");
     return this.db.$transaction(
@@ -442,35 +512,7 @@ export class FinanceAssistedReconciliationController {
           );
 
         // 1. Desfaz a baixa anterior (o título volta a ficar em aberto).
-        const undone: string[] = [];
-        for (const payment of payments) {
-          await tx.$queryRaw`SELECT id FROM "AccountsReceivable" WHERE id=${payment.accountsReceivableId} FOR UPDATE`;
-          const old = await tx.accountsReceivable.findUnique({
-            where: { id: payment.accountsReceivableId! },
-            include: { salesOrder: true },
-          });
-          if (!old) continue;
-          if (old.status === ReceivableStatus.PAID && old.salesOrder?.brokerId)
-            throw new BadRequestException(
-              `O pedido ${old.salesOrder.code} já liberou comissão de representante. Corrija pelo Contas a receber.`,
-            );
-          await tx.financialTransaction.deleteMany({ where: { paymentId: payment.id } });
-          await tx.payment.delete({ where: { id: payment.id } });
-          const reopened = reopenReceivable(
-            { amount: Number(old.amount), openAmount: Number(old.openAmount) },
-            Number(payment.amount),
-          );
-          await tx.accountsReceivable.update({
-            where: { id: old.id },
-            data: {
-              openAmount: reopened.openAmount,
-              status: reopened.status as ReceivableStatus,
-              paymentDate: null,
-            },
-          });
-          undone.push(old.salesOrder?.code ?? old.salesOrder?.orderNumber ?? old.id);
-        }
-        if (loose) await tx.financialTransaction.delete({ where: { id: loose.id } });
+        const undone = await this.undoLine(tx, payments, loose);
 
         // 2. Baixa no pedido escolhido.
         await tx.$queryRaw`SELECT id FROM "AccountsReceivable" WHERE id=${receivableId} FOR UPDATE`;
@@ -494,7 +536,7 @@ export class FinanceAssistedReconciliationController {
             amount,
             paidAt: item.occurredAt,
             method: /PIX/i.test(bank.description) ? "PIX" : "BANK_TRANSFER",
-            notes: `Pago por ${payer} (empresa do grupo), conferido por ${actor.name} na conciliação`.slice(0, 500),
+            notes: `Pago por ${payer}, conferido por ${actor.name} na conciliação`.slice(0, 500),
             source: "BANK_RECONCILIATION",
             recordedByName: actor.name,
             idempotencyKey: `GROUP_PAYER:${bank.id}:${target.id}`,
@@ -523,7 +565,7 @@ export class FinanceAssistedReconciliationController {
         if (settled.status === "PAID" && target.salesOrderId)
           await releaseSalesCommission(tx, { salesOrderId: target.salesOrderId, paidAt: item.occurredAt });
 
-        const notes = `Baixa: ${orderLabel} · pago por ${payer} (empresa do grupo)${undone.length ? ` · antes estava em ${undone.join(", ")}` : ""}`;
+        const notes = `Baixa: ${orderLabel} · pago por ${payer}${undone.length ? ` · antes estava em ${undone.join(", ")}` : ""}`;
         await tx.reconciliationItem.update({
           where: { id: item.id },
           data: {
@@ -559,6 +601,58 @@ export class FinanceAssistedReconciliationController {
           openAmount: settled.openAmount,
           undone,
         };
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+    );
+  }
+
+  /**
+   * O Pix do extrato é o mesmo que já foi confirmado à mão num pedido: desfaz
+   * a baixa que a linha fez em outro pedido e liga a linha ao lançamento
+   * manual, sem pagar duas vezes.
+   */
+  private async linkManualPayment(id: string, paymentId: string, actor: { companyId: string; name: string }) {
+    return this.db.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT id FROM "ReconciliationItem" WHERE id=${id} AND "companyId"=${actor.companyId} FOR UPDATE`;
+        const { item, bank, payments, loose } = await this.groupContext(id, actor.companyId, tx);
+        const manual = (await this.manualPaymentsFor(tx, actor.companyId, item)).find((row) => row.id === paymentId);
+        if (!manual)
+          throw new BadRequestException("Este lançamento não serve para este Pix (valor, data ou já ligado a outra linha).");
+        const paidBefore = payments.reduce((sum, payment) => sum + Number(payment.amount), 0);
+        if (payments.length && Math.round(paidBefore * 100) !== Math.round(Number(item.amount) * 100))
+          throw new BadRequestException("Este Pix foi dividido entre mais de um pedido. Corrija pelo Contas a receber.");
+        const undone = await this.undoLine(tx, payments, loose);
+        const orderLabel =
+          manual.accountsReceivable!.salesOrder?.code ?? manual.accountsReceivable!.salesOrder?.orderNumber ?? manual.accountsReceivableId!;
+        const notes = `Baixa: ${orderLabel} · Pix já lançado no pedido${undone.length ? ` · antes estava em ${undone.join(", ")}` : ""}`;
+        await tx.reconciliationItem.update({
+          where: { id: item.id },
+          data: {
+            financialTransactionId: manual.transaction!.id,
+            matchedAmount: item.amount,
+            difference: 0,
+            status: "MATCHED",
+            matchedAt: new Date(),
+            customerId: manual.accountsReceivable!.customerId,
+            notes: notes.slice(0, 500),
+          },
+        });
+        await tx.bankTransaction.update({ where: { id: bank.id }, data: { reconciliationStatus: "MATCHED" } });
+        await tx.reconciliationEvent.create({
+          data: {
+            companyId: actor.companyId,
+            reconciliationItemId: item.id,
+            financialTransactionId: manual.transaction!.id,
+            statusFrom: item.status,
+            statusTo: "MATCHED",
+            matchedAmount: item.amount,
+            difference: 0,
+            action: "MANUAL_PAYMENT_LINK",
+            actor: actor.name,
+          },
+        });
+        return { orderNumber: orderLabel, status: "PAID", openAmount: 0, undone };
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
     );

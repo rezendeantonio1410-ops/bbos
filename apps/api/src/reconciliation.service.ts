@@ -2,6 +2,7 @@ import { BadRequestException, Injectable, NotFoundException, type OnModuleDestro
 import { prisma, ReconciliationDirection, ReconciliationStatus } from "@bbos/database";
 import { bankTransactionDirection, evaluateReconciliationMatch, financialTransactionDirection, selectUniqueReconciliationPairs } from "@bbos/shared";
 import { createHash } from "node:crypto";
+import { bankDay } from "./bank-day";
 
 type ReconciliationQuery = { status?: ReconciliationStatus; direction?: ReconciliationDirection; from?: string; to?: string; companyId?: string; financialAccountId?: string; currency?: string; minAmount?: string | number; maxAmount?: string | number; search?: string };
 type CreateInput = { companyId: string; financialAccountId?: string; occurredAt: string; description: string; documentReference?: string; counterpartyName?: string; customerId?: string; supplierId?: string; direction: ReconciliationDirection; amount: number; currency?: string; notes?: string };
@@ -93,7 +94,7 @@ export class ReconciliationService implements OnModuleDestroy {
       if (input.financialAccountId && !account) throw new BadRequestException("Conta financeira inválida para a empresa.");
       const currency = (input.currency ?? account?.currency ?? "BRL").toUpperCase();
       if (account && account.currency.toUpperCase() !== currency) throw new BadRequestException("A moeda do item deve ser a mesma da conta financeira.");
-      const item = await tx.reconciliationItem.create({ data: { companyId: input.companyId, financialAccountId: input.financialAccountId, occurredAt: new Date(input.occurredAt), description: input.description, documentReference: input.documentReference, counterpartyName: input.counterpartyName, customerId: input.customerId, supplierId: input.supplierId, direction: input.direction, amount: input.amount, currency, difference: input.amount, notes: input.notes } });
+      const item = await tx.reconciliationItem.create({ data: { companyId: input.companyId, financialAccountId: input.financialAccountId, occurredAt: bankDay(input.occurredAt), description: input.description, documentReference: input.documentReference, counterpartyName: input.counterpartyName, customerId: input.customerId, supplierId: input.supplierId, direction: input.direction, amount: input.amount, currency, difference: input.amount, notes: input.notes } });
       await tx.reconciliationEvent.create({ data: { companyId: input.companyId, reconciliationItemId: item.id, statusTo: "PENDING", matchedAmount: 0, difference: input.amount, action: "CREATED" } });
       return item;
     });
@@ -120,7 +121,7 @@ export class ReconciliationService implements OnModuleDestroy {
       const externalId = input.externalId || this.fingerprint(input);
       const existing = await tx.bankTransaction.findUnique({ where: { financialAccountId_externalId: { financialAccountId: input.financialAccountId, externalId } }, include: { reconciliationItem: true } });
       if (existing) return { transaction: existing, idempotent: true };
-      const transaction = await tx.bankTransaction.create({ data: { companyId: input.companyId, financialAccountId: input.financialAccountId, externalId, transactionDate: new Date(input.transactionDate), postingDate: input.postingDate ? new Date(input.postingDate) : undefined, description: input.description, reference: input.reference, counterparty: input.counterparty, direction: input.direction, amount: input.amount, currency: input.currency.toUpperCase(), balanceAfter: input.balanceAfter, source: input.source, rawMetadata: input.rawMetadata as object | undefined } });
+      const transaction = await tx.bankTransaction.create({ data: { companyId: input.companyId, financialAccountId: input.financialAccountId, externalId, transactionDate: bankDay(input.transactionDate), postingDate: input.postingDate ? bankDay(input.postingDate) : undefined, description: input.description, reference: input.reference, counterparty: input.counterparty, direction: input.direction, amount: input.amount, currency: input.currency.toUpperCase(), balanceAfter: input.balanceAfter, source: input.source, rawMetadata: input.rawMetadata as object | undefined } });
       const item = await tx.reconciliationItem.create({ data: { companyId: input.companyId, financialAccountId: input.financialAccountId, bankTransactionId: transaction.id, occurredAt: transaction.transactionDate, description: transaction.description, documentReference: transaction.reference, counterpartyName: transaction.counterparty, direction: bankTransactionDirection(transaction.direction), amount: transaction.amount, currency: transaction.currency, difference: transaction.amount } });
       await tx.reconciliationEvent.create({ data: { companyId: input.companyId, reconciliationItemId: item.id, statusTo: "PENDING", matchedAmount: 0, difference: transaction.amount, action: "IMPORTED" } });
       return { transaction, item, idempotent: false };
