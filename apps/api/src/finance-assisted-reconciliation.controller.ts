@@ -382,6 +382,27 @@ export class FinanceAssistedReconciliationController {
     return rows.filter((row) => row.transaction && row.accountsReceivable);
   }
 
+  /**
+   * Linha que ficou pendente (alguém clicou em "Desfazer") mas cuja baixa no
+   * pedido continua lá: basta ligar de novo a linha a esse pagamento.
+   */
+  private async relinkCandidate(
+    tx: Prisma.TransactionClient,
+    item: { id: string; status: string; amount: Prisma.Decimal | number; financialTransactionId: string | null },
+    payments: Array<{ id: string; amount: Prisma.Decimal | number; transaction: { id: string } | null }>,
+  ) {
+    if (item.status === "MATCHED" || item.status === "IGNORED" || item.financialTransactionId) return null;
+    if (payments.length !== 1) return null;
+    const payment = payments[0];
+    if (!payment?.transaction) return null;
+    if (Math.round(Number(payment.amount) * 100) !== Math.round(Number(item.amount) * 100)) return null;
+    const taken = await tx.reconciliationItem.findFirst({
+      where: { financialTransactionId: payment.transaction.id, id: { not: item.id } },
+      select: { id: true },
+    });
+    return taken ? null : payment;
+  }
+
   /** Linha de entrada do extrato com o que ela já quitou (para trocar o pedido). */
   private async groupContext(id: string, companyId: string, tx: Prisma.TransactionClient = this.db) {
     const item = await tx.reconciliationItem.findFirst({
@@ -469,9 +490,19 @@ export class FinanceAssistedReconciliationController {
       paidAt: row.paidAt,
       amount: Number(row.amount),
     }));
+    const back = await this.relinkCandidate(this.db, item, payments);
+    const relink = back
+      ? {
+          paymentId: back.id,
+          orderNumber: current[0]?.orderNumber ?? null,
+          customer: current[0]?.customer ?? null,
+          amount: Number(back.amount),
+        }
+      : null;
     return {
       item: {
         id: item.id,
+        status: item.status,
         amount,
         occurredAt: item.occurredAt,
         description: item.description,
@@ -480,6 +511,7 @@ export class FinanceAssistedReconciliationController {
       current,
       options,
       manual,
+      relink,
     };
   }
 
@@ -490,10 +522,11 @@ export class FinanceAssistedReconciliationController {
   @Post(":id/group-payer")
   async groupPayerSettle(
     @Param("id") id: string,
-    @Body() body: { receivableId?: string; paymentId?: string },
+    @Body() body: { receivableId?: string; paymentId?: string; relink?: boolean },
     @Req() req: Request,
   ) {
     const actor = await this.actor(req);
+    if (body?.relink === true) return this.relinkLine(id, actor);
     const manualPaymentId = String(body?.paymentId ?? "").trim();
     if (manualPaymentId) return this.linkManualPayment(id, manualPaymentId, actor);
     const receivableId = String(body?.receivableId ?? "").trim();
@@ -653,6 +686,94 @@ export class FinanceAssistedReconciliationController {
           },
         });
         return { orderNumber: orderLabel, status: "PAID", openAmount: 0, undone };
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+    );
+  }
+  /** Liga de novo a linha pendente à baixa que continua no pedido. */
+  private async relinkLine(id: string, actor: { companyId: string; name: string }) {
+    return this.db.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT id FROM "ReconciliationItem" WHERE id=${id} AND "companyId"=${actor.companyId} FOR UPDATE`;
+        const { item, bank, payments } = await this.groupContext(id, actor.companyId, tx);
+        const payment = await this.relinkCandidate(tx, item, payments);
+        if (!payment)
+          throw new BadRequestException("Esta linha não tem um pagamento para religar. Escolha o pedido na lista.");
+        const full = payments[0]!;
+        const orderLabel =
+          full.accountsReceivable?.salesOrder?.code ?? full.accountsReceivable?.salesOrder?.orderNumber ?? full.accountsReceivableId!;
+        await tx.reconciliationItem.update({
+          where: { id: item.id },
+          data: {
+            financialTransactionId: payment.transaction!.id,
+            matchedAmount: item.amount,
+            difference: 0,
+            status: "MATCHED",
+            matchedAt: new Date(),
+            customerId: full.accountsReceivable?.customerId ?? item.customerId,
+            notes: `Baixa: ${orderLabel} · religado`.slice(0, 500),
+          },
+        });
+        await tx.bankTransaction.update({ where: { id: bank.id }, data: { reconciliationStatus: "MATCHED" } });
+        await tx.reconciliationEvent.create({
+          data: {
+            companyId: actor.companyId,
+            reconciliationItemId: item.id,
+            financialTransactionId: payment.transaction!.id,
+            statusFrom: item.status,
+            statusTo: "MATCHED",
+            matchedAmount: item.amount,
+            difference: 0,
+            action: "RELINKED",
+            actor: actor.name,
+          },
+        });
+        return { orderNumber: orderLabel, status: "PAID", openAmount: 0, undone: [] as string[] };
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+    );
+  }
+
+  /**
+   * "Desfazer" completo: solta a linha do extrato e tira também o pagamento
+   * do pedido, que volta a ficar em aberto.
+   */
+  @Post(":id/undo-payment")
+  async undoWithPayment(@Param("id") id: string, @Req() req: Request) {
+    const actor = await this.actor(req);
+    return this.db.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT id FROM "ReconciliationItem" WHERE id=${id} AND "companyId"=${actor.companyId} FOR UPDATE`;
+        const { item, bank, payments, loose } = await this.groupContext(id, actor.companyId, tx);
+        if (!payments.length && !loose && !item.financialTransactionId)
+          throw new BadRequestException("Esta linha não tem pagamento para desfazer.");
+        const undone = await this.undoLine(tx, payments, loose);
+        const notes = undone.length ? `Baixa desfeita: ${undone.join(", ")}` : "Lançamento desfeito";
+        await tx.reconciliationItem.update({
+          where: { id: item.id },
+          data: {
+            financialTransactionId: null,
+            matchedAmount: 0,
+            difference: item.amount,
+            status: "PENDING",
+            matchedAt: null,
+            notes: notes.slice(0, 500),
+          },
+        });
+        await tx.bankTransaction.update({ where: { id: bank.id }, data: { reconciliationStatus: "PENDING" } });
+        await tx.reconciliationEvent.create({
+          data: {
+            companyId: actor.companyId,
+            reconciliationItemId: item.id,
+            statusFrom: item.status,
+            statusTo: "PENDING",
+            matchedAmount: 0,
+            difference: item.amount,
+            action: "UNDONE_WITH_PAYMENT",
+            actor: actor.name,
+          },
+        });
+        return { undone };
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
     );
