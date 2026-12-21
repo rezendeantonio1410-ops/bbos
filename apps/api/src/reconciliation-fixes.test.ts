@@ -70,3 +70,23 @@ test("installment: prefers the exact open amount, otherwise only a single fittin
   const tooBig = planFixes({ lines: [line({ id: "a", amount: 500 })], manual: [], receivables: [rec({ id: "r1", open: 400 })] });
   assert.equal(tooBig.length, 0);
 });
+
+test("order made by a partner for an end customer: the partner's Pix is recognized as payment", () => {
+  const fixes = planFixes({
+    lines: [
+      line({ id: "a", amount: 300, occurredAt: "2026-03-08", status: "MATCHED", current: [{ receivableId: "r1", label: "P-1", amount: 300 }] }),
+      line({ id: "b", amount: 1000, occurredAt: "2026-03-10", status: "MATCHED", loose: true }),
+    ],
+    // P-2 está no nome do cliente final (CPF fictício), criado pela torradora no portal.
+    manual: [{ paymentId: "m1", receivableId: "r2", label: "P-2", customer: "Cliente Final Exemplo", taxId: "00000000191", payers: [{ name: "Torradora Exemplo Ltda", taxId: DOC }], amount: 300, paidAt: "2026-03-09" }],
+    receivables: [rec({ id: "r1", label: "P-1", open: 700, total: 2000 })],
+  });
+  assert.deepEqual(fixes.map((f) => [f.itemId, f.kind]), [["a", "MANUAL"], ["b", "INSTALLMENT"]]);
+  // Sem o parceiro, não sugere: o CPF do cliente final não é quem pagou.
+  const none = planFixes({
+    lines: [line({ id: "a", amount: 300, status: "MATCHED", current: [{ receivableId: "r1", label: "P-1", amount: 300 }] })],
+    manual: [{ paymentId: "m1", receivableId: "r2", label: "P-2", customer: "Cliente Final Exemplo", taxId: "00000000191", amount: 300, paidAt: "2026-03-09" }],
+    receivables: [],
+  });
+  assert.equal(none.length, 0);
+});
