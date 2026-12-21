@@ -19,6 +19,7 @@ import { AuthService } from "./auth.service";
 import { SalesOrderPaymentsService } from "./sales-order-payments.service";
 import { releaseSalesCommission } from "./sales-commission";
 import { belongsToBankLine, reopenReceivable, settleReceivable } from "./group-payer-settlement";
+import { planFixes, type FixLine, type FixManual, type FixReceivable } from "./reconciliation-fixes";
 
 const normalize = (value: unknown) =>
   String(value ?? "")
@@ -168,6 +169,118 @@ export class FinanceAssistedReconciliationController {
           : "Nenhum título possui identificação forte suficiente para baixa automática.",
       candidates,
     };
+  }
+
+  /**
+   * Acertos sugeridos: pagamentos no lugar errado que o sistema já sabe
+   * consertar (Pix contado duas vezes, parcela lançada como venda sem pedido,
+   * linha solta com a baixa ainda no pedido). Só lê; cada acerto é aplicado
+   * pelo POST :id/group-payer com o corpo indicado.
+   */
+  @Get("fixes")
+  async fixes(@Req() req: Request) {
+    const actor = await this.actor(req);
+    const companyId = actor.companyId;
+    const since = new Date(Date.now() - 120 * 86_400_000);
+    const iso = (date: Date) => date.toISOString().slice(0, 10);
+    const label = (order: { code: string; orderNumber: string | null } | null | undefined, fallback: string) =>
+      order?.code ?? order?.orderNumber ?? fallback;
+
+    const manualRows = await this.db.payment.findMany({
+      where: {
+        companyId,
+        paidAt: { gte: since },
+        accountsReceivableId: { not: null },
+        OR: [
+          { idempotencyKey: { startsWith: "sales-order:manual-pix:" } },
+          { idempotencyKey: { startsWith: "storefront-payment:" } },
+        ],
+        transaction: { is: { reconciliationItem: { is: null } } },
+      },
+      include: { accountsReceivable: { include: { salesOrder: true, customer: true } } },
+      take: 200,
+    });
+    const manual: FixManual[] = manualRows.map((row) => ({
+      paymentId: row.id,
+      receivableId: row.accountsReceivableId!,
+      label: label(row.accountsReceivable?.salesOrder, "pedido"),
+      customer: row.accountsReceivable?.customer.name ?? "",
+      taxId: String(row.accountsReceivable?.customer.taxId ?? "").replace(/[^0-9A-Z]/gi, "").toUpperCase(),
+      amount: Number(row.amount),
+      paidAt: iso(row.paidAt),
+    }));
+    const manualCents = new Set(manual.map((m) => Math.round(m.amount * 100)));
+
+    const items = await this.db.reconciliationItem.findMany({
+      where: {
+        companyId,
+        direction: "IN",
+        bankTransactionId: { not: null },
+        occurredAt: { gte: since },
+        status: { not: "IGNORED" },
+      },
+      include: { bankTransaction: true, financialTransaction: true },
+      orderBy: { occurredAt: "asc" },
+      take: 1500,
+    });
+    const lines: FixLine[] = [];
+    for (const item of items) {
+      const amountCents = Math.round(Number(item.amount) * 100);
+      const ft = item.financialTransaction;
+      const loose = Boolean(ft && !ft.paymentId && ft.type === FinancialTransactionType.RECEIPT && ft.category === "Venda sem pedido no BBOS");
+      const open = item.status !== "MATCHED";
+      // Só abre o contexto (consultas extras) das linhas que podem virar acerto.
+      if (!open && !loose && !manualCents.has(amountCents)) continue;
+      let current: FixLine["current"] = [];
+      let relink: FixLine["relink"] = null;
+      try {
+        const context = await this.groupContext(item.id, companyId);
+        current = context.payments
+          .filter((payment) => payment.accountsReceivableId)
+          .map((payment) => ({
+            receivableId: payment.accountsReceivableId!,
+            label: label(payment.accountsReceivable?.salesOrder, "pedido"),
+            amount: Number(payment.amount),
+          }));
+        const back = await this.relinkCandidate(this.db, context.item, context.payments);
+        if (back) relink = { label: current[0]?.label ?? "pedido", customer: context.payments[0]?.accountsReceivable?.customer?.name ?? null };
+      } catch {
+        continue; // linha usada em conta a pagar ou lançada de outro jeito: fica para a pessoa
+      }
+      const meta = (item.bankTransaction?.rawMetadata ?? {}) as { taxId?: string };
+      lines.push({
+        id: item.id,
+        amount: Number(item.amount),
+        occurredAt: iso(item.occurredAt),
+        status: item.status,
+        taxId: String(meta.taxId ?? "").replace(/[^0-9A-Z]/gi, "").toUpperCase(),
+        counterparty: item.counterpartyName ?? item.bankTransaction?.counterparty ?? item.description,
+        current,
+        loose,
+        relink,
+      });
+    }
+
+    const receivableRows = await this.db.accountsReceivable.findMany({
+      where: { companyId, status: { notIn: [ReceivableStatus.PAID, ReceivableStatus.CANCELLED] }, openAmount: { gt: 0 } },
+      include: { customer: true, salesOrder: true },
+      take: 500,
+    });
+    const receivables: FixReceivable[] = receivableRows.map((row) => ({
+      id: row.id,
+      label: label(row.salesOrder, "título"),
+      customer: row.customer.name,
+      taxId: String(row.customer.taxId ?? "").replace(/[^0-9A-Z]/gi, "").toUpperCase(),
+      open: Number(row.openAmount),
+      total: Number(row.amount),
+      dueDate: iso(row.dueDate),
+    }));
+
+    const byId = new Map(items.map((item) => [item.id, item]));
+    return planFixes({ lines, manual, receivables }).map((fix) => {
+      const item = byId.get(fix.itemId)!;
+      return { ...fix, amount: Number(item.amount), occurredAt: item.occurredAt };
+    });
   }
 
   @Get(":id/candidates")

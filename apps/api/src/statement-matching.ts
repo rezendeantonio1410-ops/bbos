@@ -279,7 +279,16 @@ export function planStatement(
     if (plans.has(line.externalId)) continue;
     const learned = line.taxId ? ctx.learned.get(`${line.amount > 0 ? "IN" : "OUT"}:${line.taxId}`) : undefined;
     if (line.amount < 0) plans.set(line.externalId, { line, group: "EXPENSE", suggestion: suggestExpense(line, learned) });
-    else plans.set(line.externalId, { line, group: "INCOME", suggestion: suggestIncome(line, { companyTaxId: ctx.companyTaxId, ownerNames: ctx.ownerNames, learned, customers: ctx.customers }) });
+    else {
+      // Cliente com pedido em aberto, mas o Pix é maior que o que falta: não é
+      // "venda sem pedido". Fica para conferir (parcela de pedido, Pix já lançado à mão...).
+      const owed = line.taxId ? receivables.filter((r) => r.left > 0 && sameTaxId(r.taxId, line.taxId)) : [];
+      const open = Math.round(owed.reduce((sum, r) => sum + r.left, 0) * 100) / 100;
+      const suggestion: Suggestion = owed.length && cents(line.amount) > cents(open)
+        ? { category: "", sure: false, note: `Divergência: o cliente tem ${open.toFixed(2).replace(".", ",")} em aberto (${owed.map((r) => r.label.split(" · ")[0]).join(", ")}), menos que este Pix. Deixe para conferir na Conciliação.` }
+        : suggestIncome(line, { companyTaxId: ctx.companyTaxId, ownerNames: ctx.ownerNames, learned, customers: ctx.customers });
+      plans.set(line.externalId, { line, group: "INCOME", suggestion });
+    }
   }
   return lines.map((line) => plans.get(line.externalId)!);
 }
