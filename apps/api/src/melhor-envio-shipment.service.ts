@@ -575,6 +575,23 @@ export class MelhorEnvioShipmentService
     return { remote, priceCents };
   }
 
+  /**
+   * Leva o pedido da loja até "faturado" respeitando a ordem que o banco
+   * exige: pago → em preparação → faturado. O Pix pela chave CNPJ confirmado
+   * à mão fica em "pago" e não pode pular a preparação.
+   */
+  private async advanceStorefrontToInvoiced(storefrontOrderId: string) {
+    await this.database.$executeRawUnsafe(
+      `UPDATE "StorefrontOrder" SET status='PREPARING',"updatedAt"=NOW() WHERE id=$1 AND status='PAID'`,
+      storefrontOrderId,
+    );
+    return this.database.$executeRawUnsafe(
+      `UPDATE "StorefrontOrder" SET status='INVOICED',"updatedAt"=NOW()
+        WHERE id=$1 AND status IN ('PREPARING','INVOICED')`,
+      storefrontOrderId,
+    );
+  }
+
   /** Registra que a etiqueta saiu por outro valor (a diferença fica com a Bispo). */
   private async recordFreightAdjustment(shipmentId: string, quotedCents: number, actualCents: number, decision: string) {
     await this.database.$executeRawUnsafe(
@@ -623,11 +640,14 @@ export class MelhorEnvioShipmentService
       shipment.id,
       JSON.stringify({ acceptedPriceCents: accepted, acceptedBy: input.actor, acceptedAt: new Date().toISOString() }),
     );
-    if (shipment.storefrontOrderId)
+    if (shipment.storefrontOrderId) {
+      // Parado por frete: volta ao caminho normal (pago → preparação → faturado).
       await this.database.$executeRawUnsafe(
-        `UPDATE "StorefrontOrder" SET status='INVOICED',"updatedAt"=NOW() WHERE id=$1 AND status='EXCEPTION'`,
+        `UPDATE "StorefrontOrder" SET status='PAID',"updatedAt"=NOW() WHERE id=$1 AND status='EXCEPTION' AND "paidAt" IS NOT NULL`,
         shipment.storefrontOrderId,
       );
+      await this.advanceStorefrontToInvoiced(shipment.storefrontOrderId);
+    }
     return { accepted: true, acceptedCents: accepted, shipmentId: shipment.id };
   }
 
@@ -696,11 +716,7 @@ export class MelhorEnvioShipmentService
     orderId: string,
     metadata: Record<string, unknown> = {},
   ) {
-    const updated = await this.database.$executeRawUnsafe(
-      `UPDATE "StorefrontOrder" SET status='INVOICED',"updatedAt"=NOW()
-        WHERE id=$1 AND status IN ('PAID','PREPARING','INVOICED')`,
-      orderId,
-    );
+    const updated = await this.advanceStorefrontToInvoiced(orderId);
     if (!updated)
       throw new BadRequestException(
         "Pedido não encontrado ou fora da etapa de faturamento.",
@@ -1288,11 +1304,7 @@ export class MelhorEnvioShipmentService
       );
 
     if (order.storefrontOrderId) {
-      await this.database.$executeRawUnsafe(
-        `UPDATE "StorefrontOrder" SET status='INVOICED',"updatedAt"=NOW()
-          WHERE id=$1 AND status IN ('PAID','PREPARING','INVOICED')`,
-        order.storefrontOrderId,
-      );
+      await this.advanceStorefrontToInvoiced(order.storefrontOrderId);
       await this.lifecycle.record(
         order.storefrontOrderId,
         "INVOICE_AUTHORIZED",
