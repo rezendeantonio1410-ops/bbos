@@ -3,7 +3,7 @@
  * o WhatsApp do aparelho direto na conversa do cliente.
  */
 
-export type WhatsKind = "DUE_SOON" | "DUE_OVERDUE" | "DELIVERY_SOON" | "DELIVERY_LATE" | "RESTOCK" | "VISIT" | "THANKS" | "FOLLOW_UP" | "FREE";
+export type WhatsKind = "DUE_SOON" | "DUE_OVERDUE" | "DUE_OVERDUE_2" | "DELIVERY_SOON" | "DELIVERY_LATE" | "RESTOCK" | "VISIT" | "THANKS" | "FOLLOW_UP" | "FREE";
 
 export type WhatsContext = {
   seller: string;
@@ -31,6 +31,18 @@ export function friendlyDate(iso: string, today = new Date()) {
   return `${WEEKDAY[new Date(date).getUTCDay()]}, ${String(d).padStart(2, "0")}/${String(m).padStart(2, "0")}`;
 }
 
+/** "ontem", "na segunda, 30/11" (até 6 dias) ou "em 30/11". */
+function dueOn(iso: string | null | undefined, today: Date) {
+  if (!iso) return "";
+  const when = friendlyDate(iso, today);
+  if (when === "ontem" || when === "hoje") return when;
+  const [y, m, d] = iso.split("-").map(Number);
+  const local = new Date(today.getTime() - 3 * 3_600_000);
+  const days = Math.round((Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate()) - Date.UTC(y ?? 1970, (m ?? 1) - 1, d ?? 1)) / 86_400_000);
+  return days <= 6 ? `${/^(sábado|domingo)/.test(when) ? "no" : "na"} ${when}` : `em ${dueSince(iso)}`;
+}
+const dueSince = (iso: string | null | undefined) => (iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}` : "o vencimento");
+
 /** Texto da mensagem, sempre em nome do vendedor e da Bispo Coffees. */
 export function whatsMessage(kind: WhatsKind, ctx: WhatsContext, today = new Date()) {
   const hi = `Olá! Aqui é o ${ctx.seller || "time"}, da Bispo Coffees.`;
@@ -41,7 +53,9 @@ export function whatsMessage(kind: WhatsKind, ctx: WhatsContext, today = new Dat
     case "DUE_SOON":
       return `${hi} Passando para lembrar que o pagamento ${order}${value} vence ${when === "hoje" || when === "amanhã" ? when : `na ${when}`}. Qualquer dúvida, estou à disposição!`;
     case "DUE_OVERDUE":
-      return `${hi} Notei que o pagamento ${order}${value} venceu ${when === "ontem" ? "ontem" : `na ${when}`}. Consegue me confirmar a data do pagamento? Se já pagou, pode desconsiderar. Obrigado!`;
+      return `Olá, tudo bem? Aqui é o ${ctx.seller || "time"}, da Bispo Coffees. Passando para lembrar, com carinho, que o pagamento ${order}${value} venceu ${dueOn(ctx.date, today)}. Se já foi pago, por favor desconsidere esta mensagem. Se precisar, reenvio o boleto ou a chave Pix. Obrigado e um abraço!`;
+    case "DUE_OVERDUE_2":
+      return `Olá, tudo bem? Aqui é o ${ctx.seller || "time"}, da Bispo Coffees. Voltando a falar do pagamento ${order}${value} que está em aberto desde ${dueSince(ctx.date)}. Consegue me passar uma previsão de pagamento? Se ficar mais fácil, envio o Pix agora ou combinamos uma nova data. Obrigado pela parceria!`;
     case "DELIVERY_SOON":
       return `${hi} Seu pedido ${ctx.orderNumber ?? ""} está sendo preparado e a entrega está prevista para ${when === "hoje" || when === "amanhã" ? when : when ? `a ${when}` : "os próximos dias"}.`.replace("pedido  ", "pedido ");
     case "DELIVERY_LATE":
@@ -61,7 +75,8 @@ export function whatsMessage(kind: WhatsKind, ctx: WhatsContext, today = new Dat
 
 export const WHATS_LABEL: Record<WhatsKind, string> = {
   DUE_SOON: "Lembrete de vencimento",
-  DUE_OVERDUE: "Pagamento em atraso",
+  DUE_OVERDUE: "1º lembrete · gentil",
+  DUE_OVERDUE_2: "2º lembrete · pedir previsão",
   DELIVERY_SOON: "Avisar a entrega",
   DELIVERY_LATE: "Avisar que está a caminho",
   RESTOCK: "Oferecer reposição",

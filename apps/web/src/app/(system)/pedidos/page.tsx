@@ -28,6 +28,8 @@ import {
 import { Badge, Card } from "@bbos/ui";
 import { calculateSalesLineDiscount, SELLER_DISCOUNT_AUTO_PERCENT, SELLER_DISCOUNT_MAX_PERCENT, sellerDiscountDecision } from "@bbos/shared";
 import { getApiBaseUrl } from "@/lib/api-url";
+import { WhatsIcon, useWhatsApp } from "@/components/whatsapp-sheet";
+import { whatsNumber } from "@/lib/whatsapp";
 import { LineProductPicker } from "@/components/line-product-picker";
 import { OrderBillingPdfButton } from "@/components/order-billing-pdf-button";
 import { OrderBillingSend } from "@/components/order-billing-send";
@@ -149,6 +151,7 @@ type Customer = {
   id: string;
   name: string;
   segment?: string | null;
+  phone?: string | null;
   active?: boolean;
   paymentTerms?: string | null;
   creditStatus?: "NOT_ANALYZED" | "UNDER_REVIEW" | "APPROVED" | "REJECTED";
@@ -679,6 +682,43 @@ const shortOrderDate = (value: string, now = new Date()) => {
   return date.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit", ...(date.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }) });
 };
 
+// Dia do vencimento (AAAA-MM-DD). É gravado como data (meia-noite UTC), então lê em UTC.
+const dueDay = (value?: string | null) => {
+  const date = value ? new Date(value) : null;
+  return date && !Number.isNaN(date.getTime()) ? date.toISOString().slice(0, 10) : null;
+};
+
+/** Botão verde do lembrete: abre a janela com o 1º e o 2º lembrete prontos (sugere o 2º após 7 dias). */
+function RemindButton({ order, days }: { order: Order; days: number }) {
+  const open = useWhatsApp();
+  const phone = order.customer?.phone ?? null;
+  const ok = Boolean(whatsNumber(phone));
+  const second = days >= 7;
+  return (
+    <button
+      type="button"
+      disabled={!ok}
+      title={ok ? `Lembrar ${order.customer.name} pelo WhatsApp` : "Cliente sem celular cadastrado"}
+      aria-label={`Lembrar ${order.customer.name} pelo WhatsApp`}
+      onClick={(event) => {
+        event.stopPropagation();
+        open({
+          customerId: order.customer.id,
+          customerName: order.customer.name,
+          phone,
+          kinds: second ? ["DUE_OVERDUE_2", "DUE_OVERDUE"] : ["DUE_OVERDUE", "DUE_OVERDUE_2"],
+          orderNumber: order.orderNumber ?? order.code,
+          amount: amountDue(order),
+          date: dueDay(order.payment?.dueDate),
+        });
+      }}
+      className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-[#25d366] px-2.5 py-0.5 text-[12px] font-bold text-white hover:bg-[#1ebe5a] disabled:bg-stone-100 disabled:text-stone-400"
+    >
+      <WhatsIcon size={12} /> Lembrar
+    </button>
+  );
+}
+
 function PaymentCell({ order }: { order: Order }) {
   const paidAt = formatPaymentDate(order.payment?.paidAt);
   if (order.payment?.status === "PAID" && paidAt) {
@@ -689,7 +729,7 @@ function PaymentCell({ order }: { order: Order }) {
   const paidPart = partialPaid(order);
   const partial = paidPart > 0 ? <span className="mt-0.5 block whitespace-nowrap text-xs text-stone-500">pago {money.format(paidPart)} · falta <b className="text-stone-800">{money.format(amountDue(order))}</b></span> : null;
   if (due.tone === "overdue") {
-    return <span><span title="Conta a receber vencida" className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-red-50 px-2 py-0.5 font-bold text-red-700"><AlertTriangle size={12} /> {due.label}</span>{partial}</span>;
+    return <span><span className="inline-flex flex-wrap items-center gap-1.5"><span title="Conta a receber vencida" className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-red-50 px-2 py-0.5 font-bold text-red-700"><AlertTriangle size={12} /> {due.label}</span><RemindButton order={order} days={-due.days} /></span>{partial}</span>;
   }
   if (partial) return <span><span title="Conta a receber em aberto" className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-amber-50 px-2 py-0.5 font-semibold text-amber-800"><Clock3 size={12} /> {due.label}</span>{partial}</span>;
   if (due.tone === "later") return <span title="Conta a receber em aberto" className="whitespace-nowrap text-stone-500">{due.label}</span>;
