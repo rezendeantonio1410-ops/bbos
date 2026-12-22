@@ -194,7 +194,7 @@ export function SellerToday({ greeting, firstName }: { greeting: string; firstNa
             return (
               <li key={`n${i}`} className="relative rounded-2xl border border-slate-200 bg-white p-3 before:absolute before:-left-[21px] before:top-4 before:size-3 before:rounded-full before:border-[2.5px] before:border-[#0b5cab] before:bg-white">
                 <div className="flex items-start justify-between gap-2"><div><b className="text-[14.5px]">{n.customerName} · {brl(n.amount)}</b><p className="text-xs text-slate-500">{n.orderNumber ?? ""}</p></div><span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-[10.5px] font-extrabold ${meta.pill}`}>{meta.label(n)}</span></div>
-                <div className="mt-2"><WhatsButton target={target(n, [meta.whats, "FREE"], { orderNumber: n.orderNumber, amount: n.amount, date: n.date })} label={meta.cta} /></div>
+                <div className="mt-2"><WhatsButton target={target(n, meta.whats === "DUE_OVERDUE" ? (n.daysLate >= 7 ? ["DUE_OVERDUE_2", "DUE_OVERDUE", "FREE"] : ["DUE_OVERDUE", "DUE_OVERDUE_2", "FREE"]) : [meta.whats, "FREE"], { orderNumber: n.orderNumber, amount: n.amount, date: n.date })} label={meta.cta} /></div>
               </li>
             );
           })}

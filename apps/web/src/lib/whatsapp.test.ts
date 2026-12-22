@@ -35,3 +35,15 @@ test("international numbers typed with + keep their own country code", () => {
   assert.equal(whatsNumber("+55 43 99999-0001"), "5543999990001");
   assert.equal(whatsNumber("+12"), "");
 });
+
+test("lembretes de pagamento em atraso: 1º gentil e 2º pede previsão", () => {
+  const today = new Date("2026-12-22T15:00:00Z");
+  const ctx = { seller: "Ana", orderNumber: "B-2026-000001", amount: 100 };
+  assert.match(whatsMessage("DUE_OVERDUE", { ...ctx, date: "2026-12-21" }, today), /venceu ontem\. Se já foi pago, por favor desconsidere/);
+  assert.match(whatsMessage("DUE_OVERDUE", { ...ctx, date: "2026-12-19" }, today), /venceu no sábado, 19\/12\./);
+  assert.match(whatsMessage("DUE_OVERDUE", { ...ctx, date: "2026-12-17" }, today), /venceu na quinta, 17\/12\./);
+  assert.match(whatsMessage("DUE_OVERDUE", { ...ctx, date: "2026-12-07" }, today), /venceu em 07\/12\./);
+  const second = whatsMessage("DUE_OVERDUE_2", { ...ctx, date: "2026-12-07" }, today);
+  assert.match(second, /em aberto desde 07\/12\. Consegue me passar uma previsão de pagamento\?/);
+  assert.match(second, /B-2026-000001, de R\$\s100,00,/);
+});
