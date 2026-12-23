@@ -733,7 +733,7 @@ export default function InventoryPage() {
   return (
     <div className="mx-auto max-w-[1280px] space-y-3 text-[#1d2d3e]">
       <LabHeader
-        crumb="Estoque › Estoque"
+        crumb="Estoque › Visão geral"
         icon={<Warehouse size={12} />}
         title="Estoque"
         actions={

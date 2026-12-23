@@ -295,12 +295,10 @@
     display: none;
   }
 
+  /* No celular o assistente fica na lupa do topo ("Perguntar ao BBOS"):
+     o botão flutuante cobria cartões, abas e os botões das linhas. */
   .bbos-system-vnext ~ .bbos-ai-fab {
-    display: grid;
-    width: 44px;
-    height: 44px;
-    place-items: center;
-    padding: 0;
+    display: none;
   }
 
   .bbos-system-vnext ~ .bbos-ai-fab span {
