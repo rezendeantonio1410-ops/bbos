@@ -724,7 +724,7 @@ function NewMenu() {
         <Plus size={16} /> Novo
       </button>
       {open && (
-        <div role="menu" className="absolute right-0 z-50 mt-2 w-56 text-stone-900 overflow-hidden rounded-xl border border-[var(--bbos-border)] bg-white py-1 shadow-lg">
+        <div role="menu" className="absolute left-0 z-50 mt-2 w-56 max-w-[calc(100vw-2rem)] text-stone-900 sm:left-auto sm:right-0 overflow-hidden rounded-xl border border-[var(--bbos-border)] bg-white py-1 shadow-lg">
           {items.map(({ href, label, icon: Icon }) => (
             <Link key={href} role="menuitem" href={href} onClick={() => setOpen(false)} className="flex min-h-11 items-center gap-2 px-3 text-sm hover:bg-[var(--bbos-surface-subtle)]">
               <Icon size={15} /> {label}

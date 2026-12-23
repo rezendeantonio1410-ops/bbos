@@ -1033,8 +1033,18 @@ export function AppShellV2({ children, bisuEnabled = false }: { children: ReactN
           router.push(href);
         }}
         onAsk={() => {
+          // Fechar a busca tira o passo extra do histórico (history.back); se o
+          // assistente abrisse antes disso, esse "voltar" o fechava na hora.
+          let done = false;
+          const open = () => {
+            if (done) return;
+            done = true;
+            window.removeEventListener("popstate", open);
+            window.setTimeout(openAssistant, 0);
+          };
+          window.addEventListener("popstate", open);
+          window.setTimeout(open, 400);
           setCommandOpen(false);
-          openAssistant();
         }}
       />
     </div>

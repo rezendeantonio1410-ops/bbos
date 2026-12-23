@@ -168,7 +168,7 @@ export default function FinancePage() {
           }`}
         >
           {status === "ready"
-            ? "Dados reais do PostgreSQL"
+            ? "Atualizado agora"
             : status === "error"
               ? "Falha ao carregar dados financeiros"
               : "Carregando dados financeiros..."}

@@ -90,8 +90,14 @@ export function BisuFloating({ chatUrl, prompts, subtitle, greeting, screen }: {
       setOpen(true);
       void askRef.current(q);
     };
+    // "Perguntar ao BBOS" da lupa do topo também abre a BISU (no celular é o único acesso).
+    const onOpen = () => setOpen(true);
     window.addEventListener("bisu:ask", onAsk);
-    return () => window.removeEventListener("bisu:ask", onAsk);
+    window.addEventListener("bbos:open-assistant", onOpen);
+    return () => {
+      window.removeEventListener("bisu:ask", onAsk);
+      window.removeEventListener("bbos:open-assistant", onOpen);
+    };
   }, []);
 
   return (
