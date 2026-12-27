@@ -260,6 +260,32 @@ export default function ImportStatementPage() {
           <Group title="4 · Entradas sem conta a receber" hint="Não viraram venda no BBOS. Diga o que são." plans={groups.INCOME} choices={choices} onToggle={(id, on) => set(id, { on })}
             render={(p) => <CategorySelect options={preview.categories.income} value={choices[p.line.externalId]?.category ?? ""} note={p.suggestion?.note} onChange={(category) => set(p.line.externalId, { category, on: Boolean(category) })} />} />
 
+          {selected.length > 0 && (
+            <section id="aplicar-resumo" className={`${card} mt-4 scroll-mt-4 p-4`} aria-label="O que será aplicado">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <h2 className="text-base font-bold">O que será aplicado <span className="ml-1 rounded-md bg-stone-100 px-2 py-0.5 text-xs">{selected.length}</span></h2>
+                <span className="text-xs text-[var(--bbos-text-secondary)]">Confira antes de apertar “Aplicar selecionados”. Desmarque acima o que não quiser.</span>
+              </div>
+              <ul className="mt-2 divide-y divide-[var(--bbos-border)]">
+                {selected.map((p) => {
+                  const choice = choices[p.line.externalId];
+                  const detail = p.group === "SETTLE"
+                    ? `Baixa → ${p.settlement!.allocations.map((a) => a.label).join(" + ")}`
+                    : p.group === "ALREADY" ? `Já registrado → ${p.matchedPayment?.name ?? ""}`
+                    : `${p.group === "EXPENSE" ? "Despesa" : "Entrada"} · ${choice?.category || "sem categoria"}`;
+                  const warn = (p.group === "EXPENSE" || p.group === "INCOME") && !choice?.category;
+                  return (
+                    <li key={p.line.externalId} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-0.5 py-2 text-sm">
+                      <span className="min-w-0 flex-1"><b>{day(p.line.date)} · {p.line.counterparty || p.line.description}</b>
+                        <span className={`block text-xs ${warn ? "font-bold text-amber-800" : "text-[var(--bbos-text-secondary)]"}`}>{detail}</span></span>
+                      <span className={`font-bold tabular-nums ${p.line.amount > 0 ? "text-emerald-700" : ""}`}>{p.line.amount > 0 ? "+" : "−"}{brl.format(Math.abs(p.line.amount))}</span>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          )}
+
           <div className={`${card} sticky bottom-3 mt-4 flex flex-wrap items-center justify-between gap-3 p-3 pr-3 shadow-lg sm:mr-24`}>
             <div className="grid gap-1">
             {balanceOffer && (
@@ -268,7 +294,8 @@ export default function ImportStatementPage() {
                 Usar o saldo do extrato como saldo do caixa: <b>{brl.format(preview.statement.closingBalance ?? 0)}</b> em {fullDay(preview.statement.to)}
               </label>
             )}
-            <span className="text-sm"><b>{selected.length} selecionados</b>{settleTotal ? ` · baixas ${brl.format(settleTotal)}` : ""}{expenseTotal ? ` · despesas ${brl.format(expenseTotal)}` : ""}{missingCategory.length ? <span className="text-amber-800"> · {missingCategory.length} sem categoria</span> : null}</span>
+            <span className="text-sm"><b>{selected.length} selecionados</b>{settleTotal ? ` · baixas ${brl.format(settleTotal)}` : ""}{expenseTotal ? ` · despesas ${brl.format(expenseTotal)}` : ""}{missingCategory.length ? <span className="text-amber-800"> · {missingCategory.length} sem categoria</span> : null}
+              {selected.length > 0 && <button type="button" className="ml-2 text-xs font-bold text-[var(--bbos-coffee-green,#1f6b4f)] underline" onClick={() => document.getElementById("aplicar-resumo")?.scrollIntoView({ behavior: "smooth", block: "start" })}>ver quais</button>}</span>
             </div>
             <button data-bbos-write-action type="button" onClick={apply} disabled={(!selected.length && !(balanceOffer && useBalance)) || busy !== ""} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-forest-900 px-5 text-sm font-bold text-white disabled:bg-stone-200 disabled:text-stone-500">
               {busy === "applying" && <Loader2 size={15} className="animate-spin" />}{busy === "applying" ? "Aplicando…" : "Aplicar selecionados"}
