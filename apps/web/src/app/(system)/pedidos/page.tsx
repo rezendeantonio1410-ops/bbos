@@ -595,6 +595,7 @@ const statusLabel: Record<string, string> = {
   PICKING: "Separação",
   READY_TO_SHIP: "Pronto para emitir NF-e",
   INVOICED: "Faturado",
+  INVOICE_AUTHORIZED: "NF-e autorizada · expedir",
   INVOICE_REQUESTED: "Faturamento solicitado",
   INVOICE_ERROR: "Erro na NF-e",
   REEXPEDITION_READY: "Reenvio pronto",
@@ -613,6 +614,7 @@ const statusTone: Record<string, "neutral" | "success" | "warning" | "danger"> =
     IN_PRODUCTION: "warning",
     PICKING: "warning",
     READY_TO_SHIP: "success",
+    INVOICE_AUTHORIZED: "success",
     INVOICED: "success",
     INVOICE_REQUESTED: "warning",
     INVOICE_ERROR: "danger",
@@ -812,6 +814,10 @@ const displayStatus = (order: Order) => {
       (order.fiscalStatus === "ERROR" && Boolean(order.fiscalExternalId)))
   ) {
     return "INVOICE_ERROR";
+  }
+  // A NF-e já saiu, mas o pedido só muda de etapa na expedição.
+  if (order.status === "READY_TO_SHIP" && order.fiscalStatus === "AUTHORIZED") {
+    return "INVOICE_AUTHORIZED";
   }
   return order.status;
 };
@@ -6748,7 +6754,7 @@ function OrderObjectHeader({
   return (
     <div className="mt-4 overflow-hidden rounded-2xl border border-stone-200">
       <div className="flex flex-wrap items-center gap-2 border-b border-stone-200 bg-white px-4 py-2.5">
-        <Status status={status} />
+        <Status status={status === "READY_TO_SHIP" && fiscalStatus === "AUTHORIZED" ? "INVOICE_AUTHORIZED" : status} />
         <span className="text-[11.5px] text-stone-500">criado em {new Date(order.orderedAt).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" })}</span>
       </div>
       <dl className="grid grid-cols-2 border-b border-stone-200 bg-white sm:grid-cols-5">
@@ -6813,7 +6819,7 @@ function ClientOrderView({
             Preparado para {order.customer.name}
           </p>
         </div>
-        <Status status={order.status} />
+        <Status status={displayStatus(order)} />
       </div>
 
       <div className="mt-6 overflow-hidden rounded-2xl border bg-white">
