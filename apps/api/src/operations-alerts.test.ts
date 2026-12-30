@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   listingStockAlerts,
+  listingReadAlert,
   normalizeListings,
   fiscalAlert,
   interstateIcmsFromPr,
@@ -113,4 +114,11 @@ test("estoque dos anúncios do ML: avisa quase acabando e pausado", () => {
   assert.match(alerts[1]!.title, /restam 2/);
   assert.match(alerts[0]!.action!.href, /MLB2/);
   assert.deepEqual(listingStockAlerts(normalizeListings([{ code: 200, body: { id: "MLB9", title: "x", available_quantity: 30, status: "active" } }])), []);
+});
+
+test("estoque do ML: leitura que falhou vira aviso, nunca \"tudo em dia\"", () => {
+  assert.deepEqual(listingReadAlert({ listings: [], expected: 5, failure: null, checkedAt: "2026-01-01T00:00:00Z" }), []);
+  const [alert] = listingReadAlert({ listings: [], expected: 5, failure: "Mercado Livre API 401", checkedAt: "2026-01-01T00:00:00Z" });
+  assert.equal(alert!.id, "ml-stock-unread");
+  assert.match(alert!.why, /401/);
 });

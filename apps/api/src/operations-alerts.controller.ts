@@ -13,6 +13,8 @@ import {
   listingStockAlerts,
   normalizeListings,
   type MlListingStock,
+  type ListingCheck,
+  listingReadAlert,
   shippingPlan,
   sortAlerts,
   type MlShipment,
@@ -44,12 +46,16 @@ async function pool<T, R>(items: T[], limit: number, run: (item: T) => Promise<R
 export class OperationsAlertsController {
   private readonly database = prisma;
   private readonly shipmentCache = new Map<string, { at: number; data: MlShipment[] }>();
-  private readonly listingCache = new Map<string, { at: number; data: MlListingStock[] }>();
+  private readonly listingCache = new Map<string, { at: number; data: ListingCheck }>();
 
-  /** Estoque dos anúncios que já venderam (últimos 120 dias), lido do ML a cada 10 minutos. */
-  private async listingStock(companyId: string): Promise<MlListingStock[]> {
+  /**
+   * Estoque dos anúncios que já venderam (últimos 120 dias), lido do ML a cada 10 minutos.
+   * Uma falha não é guardada no cache e vira aviso, para a faixa verde nunca mentir.
+   */
+  private async listingStock(companyId: string): Promise<ListingCheck> {
     const cached = this.listingCache.get(companyId);
     if (cached && Date.now() - cached.at < 10 * 60_000) return cached.data;
+    let failure: string | null = null;
     const rows = await this.database.$queryRawUnsafe<Array<{ id: string }>>(
       `SELECT DISTINCT oi->'item'->>'id' AS id
          FROM "MarketplaceOrderInbox" moi,
@@ -57,17 +63,26 @@ export class OperationsAlertsController {
         WHERE moi."companyId"=$1 AND moi.provider='MERCADO_LIVRE' AND COALESCE(moi."orderedAt",moi."firstSeenAt")>NOW()-INTERVAL '120 days'
           AND oi->'item'->>'id' IS NOT NULL`,
       companyId,
-    ).catch(() => []);
+    ).catch((error: unknown) => {
+      failure = `banco: ${String((error as Error)?.message ?? error).slice(0, 160)}`;
+      return [] as Array<{ id: string }>;
+    });
     const ids = rows.map((r) => r.id).filter((id) => /^MLB\d+$/.test(id));
-    const data: MlListingStock[] = [];
+    const listings: MlListingStock[] = [];
     for (let i = 0; i < ids.length; i += 20) {
       const chunk = ids.slice(i, i + 20);
       const payload = await this.mercadoLivre
         .request(companyId, `/items?ids=${chunk.join(",")}&attributes=id,title,available_quantity,status,sub_status,seller_custom_field`)
-        .catch(() => null);
-      data.push(...normalizeListings(payload));
+        .catch((error: unknown) => {
+          failure = String((error as Error)?.message ?? error).slice(0, 200);
+          return null;
+        });
+      listings.push(...normalizeListings(payload));
     }
-    this.listingCache.set(companyId, { at: Date.now(), data });
+    if (!failure && ids.length && !listings.length) failure = "o Mercado Livre não devolveu nenhum anúncio";
+    const data: ListingCheck = { listings, expected: ids.length, failure, checkedAt: new Date().toISOString() };
+    if (failure) console.warn(`[operations-alerts] estoque ML não lido: ${failure}`);
+    else this.listingCache.set(companyId, { at: Date.now(), data });
     return data;
   }
 
@@ -199,12 +214,13 @@ export class OperationsAlertsController {
     const [fiscal, shipments, listings] = await Promise.all([
       this.fiscalAlerts(companyId),
       this.pendingShipments(companyId).catch(() => [] as MlShipment[]),
-      this.listingStock(companyId).catch(() => [] as MlListingStock[]),
+      this.listingStock(companyId).catch((error: unknown): ListingCheck => ({ listings: [], expected: 0, failure: String((error as Error)?.message ?? error).slice(0, 200), checkedAt: new Date().toISOString() })),
     ]);
     const plan = shippingPlan(shipments);
     return {
       generatedAt: new Date().toISOString(),
-      alerts: sortAlerts([...fiscal, ...shippingAlerts(plan), ...listingStockAlerts(listings)]),
+      alerts: sortAlerts([...fiscal, ...shippingAlerts(plan), ...listingStockAlerts(listings.listings), ...listingReadAlert(listings)]),
+      listings: { checked: listings.listings.length, expected: listings.expected, failed: Boolean(listings.failure), checkedAt: listings.checkedAt },
       shipping: plan.counts,
     };
   }

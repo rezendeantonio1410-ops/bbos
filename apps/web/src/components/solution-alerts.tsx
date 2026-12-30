@@ -27,6 +27,7 @@ const TONE: Record<Alert["tone"], { bar: string; label: string; pill: string }> 
 export function SolutionAlerts() {
   const [alerts, setAlerts] = React.useState<Alert[] | null>(null);
   const [shipping, setShipping] = React.useState<{ due: number; later: number } | null>(null);
+  const [listings, setListings] = React.useState<{ checked: number; expected: number; failed: boolean; checkedAt: string } | null>(null);
   const [open, setOpen] = React.useState<string | null>(null);
 
   React.useEffect(() => {
@@ -38,6 +39,7 @@ export function SolutionAlerts() {
           if (!data) return;
           setAlerts(Array.isArray(data.alerts) ? data.alerts : []);
           setShipping(data.shipping ?? null);
+          setListings(data.listings ?? null);
         })
         .catch(() => undefined);
     void load();
@@ -49,7 +51,7 @@ export function SolutionAlerts() {
   if (!alerts.length) {
     return (
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-[#cfe3d5] bg-[#f1f8f3] px-4 py-2.5 text-[13px] text-[#1d2d3e]">
-        <span><b className="text-[#256f3a]">✓ Tudo em dia</b> · nenhuma nota travada, nenhum envio do Mercado Livre vencendo hoje e anúncios com estoque{shipping?.later ? ` · ${shipping.later} envio(s) para os próximos dias` : ""}.</span>
+        <span><b className="text-[#256f3a]">✓ Tudo em dia</b> · nenhuma nota travada, nenhum envio do Mercado Livre vencendo hoje{listings && !listings.failed ? ` e ${listings.checked} anúncio(s) do ML com estoque, conferidos às ${new Date(listings.checkedAt).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" })}` : ""}{shipping?.later ? ` · ${shipping.later} envio(s) para os próximos dias` : ""}.</span>
         <Link href="/commerce/marketplaces/envios-de-hoje" className="text-[12.5px] font-semibold text-[#0a6ed1] hover:underline">Envios de hoje →</Link>
       </div>
     );
