@@ -282,6 +282,66 @@ export function shippingAlerts(plan: ReturnType<typeof shippingPlan>): Operation
   return alerts;
 }
 
+export type MlListingStock = { id: string; title: string; sku: string | null; quantity: number; status: string; subStatus: string[] };
+
+/** Lê a resposta do /items?ids= do Mercado Livre (só leitura). */
+export function normalizeListings(payload: any): MlListingStock[] {
+  const list = Array.isArray(payload) ? payload : [];
+  return list
+    .map((entry) => (entry?.code === 200 ? entry.body : entry?.body ?? null))
+    .filter((item) => item?.id)
+    .map((item) => ({
+      id: String(item.id),
+      title: String(item.title ?? item.id),
+      sku: item.seller_custom_field ? String(item.seller_custom_field) : null,
+      quantity: Number(item.available_quantity ?? 0),
+      status: String(item.status ?? ""),
+      subStatus: Array.isArray(item.sub_status) ? item.sub_status.map(String) : [],
+    }));
+}
+
+const listingName = (l: MlListingStock) => `${shortProduct(l.title)}${l.sku ? ` (${l.sku})` : ""}`;
+const mlListingsUrl = (ids: string[]) => `https://www.mercadolivre.com.br/anuncios/lista?search=${encodeURIComponent(ids.join(" "))}`;
+
+/**
+ * Estoque dos anúncios do ML: cada venda desconta 1; em 0 o ML pausa o anúncio.
+ * Avisa antes (3 ou menos) e quando já pausou por falta de estoque.
+ */
+export function listingStockAlerts(listings: MlListingStock[], threshold = 3): OperationAlert[] {
+  const out = listings.filter((l) => l.status === "paused" && (l.quantity <= 0 || l.subStatus.includes("out_of_stock")));
+  const low = listings.filter((l) => l.status === "active" && l.quantity > 0 && l.quantity <= threshold);
+  const steps = [
+    "Abra o anúncio no Mercado Livre (botão ao lado).",
+    "Toque em ⋮ › Modificar › Estoque.",
+    "Coloque uma quantidade alta, por exemplo 50. A Bispo torra sob encomenda; se precisar de mais tempo, use o prazo de fabricação.",
+    "Salve. O anúncio volta a vender na hora.",
+  ];
+  const alerts: OperationAlert[] = [];
+  if (out.length) {
+    alerts.push({
+      id: "ml-stock-out",
+      tone: "critical",
+      title: out.length === 1 ? `Anúncio pausado no Mercado Livre: ${listingName(out[0]!)}` : `${out.length} anúncios pausados no Mercado Livre por falta de estoque`,
+      why: `O estoque chegou a 0 com as vendas e o Mercado Livre pausou${out.length > 1 ? `: ${out.map(listingName).join(", ")}` : ""}. Enquanto estiver pausado, não vende.`,
+      solution: "Repor o estoque no anúncio (ex.: 50 unidades). Leva 1 minuto e o anúncio volta na hora.",
+      steps,
+      action: { label: "Abrir no Mercado Livre", href: mlListingsUrl(out.map((l) => l.id)) },
+    });
+  }
+  if (low.length) {
+    alerts.push({
+      id: "ml-stock-low",
+      tone: "warning",
+      title: low.length === 1 ? `${listingName(low[0]!)}: restam ${low[0]!.quantity} no Mercado Livre` : `${low.length} anúncios do Mercado Livre quase sem estoque`,
+      why: `${low.map((l) => `${listingName(l)}: ${l.quantity}`).join(" · ")}. Quando chegar a 0, o Mercado Livre pausa o anúncio.`,
+      solution: "Aumentar o estoque agora, antes de pausar (ex.: 50 unidades).",
+      steps,
+      action: { label: "Abrir no Mercado Livre", href: mlListingsUrl(low.map((l) => l.id)) },
+    });
+  }
+  return alerts;
+}
+
 /** Ordena: crítico primeiro. */
 export function sortAlerts(alerts: OperationAlert[]) {
   const weight: Record<AlertTone, number> = { critical: 0, warning: 1, info: 2 };

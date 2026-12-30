@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  listingStockAlerts,
+  normalizeListings,
   fiscalAlert,
   interstateIcmsFromPr,
   normalizeMlShipment,
@@ -94,4 +96,21 @@ test("plano do dia: vencidos, de hoje, depois e lista de separação", () => {
 
 test("sem envios pendentes, sem aviso", () => {
   assert.deepEqual(shippingAlerts(shippingPlan([])), []);
+});
+
+test("estoque dos anúncios do ML: avisa quase acabando e pausado", () => {
+  const listings = normalizeListings([
+    { code: 200, body: { id: "MLB1", title: "Café Em Grãos Especial Exemplo Caramelo 500g", available_quantity: 2, status: "active", seller_custom_field: "EX-CAR-500" } },
+    { code: 200, body: { id: "MLB2", title: "Café Em Grãos Especial Exemplo Doce 500g", available_quantity: 0, status: "paused", sub_status: ["out_of_stock"], seller_custom_field: "EX-DOC-500" } },
+    { code: 200, body: { id: "MLB3", title: "Café Exemplo Intenso", available_quantity: 40, status: "active" } },
+    { code: 404, body: { message: "not found" } },
+  ]);
+  assert.equal(listings.length, 3);
+  const alerts = listingStockAlerts(listings);
+  assert.deepEqual(alerts.map((a) => a.id), ["ml-stock-out", "ml-stock-low"]);
+  assert.equal(alerts[0]!.tone, "critical");
+  assert.match(alerts[0]!.title, /EX-DOC-500/);
+  assert.match(alerts[1]!.title, /restam 2/);
+  assert.match(alerts[0]!.action!.href, /MLB2/);
+  assert.deepEqual(listingStockAlerts(normalizeListings([{ code: 200, body: { id: "MLB9", title: "x", available_quantity: 30, status: "active" } }])), []);
 });
