@@ -49,7 +49,7 @@ export function SolutionAlerts() {
   if (!alerts.length) {
     return (
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-[#cfe3d5] bg-[#f1f8f3] px-4 py-2.5 text-[13px] text-[#1d2d3e]">
-        <span><b className="text-[#256f3a]">✓ Tudo em dia</b> · nenhuma nota travada e nenhum envio do Mercado Livre vencendo hoje{shipping?.later ? ` · ${shipping.later} envio(s) para os próximos dias` : ""}.</span>
+        <span><b className="text-[#256f3a]">✓ Tudo em dia</b> · nenhuma nota travada, nenhum envio do Mercado Livre vencendo hoje e anúncios com estoque{shipping?.later ? ` · ${shipping.later} envio(s) para os próximos dias` : ""}.</span>
         <Link href="/commerce/marketplaces/envios-de-hoje" className="text-[12.5px] font-semibold text-[#0a6ed1] hover:underline">Envios de hoje →</Link>
       </div>
     );
@@ -90,9 +90,15 @@ export function SolutionAlerts() {
             </div>
             {alert.action && (
               <div className="col-start-2 sm:col-start-auto">
-                <Link href={alert.action.href} className="inline-flex min-h-9 items-center whitespace-nowrap rounded-[7px] bg-[#0a6ed1] px-3 text-[12.5px] font-bold text-white hover:bg-[#0858a8]">
-                  {alert.action.label}
-                </Link>
+                {/^https?:/.test(alert.action.href) ? (
+                  <a href={alert.action.href} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-9 items-center whitespace-nowrap rounded-[7px] bg-[#0a6ed1] px-3 text-[12.5px] font-bold text-white hover:bg-[#0858a8]">
+                    {alert.action.label} ↗
+                  </a>
+                ) : (
+                  <Link href={alert.action.href} className="inline-flex min-h-9 items-center whitespace-nowrap rounded-[7px] bg-[#0a6ed1] px-3 text-[12.5px] font-bold text-white hover:bg-[#0858a8]">
+                    {alert.action.label}
+                  </Link>
+                )}
               </div>
             )}
           </li>

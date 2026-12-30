@@ -10,6 +10,9 @@ import {
   readableBlingError,
   saoPauloDay,
   shippingAlerts,
+  listingStockAlerts,
+  normalizeListings,
+  type MlListingStock,
   shippingPlan,
   sortAlerts,
   type MlShipment,
@@ -41,6 +44,32 @@ async function pool<T, R>(items: T[], limit: number, run: (item: T) => Promise<R
 export class OperationsAlertsController {
   private readonly database = prisma;
   private readonly shipmentCache = new Map<string, { at: number; data: MlShipment[] }>();
+  private readonly listingCache = new Map<string, { at: number; data: MlListingStock[] }>();
+
+  /** Estoque dos anúncios que já venderam (últimos 120 dias), lido do ML a cada 10 minutos. */
+  private async listingStock(companyId: string): Promise<MlListingStock[]> {
+    const cached = this.listingCache.get(companyId);
+    if (cached && Date.now() - cached.at < 10 * 60_000) return cached.data;
+    const rows = await this.database.$queryRawUnsafe<Array<{ id: string }>>(
+      `SELECT DISTINCT oi->'item'->>'id' AS id
+         FROM "MarketplaceOrderInbox" moi,
+              jsonb_array_elements(CASE WHEN jsonb_typeof(moi.payload->'order_items')='array' THEN moi.payload->'order_items' ELSE '[]'::jsonb END) oi
+        WHERE moi."companyId"=$1 AND moi.provider='MERCADO_LIVRE' AND COALESCE(moi."orderedAt",moi."firstSeenAt")>NOW()-INTERVAL '120 days'
+          AND oi->'item'->>'id' IS NOT NULL`,
+      companyId,
+    ).catch(() => []);
+    const ids = rows.map((r) => r.id).filter((id) => /^MLB\d+$/.test(id));
+    const data: MlListingStock[] = [];
+    for (let i = 0; i < ids.length; i += 20) {
+      const chunk = ids.slice(i, i + 20);
+      const payload = await this.mercadoLivre
+        .request(companyId, `/items?ids=${chunk.join(",")}&attributes=id,title,available_quantity,status,sub_status,seller_custom_field`)
+        .catch(() => null);
+      data.push(...normalizeListings(payload));
+    }
+    this.listingCache.set(companyId, { at: Date.now(), data });
+    return data;
+  }
 
   constructor(
     private readonly auth: AuthService,
@@ -167,14 +196,15 @@ export class OperationsAlertsController {
   @Header("Cache-Control", "private, no-store")
   async alerts(@Req() req: Request) {
     const { companyId } = await this.actor(req);
-    const [fiscal, shipments] = await Promise.all([
+    const [fiscal, shipments, listings] = await Promise.all([
       this.fiscalAlerts(companyId),
       this.pendingShipments(companyId).catch(() => [] as MlShipment[]),
+      this.listingStock(companyId).catch(() => [] as MlListingStock[]),
     ]);
     const plan = shippingPlan(shipments);
     return {
       generatedAt: new Date().toISOString(),
-      alerts: sortAlerts([...fiscal, ...shippingAlerts(plan)]),
+      alerts: sortAlerts([...fiscal, ...shippingAlerts(plan), ...listingStockAlerts(listings)]),
       shipping: plan.counts,
     };
   }
