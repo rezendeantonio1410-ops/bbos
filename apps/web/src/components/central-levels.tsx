@@ -642,7 +642,7 @@ function GoalChart({ period, groups, month, goal, projection, simple }: { period
         <path d={`M${pts.map((p) => `${X(p[0])},${Y(p[1])}`).join(" L")} L${X(last[0])},${Y(0)} L${X(pts[0]![0])},${Y(0)} Z`} fill="url(#cc-acc)" />
         <polyline points={pts.map((p) => `${X(p[0])},${Y(p[1])}`).join(" ")} fill="none" stroke={ESPRESSO} strokeWidth="2.2" strokeLinejoin="round" />
         <circle cx={X(last[0])} cy={Y(last[1])} r="4" fill={ESPRESSO} />
-        {simple !== null && simple > projection + 1 && <><line x1={X(last[0])} y1={Y(last[1])} x2={X(xs[1])} y2={Y(simple)} stroke="#a8a29e" strokeWidth="1.3" strokeDasharray="2 4" /><text x={X(xs[1]) - 2} y={Y(simple) - 6} textAnchor="end" fontSize="9.5" fill="#78716c">conta simples {compact(simple)}</text></>}
+        {simple !== null && simple > projection + 1 && <><line x1={X(last[0])} y1={Y(last[1])} x2={X(xs[1])} y2={Y(simple)} stroke="#a8a29e" strokeWidth="1.3" strokeDasharray="2 4" /><text x={X(xs[1]) - 2} y={Y(projection) - Y(simple) < 22 ? Y(projection) + 18 : Y(simple) - 6} textAnchor="end" fontSize="9.5" fill="#78716c">conta simples {compact(simple)}</text></>}
         <line x1={X(last[0])} y1={Y(last[1])} x2={X(xs[1])} y2={Y(projection)} stroke={VIOLET} strokeWidth="2.2" strokeDasharray="6 4" />
         <circle cx={X(xs[1])} cy={Y(projection)} r="4" fill={VIOLET} />
         <text x={X(xs[1]) - 6} y={Y(projection) - 9} textAnchor="end" fontSize="10.5" fontWeight="800" fill={VIOLET}>previsão {compact(projection)}</text>
