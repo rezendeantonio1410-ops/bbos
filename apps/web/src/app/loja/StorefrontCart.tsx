@@ -10,9 +10,9 @@ import {
   useEffect,
   useState,
 } from "react";
-import { Minus, Plus, ShoppingBag, X } from "lucide-react";
+import { MapPin, Minus, Plus, ShoppingBag, X } from "lucide-react";
 import { resolveStorefrontProduct } from "@bbos/shared";
-import { freeShippingRegion } from "@/lib/storefront-checkout-validation";
+import { freeShippingRegion, parseCepRange } from "@/lib/storefront-checkout-validation";
 import { track } from "@/lib/storefront-analytics";
 import styles from "./storefront-cart.module.css";
 import sacola from "./sacola.module.css";
@@ -207,6 +207,19 @@ export function StorefrontCartProvider({ children }: { children: ReactNode }) {
   const [items, setItems] = useState<CartItem[]>([]);
   const [visible, setVisible] = useState(false);
   const [cep, setCep] = useState("");
+  // Rua do CEP, mostrada logo abaixo do campo para o cliente conferir.
+  const [place, setPlace] = useState<{ street: string; district: string; city: string; state: string; numberNote: string } | null>(null);
+  useEffect(() => {
+    const digits = cep.replace(/\D/g, "");
+    setPlace(null);
+    if (digits.length !== 8) return;
+    const controller = new AbortController();
+    fetch(`/api/storefront/address/${digits}`, { signal: controller.signal })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((body) => body && setPlace(body))
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [cep]);
   const [quote, setQuote] = useState<Quote | null>(null);
   const [quotes, setQuotes] = useState<Quote[]>([]);
   const [error, setError] = useState("");
@@ -637,6 +650,21 @@ export function StorefrontCartProvider({ children }: { children: ReactNode }) {
                       </button>
                     </form>
                     <div aria-live="polite">
+                      {place?.city && (
+                        <p className={sacola.place}>
+                          <MapPin size={14} aria-hidden="true" />
+                          <span>
+                            <b>{place.street || "CEP da cidade"}</b>
+                            {[place.district, `${place.city}-${place.state}`].filter(Boolean).join(" · ")}
+                            {(() => {
+                              const range = parseCepRange(place.numberNote);
+                              if (!range) return null;
+                              const span = range.max === null ? `a partir do nº ${range.min}` : range.min > 0 ? `do nº ${range.min} ao ${range.max}` : `até o nº ${range.max}`;
+                              return <small>Este CEP vale {span}{range.parity === "odd" ? ", lado ímpar" : range.parity === "even" ? ", lado par" : ""}.</small>;
+                            })()}
+                          </span>
+                        </p>
+                      )}
                       {error && <p className={sacola.error}>{error}</p>}
                       {quotes.map((option) => (
                         <button

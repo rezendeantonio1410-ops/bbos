@@ -510,3 +510,30 @@
   width: 16px;
   height: 16px;
 }
+
+/* Rua do CEP, para o cliente conferir antes de pagar. */
+.place {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  margin: 10px 0 2px;
+  font-size: 13px;
+  line-height: 1.4;
+  color: #4b5552;
+}
+.place svg {
+  flex: none;
+  margin-top: 2px;
+  color: #8a5a32;
+}
+.place b {
+  display: block;
+  color: #14201d;
+  font-weight: 600;
+}
+.place small {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  color: #6b7370;
+}
