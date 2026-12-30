@@ -384,7 +384,11 @@ export function territory(customers: OpportunityCustomer[], prospects: ProspectP
   }
   if (!items.length) return null;
   items.sort((a, b) => b.rank - a.rank);
-  const top = items.slice(0, 30).map(({ rank: _rank, ...item }) => item);
+  const top: OpportunityItem[] = items.slice(0, 30).map((entry) => {
+    const item: OpportunityItem & { rank?: number } = { ...entry };
+    delete item.rank;
+    return item;
+  });
   const value = top.reduce((s, i) => s + i.value, 0);
   const cities = new Map<string, number>();
   for (const p of prospects) if (p.city) cities.set(p.city, (cities.get(p.city) ?? 0) + 1);
