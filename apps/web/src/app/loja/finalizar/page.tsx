@@ -7,6 +7,10 @@ import styles from "./checkout.module.css";
 import {
   NO_NUMBER,
   checkoutErrors,
+  numberOutsideCep,
+  parseCepRange,
+  unusualHouseNumber,
+  type CepNumberRange,
   deliverySummary,
   type CheckoutErrors,
 } from "@/lib/storefront-checkout-validation";
@@ -98,6 +102,8 @@ export default function CheckoutPage() {
   const [loadingAddress, setLoadingAddress] = useState(false);
   const [errors, setErrors] = useState<CheckoutErrors>({});
   const [genericCep, setGenericCep] = useState(false);
+  const [cepRange, setCepRange] = useState<CepNumberRange | null>(null);
+  const [numberConfirmed, setNumberConfirmed] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [message, setMessage] = useState("");
   const [paymentMethod, setPaymentMethod] = useState<"PIX" | "CARD">("PIX");
@@ -197,6 +203,7 @@ export default function CheckoutPage() {
         if (!response.ok) throw new Error(body.message);
         // Small towns share one CEP: then the street is typed by the customer.
         setGenericCep(!body.street);
+        setCepRange(parseCepRange(body.numberNote));
         setData((current) => ({
           ...current,
           street: body.street,
@@ -294,6 +301,7 @@ export default function CheckoutPage() {
   const paymentPending = order?.status === "AWAITING_PAYMENT";
   const change = (field: keyof FormData, value: string) => {
     setData((current) => ({ ...current, [field]: value }));
+    if (field === "number") setNumberConfirmed(false);
     setErrors((current) =>
       current[field] ? { ...current, [field]: undefined } : current,
     );
@@ -369,7 +377,7 @@ export default function CheckoutPage() {
     event.preventDefault();
     setMessage("");
     if (!checkout) return;
-    const found = checkoutErrors(data);
+    const found = checkoutErrors(data, { range: cepRange, numberConfirmed });
     setErrors(found);
     const first = Object.keys(found)[0];
     if (first) {
@@ -650,7 +658,26 @@ export default function CheckoutPage() {
                   <span aria-hidden="true">{noNumber ? "✓" : ""}</span>
                   Sem número
                 </button>
-                {fieldError("number")}
+                {fieldError("number") ??
+                  (numberOutsideCep(data.number, cepRange) ? (
+                    <em className={styles.fieldError}>{numberOutsideCep(data.number, cepRange)}</em>
+                  ) : null)}
+                {!noNumber && unusualHouseNumber(data.number) && !numberOutsideCep(data.number, cepRange) && (
+                  <button
+                    type="button"
+                    role="checkbox"
+                    aria-checked={numberConfirmed}
+                    className={styles.noNumber}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      setNumberConfirmed((value) => !value);
+                      setErrors((current) => ({ ...current, number: undefined }));
+                    }}
+                  >
+                    <span aria-hidden="true">{numberConfirmed ? "✓" : ""}</span>
+                    Confirmo o número {data.number}
+                  </button>
+                )}
               </label>
               <label>
                 Complemento <span className={styles.optional}>opcional</span>

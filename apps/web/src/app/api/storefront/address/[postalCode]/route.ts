@@ -27,6 +27,8 @@ export async function GET(
       city: data.localidade || "",
       state: data.uf || "",
       ibgeCityCode: data.ibge || "",
+      // Faixa de números que este CEP cobre (ex.: "de 1001/1002 ao fim").
+      numberNote: data.complemento || "",
     });
   } catch {
     return NextResponse.json(
