@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { crossSell, findOpportunities, overdueCustomers, paretoCustomers, secondOrder, shrinkingCustomers, type CustomerProduct, type OpportunityCustomer } from "./sales-opportunities";
+import { bcgMatrix, bcgOpportunity, crossSell, findOpportunities, hickOpportunity, overdueCustomers, paretoCustomers, secondOrder, shrinkingCustomers, territory, type CustomerProduct, type OpportunityCustomer, type ProductStat } from "./sales-opportunities";
 
 const today = "2026-06-30";
 const customer = (id: string, over: Partial<OpportunityCustomer>): OpportunityCustomer => ({
@@ -61,4 +61,46 @@ test("filtro por vendedor mostra só a carteira dele", () => {
   assert.equal(all.totals.customers, 2);
   assert.equal(mine.totals.customers, 1);
   assert.ok(mine.opportunities.every((o) => o.items.every((i) => i.ownerKey === "v1")));
+});
+
+test("território: prospect perto de cliente ativo, ordenado pela etapa", () => {
+  const anchor = customer("a", { lastOrder: "2026-06-20", lat: -23.31, lng: -51.16 });
+  const result = territory([anchor], [
+    { id: "p1", name: "Prospect Longe", city: "Cidade", segment: null, stage: "DEGUSTACAO", phone: null, lat: -23.5, lng: -51.5 },
+    { id: "p2", name: "Prospect Frio", city: "Cidade", segment: "Padaria", stage: "NAO_CONTATADO", phone: null, lat: -23.312, lng: -51.162 },
+    { id: "p3", name: "Prospect Quente", city: "Cidade", segment: "Café", stage: "DEGUSTACAO", phone: null, lat: -23.315, lng: -51.165 },
+  ], today)!;
+  assert.deepEqual(result.items.map((i) => i.customerId), ["p3", "p2"]);
+  assert.equal(result.items[0]!.href, "/prospeccao?id=p3");
+  assert.ok(result.items[0]!.value > result.items[1]!.value);
+});
+
+test("BCG e Hick: estrela com 3+ clientes vai para quem não compra; trio pela recompra", () => {
+  const stats: ProductStat[] = [
+    { product: "Café Estrela", revenue90: 5000, revenuePrev90: 2000, buyers: 4, repeatBuyers: 3 },
+    { product: "Café Vaca", revenue90: 4000, revenuePrev90: 5000, buyers: 5, repeatBuyers: 4 },
+    { product: "Café Novo", revenue90: 500, revenuePrev90: 0, buyers: 3, repeatBuyers: 1 },
+    { product: "Café Abacaxi", revenue90: 300, revenuePrev90: 900, buyers: 3, repeatBuyers: 0 },
+  ];
+  const matrix = bcgMatrix(stats);
+  assert.equal(matrix.find((p) => p.name === "Café Estrela")!.quadrant, "estrela");
+  assert.equal(matrix.find((p) => p.name === "Café Vaca")!.quadrant, "vaca");
+  assert.equal(matrix.find((p) => p.name === "Café Novo")!.quadrant, "interrogacao");
+  assert.equal(matrix.find((p) => p.name === "Café Abacaxi")!.quadrant, "abacaxi");
+  const customers = [customer("a", { lastOrder: "2026-06-20" }), customer("b", { lastOrder: "2026-06-20" })];
+  const products: CustomerProduct[] = [{ customerId: "a", product: "Café Estrela", orders: 2, revenue: 400, lastOrder: today }];
+  const bcg = bcgOpportunity(customers, products, stats, today)!;
+  assert.deepEqual(bcg.items.map((i) => i.customerId), ["b"]);
+  const hick = hickOpportunity(customers, stats, today, 34)!;
+  assert.equal(hick.title, "Ofereça 3 cafés, não 34");
+  assert.equal(hick.products![0]!.name, "Café Vaca");
+});
+
+test("afinidade ignora white label (offerable=false)", () => {
+  const rows: CustomerProduct[] = [];
+  for (const id of ["1", "2", "3", "4"]) {
+    rows.push({ customerId: id, product: "Café X", orders: 2, revenue: 400, lastOrder: today });
+    if (id !== "4") rows.push({ customerId: id, product: "Marca do Cliente", orders: 2, revenue: 300, lastOrder: today, offerable: false });
+  }
+  assert.equal(crossSell(["1", "2", "3", "4"].map((id) => customer(id, {})), rows), null);
 });

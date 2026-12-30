@@ -6,9 +6,11 @@ import { ChevronDown, MessageCircle, RefreshCw } from "lucide-react";
 import { getApiBaseUrl } from "@/lib/api-url";
 import { downloadCsv } from "@/components/analytics-ui";
 
-type Item = { customerId: string; name: string; city: string | null; phone: string | null; ownerKey: string; detail: string; suggestion: string; value: number };
+type Item = { customerId: string; name: string; city: string | null; phone: string | null; ownerKey: string; detail: string; suggestion: string; value: number; href?: string };
+type Quadrant = "estrela" | "vaca" | "interrogacao" | "abacaxi";
+type ProductInsight = { name: string; quadrant?: Quadrant; share: number; growth: number | null; repeat: number; buyers: number; note: string };
 type Opportunity = {
-  kind: "overdue" | "second" | "cross" | "shrinking" | "pareto";
+  kind: "overdue" | "second" | "cross" | "shrinking" | "pareto" | "territory" | "bcg" | "hick";
   title: string;
   why: string;
   method: { name: string; idea: string };
@@ -18,6 +20,7 @@ type Opportunity = {
   action: string;
   approach: string[];
   items: Item[];
+  products?: ProductInsight[];
 };
 type Payload = {
   generatedAt: string;
@@ -26,7 +29,7 @@ type Payload = {
   owners: Array<{ key: string; name: string }>;
   ownerNames: Record<string, string>;
   opportunities: Opportunity[];
-  totals: { value: number; protect: number; customersToCall: number; crossOffers: number; repeatRate: number; customers: number; biggestShare: number };
+  totals: { value: number; protect: number; customersToCall: number; crossOffers: number; prospectsNearby?: number; repeatRate: number; customers: number; biggestShare: number };
 };
 
 const brl = (v: number) => `R$ ${Math.round(v).toLocaleString("pt-BR")}`;
@@ -41,6 +44,9 @@ const WA_TEXT: Record<Opportunity["kind"], (first: string) => string> = {
   second: (n) => `Oi ${n}, tudo bem? Aqui é da Bispo Coffees. Queria saber como foi o café com vocês e com os seus clientes. Posso te ajudar com a próxima reposição?`,
   cross: (n) => `Oi ${n}, tudo bem? Aqui é da Bispo Coffees. Separei um café que combina muito com o que vocês já levam. Posso mandar um pacote para testar junto do próximo pedido?`,
   shrinking: (n) => `Oi ${n}, tudo bem? Aqui é da Bispo Coffees. Notei que os pedidos diminuíram e queria entender como posso ajudar. Tem um minutinho?`,
+  territory: (n) => `Oi ${n}, tudo bem? Aqui é da Bispo Coffees, torrefação de cafés especiais. Vou estar aí perto atendendo um cliente e queria passar para vocês provarem nossos cafés. Qual o melhor horário?`,
+  bcg: (n) => `Oi ${n}, tudo bem? Aqui é da Bispo Coffees. Tem um café nosso que está saindo muito com os nossos clientes e acho que combina com vocês. Posso mandar um pacote junto do próximo pedido?`,
+  hick: (n) => `Oi ${n}, tudo bem? Aqui é da Bispo Coffees. Separei os 3 cafés que os nossos clientes mais repetem. Posso te mandar uma sugestão rápida para a próxima reposição?`,
   pareto: (n) => `Oi ${n}, tudo bem? Aqui é da Bispo Coffees. Queria marcar uma visita rápida para ver como está tudo aí. Qual o melhor dia?`,
 };
 
@@ -69,11 +75,55 @@ function plan5w2h(o: Opportunity, ownerName: string) {
 
 const LENSES: Array<[string, string, boolean]> = [
   ["Clientes", "Ciclo de recompra (RFM) · Coorte · Participação na compra", true],
-  ["Produtos", "Afinidade (cesta de compras)", true],
+  ["Produtos", "Afinidade (cesta de compras) · Matriz BCG · Lei de Hick", true],
+  ["Território", "Raio de visita · Espaço em branco (cidades sem cliente)", true],
   ["Priorizar", "Lei de Pareto 80/20", true],
   ["Execução", "5W2H · roteiros de abordagem (SPIN, Challenger)", true],
-  ["Em breve", "Território (cidades sem cliente) · Matriz BCG · Lei de Hick · Elasticidade de preço", false],
+  ["Em breve", "Elasticidade de preço · Sazonalidade · Valor do cliente (LTV)", false],
 ];
+
+const QUADRANT: Record<Quadrant, { label: string; hint: string; cls: string }> = {
+  estrela: { label: "★ Estrela", hint: "vende bem e cresce: empurrar", cls: "border-[#256f3a] bg-[#f1f8f3]" },
+  interrogacao: { label: "? Interrogação", hint: "cresce, vende pouco: provar", cls: "border-[#0a6ed1] bg-[#f2f8fe]" },
+  vaca: { label: "● Vaca leiteira", hint: "vende bem, parou de crescer: manter", cls: "border-[#556b82] bg-[#f5f7f9]" },
+  abacaxi: { label: "▼ Abacaxi", hint: "vende pouco e cai: decidir", cls: "border-[#e76500] bg-[#fff6ee]" },
+};
+
+/** Mapa BCG (4 quadrantes) ou trio de entrada (Hick). */
+function ProductBlock({ kind, products }: { kind: Opportunity["kind"]; products: ProductInsight[] }) {
+  if (kind === "hick") {
+    return (
+      <ol className="mt-3 grid gap-2 sm:grid-cols-3">
+        {products.map((p, n) => (
+          <li key={p.name} className="rounded-[10px] border border-[#d9e1e8] bg-[#f5f7f9] p-3">
+            <p className="text-[11px] font-extrabold uppercase tracking-[.08em] text-[#556b82]">Café {n + 1}</p>
+            <p className="text-[14px] font-bold">{p.name}</p>
+            <p className="text-[12px] text-[#556b82]">{p.note}</p>
+          </li>
+        ))}
+      </ol>
+    );
+  }
+  const order: Quadrant[] = ["interrogacao", "estrela", "abacaxi", "vaca"];
+  return (
+    <div className="mt-3">
+      <div className="grid grid-cols-2 gap-2" role="table" aria-label="Matriz BCG dos cafés">
+        {order.map((q) => {
+          const list = products.filter((p) => p.quadrant === q);
+          return (
+            <div key={q} role="row" className={`min-h-[92px] rounded-[10px] border-l-4 p-2.5 ${QUADRANT[q].cls}`}>
+              <p className="text-[12.5px] font-bold">{QUADRANT[q].label} <span className="font-normal text-[#556b82]">· {QUADRANT[q].hint}</span></p>
+              {list.length ? (
+                <ul className="mt-1 space-y-0.5">{list.map((p) => <li key={p.name} className="text-[12px]"><b>{p.name}</b> <span className="text-[#556b82]">{p.note}</span></li>)}</ul>
+              ) : <p className="mt-1 text-[12px] text-[#556b82]">nenhum café aqui</p>}
+            </div>
+          );
+        })}
+      </div>
+      <p className="mt-1 text-[11.5px] text-[#556b82]">Em cima: crescendo (ou novo). Embaixo: caindo. Direita: vende acima da mediana. Últimos 90 dias vs. 90 anteriores; fora white label e cafés com marca de cliente.</p>
+    </div>
+  );
+}
 
 /** Aba Oportunidades: o BBOS passa os dados por métodos consagrados e mostra onde está a venda. */
 export function SalesOpportunities({ compact = false }: { compact?: boolean }) {
@@ -153,17 +203,18 @@ export function SalesOpportunities({ compact = false }: { compact?: boolean }) {
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <h3 className="text-[16px] font-bold">{o.title}</h3>
-                      <p className={`text-right text-[19px] font-extrabold ${tone.value}`}>{o.valueLabel}<span className="block text-[10.5px] font-semibold text-[#556b82]">estimativa</span></p>
+                      <p className={`text-right text-[19px] font-extrabold ${tone.value}`}>{o.valueLabel}{o.value > 0 && <span className="block text-[10.5px] font-semibold text-[#556b82]">estimativa</span>}</p>
                     </div>
                     <p className="max-w-[780px] text-[13.5px] leading-relaxed">{o.why}</p>
                     <div className="mt-2 flex flex-wrap items-center gap-2 text-[12.5px] text-[#556b82]">
                       <span className={`rounded-full px-2 py-0.5 text-[11.5px] font-extrabold ${tone.cls}`}>{tone.label}</span>
                       <span>🔎 Descoberto por: <b className="text-[#1d2d3e]">{o.method.name}</b> · {o.method.idea}</span>
                     </div>
+                    {o.products && o.products.length > 0 && <ProductBlock kind={o.kind} products={o.products} />}
                     <div className="mt-3 flex flex-wrap gap-2">
-                      <button type="button" aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : o.kind)} className="inline-flex items-center gap-1 rounded-[8px] bg-[#0a6ed1] px-3 py-1.5 text-[12.5px] font-bold text-white">
+                      {o.items.length > 0 && <button type="button" aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : o.kind)} className="inline-flex items-center gap-1 rounded-[8px] bg-[#0a6ed1] px-3 py-1.5 text-[12.5px] font-bold text-white">
                         {o.action}: ver {o.items.length} cliente(s) <ChevronDown size={14} className={isOpen ? "rotate-180" : ""} />
-                      </button>
+                      </button>}
                       <button type="button" onClick={() => void copy(o)} className="rounded-[8px] border border-[#d9e1e8] px-3 py-1.5 text-[12.5px] font-bold">{copied === o.kind ? "✓ Plano copiado" : "Copiar plano 5W2H"}</button>
                     </div>
                     {isOpen && (
@@ -174,12 +225,12 @@ export function SalesOpportunities({ compact = false }: { compact?: boolean }) {
                             return (
                               <li key={i.customerId} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5">
                                 <div className="min-w-0">
-                                  <Link href={`/clientes?cliente=${i.customerId}`} className="text-[13.5px] font-semibold hover:text-[#0a6ed1]">{i.name}</Link>
+                                  <Link href={i.href ?? `/clientes?cliente=${i.customerId}`} className="text-[13.5px] font-semibold hover:text-[#0a6ed1]">{i.name}</Link>
                                   <p className="text-[12px] text-[#556b82]">{[i.city, data.scope === "company" && !data.owner ? data.ownerNames[i.ownerKey] : null, i.detail].filter(Boolean).join(" · ")}</p>
                                   <p className="text-[12px] font-semibold text-[#256f3a]">→ {i.suggestion}</p>
                                 </div>
                                 <div className="flex items-center gap-2">
-                                  <span className="text-[13px] font-bold">{brl(i.value)}</span>
+                                  {i.value > 0 && <span className="text-[13px] font-bold">{brl(i.value)}</span>}
                                   {wa && <a href={wa} target="_blank" rel="noopener noreferrer" aria-label={`WhatsApp para ${i.name}`} className="grid h-8 w-8 place-items-center rounded-full bg-[#e9f4ec] text-[#256f3a]"><MessageCircle size={15} /></a>}
                                 </div>
                               </li>

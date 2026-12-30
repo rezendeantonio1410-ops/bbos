@@ -7,6 +7,9 @@
  * - Afinidade de produtos    → "quem compra X também compra Y" (cesta de compras)
  * - Ticket caindo            → cliente que continua comprando, mas menos (participação na compra dele)
  * - Lei de Pareto (80/20)    → os poucos clientes que fazem a maior parte da receita
+ * - Território                → prospects a poucos minutos dos clientes que já compram
+ * - Matriz BCG                → cafés estrela, vaca leiteira, interrogação e abacaxi
+ * - Lei de Hick               → menos opções, decisão mais rápida: o trio de entrada
  */
 
 export type OpportunityCustomer = {
@@ -21,11 +24,19 @@ export type OpportunityCustomer = {
   revenue: number; // total histórico
   revenueYear: number; // últimos 365 dias
   lastTotals: number[]; // valor dos pedidos, do mais recente para o mais antigo (até 8)
+  lat?: number | null;
+  lng?: number | null;
 };
 
-export type CustomerProduct = { customerId: string; product: string; orders: number; revenue: number; lastOrder: string };
+export type ProspectPoint = { id: string; name: string; city: string | null; segment: string | null; stage: string; phone: string | null; lat: number; lng: number };
+export type ProductStat = { product: string; revenue90: number; revenuePrev90: number; buyers: number; repeatBuyers: number };
+export type BcgQuadrant = "estrela" | "vaca" | "interrogacao" | "abacaxi";
+export type ProductInsight = { name: string; quadrant?: BcgQuadrant; share: number; growth: number | null; repeat: number; buyers: number; note: string };
 
-export type OpportunityKind = "overdue" | "second" | "cross" | "shrinking" | "pareto";
+/** offerable=false: white label ou café feito para um cliente (não se oferece a outros). */
+export type CustomerProduct = { customerId: string; product: string; orders: number; revenue: number; lastOrder: string; offerable?: boolean };
+
+export type OpportunityKind = "overdue" | "second" | "cross" | "shrinking" | "pareto" | "territory" | "bcg" | "hick";
 
 export type OpportunityItem = {
   customerId: string;
@@ -36,6 +47,7 @@ export type OpportunityItem = {
   detail: string;
   suggestion: string;
   value: number;
+  href?: string;
 };
 
 export type Opportunity = {
@@ -49,6 +61,7 @@ export type Opportunity = {
   action: string;
   approach: string[];
   items: OpportunityItem[];
+  products?: ProductInsight[];
 };
 
 const DAY = 86_400_000;
@@ -83,6 +96,24 @@ const APPROACH: Record<OpportunityKind, string[]> = {
     "Descubra o motivo: preço, prazo, embalagem, mix ou movimento da loja. Cada um tem uma resposta diferente.",
     "Proponha uma condição para o volume antigo (frete, prazo ou preço por kg na faixa maior).",
   ],
+  territory: [
+    "Encaixe o prospect na rota do cliente que você já visita: custo quase zero de deslocamento.",
+    "Use o cliente vizinho como referência: \"Atendemos o X aqui perto há meses.\" (prova social local).",
+    "Leve uma amostra pronta para degustação. Café se vende na xícara.",
+    "Registre a visita no Prospecção para o próximo passo não se perder.",
+  ],
+  bcg: [
+    "Estrela é o café que cresce e já vende bem: é o que mais fácil entra em cliente novo.",
+    "Ofereça a Estrela para quem ainda não compra, como complemento do pedido de sempre.",
+    "Vaca leiteira sustenta o caixa: não deixe faltar e mantenha o preço.",
+    "Interrogação precisa de prova (degustação); abacaxi, de decisão: rever preço, embalagem ou tirar do catálogo.",
+  ],
+  hick: [
+    "Lei de Hick: quanto mais opções, mais demora e mais indecisão. Para cliente novo, mostre 3 cafés, não o catálogo inteiro.",
+    "Apresente o trio de entrada com uma frase de sabor cada (ex.: doce, frutado, intenso).",
+    "Pergunte qual perfil os clientes dele pedem e indique 1 do trio. Decisão guiada fecha mais rápido.",
+    "O resto do catálogo entra depois, quando ele já confia na Bispo.",
+  ],
   pareto: [
     "Estes são os clientes que sustentam a empresa. Eles nunca podem se sentir \"mais um\".",
     "Visita presencial todo mês, prioridade na torra e um contato direto para resolver qualquer coisa.",
@@ -95,6 +126,9 @@ export type OpportunityInput = {
   customers: OpportunityCustomer[];
   products: CustomerProduct[];
   today: string;
+  prospects?: ProspectPoint[];
+  productStats?: ProductStat[];
+  catalogSize?: number;
 };
 
 /** Ciclo de recompra: passou de 1,5× o intervalo médio dele, mas ainda não está perdido (até 150 dias). */
@@ -174,7 +208,8 @@ export function secondOrder(customers: OpportunityCustomer[], products: Customer
 }
 
 /** Afinidade: regra X → Y com confiança ≥ 50% e pelo menos 3 clientes comprando os dois. */
-export function crossSell(customers: OpportunityCustomer[], products: CustomerProduct[]): Opportunity | null {
+export function crossSell(customers: OpportunityCustomer[], allProducts: CustomerProduct[]): Opportunity | null {
+  const products = allProducts.filter((p) => p.offerable !== false);
   const byCustomer = new Map<string, Map<string, CustomerProduct>>();
   for (const row of products) {
     if (!byCustomer.has(row.customerId)) byCustomer.set(row.customerId, new Map());
@@ -312,6 +347,178 @@ export function paretoCustomers(customers: OpportunityCustomer[], today: string)
   return { opportunity, total, topCount: top.length, activeCount: active.length, biggestShare };
 }
 
+const STAGE: Record<string, { chance: number; label: string; next: string }> = {
+  DEGUSTACAO: { chance: 0.35, label: "já degustou", next: "Fechar o primeiro pedido" },
+  VISITADO: { chance: 0.2, label: "já visitado", next: "Levar amostra e marcar degustação" },
+  CONTATADO: { chance: 0.12, label: "já contatado", next: "Agendar visita com degustação" },
+  NAO_CONTATADO: { chance: 0.06, label: "ainda sem contato", next: "Passar junto da visita ao cliente vizinho" },
+};
+
+/** Território: prospects a até `radiusKm` de um cliente ativo (mesma rota). Valor = 1º pedido médio × chance pela etapa. */
+export function territory(customers: OpportunityCustomer[], prospects: ProspectPoint[], today: string, radiusKm = 2): Opportunity | null {
+  const anchors = customers.filter((c) => c.lat != null && c.lng != null && daysBetween(c.lastOrder, today) <= 180);
+  if (!anchors.length || !prospects.length) return null;
+  const firsts = customers.map((c) => c.lastTotals[c.lastTotals.length - 1] ?? 0).filter((v) => v > 0);
+  const firstTicket = firsts.length ? [...firsts].sort((a, b) => a - b)[Math.floor(firsts.length / 2)]! : 500;
+  const items: Array<OpportunityItem & { rank: number }> = [];
+  for (const p of prospects) {
+    let best: { c: OpportunityCustomer; km: number } | null = null;
+    for (const c of anchors) {
+      const km = haversine(p.lat, p.lng, Number(c.lat), Number(c.lng));
+      if (km <= radiusKm && (!best || km < best.km)) best = { c, km };
+    }
+    if (!best) continue;
+    const stage = STAGE[p.stage] ?? STAGE.NAO_CONTATADO!;
+    items.push({
+      customerId: p.id,
+      name: p.name,
+      city: p.city,
+      phone: p.phone,
+      ownerKey: best.c.ownerKey,
+      detail: `${p.segment ? `${p.segment} · ` : ""}${stage.label} · a ${best.km.toLocaleString("pt-BR", { maximumFractionDigits: 1 })} km de ${best.c.name}`,
+      suggestion: stage.next,
+      value: round(firstTicket * stage.chance),
+      href: `/prospeccao?id=${encodeURIComponent(p.id)}`,
+      rank: stage.chance * 10 - best.km,
+    });
+  }
+  if (!items.length) return null;
+  items.sort((a, b) => b.rank - a.rank);
+  const top: OpportunityItem[] = items.slice(0, 30).map((entry) => {
+    const item: OpportunityItem & { rank?: number } = { ...entry };
+    delete item.rank;
+    return item;
+  });
+  const value = top.reduce((s, i) => s + i.value, 0);
+  const cities = new Map<string, number>();
+  for (const p of prospects) if (p.city) cities.set(p.city, (cities.get(p.city) ?? 0) + 1);
+  const covered = new Set(customers.map((c) => c.city).filter(Boolean));
+  const blank = [...cities].filter(([city, n]) => n >= 10 && !covered.has(city)).sort((a, b) => b[1] - a[1]).slice(0, 3);
+  return {
+    kind: "territory",
+    title: `${items.length} prospect(s) a menos de ${radiusKm} km de quem já compra`,
+    why: `Dá para visitar junto da rota que já existe, sem custo extra de deslocamento.${blank.length ? ` Espaço em branco: ${blank.map(([city, n]) => `${city} (${n} prospects, nenhum cliente)`).join(", ")}.` : ""}`,
+    method: { name: "Território · raio de visita", idea: "vender perto de onde já se vende: rota mais curta, prova social do vizinho" },
+    chance: "média",
+    value,
+    valueLabel: brl(value),
+    action: "Encaixar na rota",
+    approach: APPROACH.territory,
+    items: top,
+  };
+}
+
+function haversine(lat1: number, lng1: number, lat2: number, lng2: number) {
+  const rad = (d: number) => (d * Math.PI) / 180;
+  const h = Math.sin(rad(lat2 - lat1) / 2) ** 2 + Math.cos(rad(lat1)) * Math.cos(rad(lat2)) * Math.sin(rad(lng2 - lng1) / 2) ** 2;
+  return 2 * 6371 * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+
+/** Matriz BCG dos cafés: participação (últimos 90 dias) × crescimento (vs. 90 dias anteriores). */
+export function bcgMatrix(stats: ProductStat[]): ProductInsight[] {
+  const live = stats.filter((s) => s.revenue90 > 0);
+  const total = live.reduce((s, p) => s + p.revenue90, 0);
+  if (!total) return [];
+  const shares = live.map((p) => p.revenue90 / total).sort((a, b) => a - b);
+  const median = shares[Math.floor(shares.length / 2)] ?? 0;
+  return live
+    .map((p) => {
+      const share = p.revenue90 / total;
+      const growth = p.revenuePrev90 > 0 ? p.revenue90 / p.revenuePrev90 - 1 : null; // null = café novo
+      const growing = growth === null || growth >= 0.1;
+      const big = share >= median;
+      const quadrant: BcgQuadrant = big ? (growing ? "estrela" : "vaca") : growing ? "interrogacao" : "abacaxi";
+      const repeat = p.buyers ? p.repeatBuyers / p.buyers : 0;
+      const note = `${Math.round(share * 100)}% da venda · ${growth === null ? "novo" : `${growth >= 0 ? "+" : ""}${Math.round(growth * 100)}%`} · ${p.buyers} cliente(s)`;
+      return { name: p.product, quadrant, share, growth, repeat, buyers: p.buyers, note };
+    })
+    .sort((a, b) => b.share - a.share);
+}
+
+/** BCG → venda: oferecer as Estrelas para os clientes ativos que ainda não compram nenhuma. */
+export function bcgOpportunity(customers: OpportunityCustomer[], products: CustomerProduct[], stats: ProductStat[], today: string): Opportunity | null {
+  const matrix = bcgMatrix(stats);
+  // Só indica Estrela que já provou com vários clientes (3 ou mais).
+  const stars = matrix.filter((p) => p.quadrant === "estrela" && p.buyers >= 3).slice(0, 2);
+  if (!matrix.length || !stars.length) return null;
+  const starNames = new Set(stars.map((s) => s.name));
+  const bought = new Map<string, Set<string>>();
+  for (const row of products) {
+    if (!bought.has(row.customerId)) bought.set(row.customerId, new Set());
+    bought.get(row.customerId)!.add(row.product);
+  }
+  const lineValue = (name: string) => {
+    const rows = products.filter((p) => p.product === name && p.orders > 0);
+    return rows.length ? avg(rows.map((r) => r.revenue / r.orders)) : 0;
+  };
+  const starValue = avg(stars.map((s) => lineValue(s.name)));
+  const items = customers
+    .filter((c) => daysBetween(c.lastOrder, today) <= 120)
+    .filter((c) => ![...(bought.get(c.customerId) ?? [])].some((p) => starNames.has(p)))
+    .map((c) => ({
+      customerId: c.customerId,
+      name: c.name,
+      city: c.city,
+      phone: c.phone,
+      ownerKey: c.ownerKey,
+      detail: `compra ativo, ainda não leva ${stars.map((s) => s.name).join(" nem ")}`,
+      suggestion: `Oferecer ${stars[0]!.name} como complemento`,
+      value: round(starValue * 0.3),
+    }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  const value = items.reduce((s, i) => s + i.value, 0);
+  return {
+    kind: "bcg",
+    title: items.length ? `Leve as Estrelas para ${items.length} cliente(s) que ainda não compram` : "Matriz BCG dos cafés",
+    why: `Estrelas agora: ${stars.map((s) => s.name).join(" e ")} (vendem bem e crescem). São os cafés que entram mais fácil em cliente novo.`,
+    method: { name: "Matriz BCG", idea: "participação × crescimento: onde investir esforço de venda em cada café" },
+    chance: "média",
+    value,
+    valueLabel: items.length ? brl(value) : "mapa dos cafés",
+    action: "Oferecer a Estrela",
+    approach: APPROACH.bcg,
+    items,
+    products: matrix.slice(0, 16),
+  };
+}
+
+/** Lei de Hick: o trio de entrada (cafés com mais recompra) para clientes novos (até 2 pedidos, ativos). */
+export function hickOpportunity(customers: OpportunityCustomer[], stats: ProductStat[], today: string, catalogSize: number): Opportunity | null {
+  const ranked = stats
+    .filter((p) => p.buyers >= 3)
+    .map((p) => ({ p, repeat: p.repeatBuyers / p.buyers }))
+    .sort((a, b) => b.repeat - a.repeat || b.p.revenue90 - a.p.revenue90)
+    .slice(0, 3);
+  if (ranked.length < 2) return null;
+  const trio = ranked.map(({ p, repeat }) => ({ name: p.product, share: 0, growth: null, repeat, buyers: p.buyers, note: `${Math.round(repeat * 100)}% de quem prova volta a comprar · ${p.buyers} cliente(s)` }));
+  const names = trio.map((t) => t.name).join(", ");
+  const items = customers
+    .filter((c) => c.orders <= 2 && daysBetween(c.lastOrder, today) <= 120)
+    .map((c) => ({
+      customerId: c.customerId,
+      name: c.name,
+      city: c.city,
+      phone: c.phone,
+      ownerKey: c.ownerKey,
+      detail: `${c.orders} pedido(s) · cliente em formação`,
+      suggestion: `Apresentar só o trio: ${names}`,
+      value: 0,
+    }));
+  return {
+    kind: "hick",
+    title: `Ofereça ${trio.length} cafés, não ${catalogSize}`,
+    why: `O trio de entrada são os cafés com mais recompra: ${names}. Menos opções, decisão mais rápida e cliente que volta.`,
+    method: { name: "Lei de Hick", idea: "o tempo de decisão cresce com o número de opções: escolha guiada vende mais" },
+    chance: "média",
+    value: 0,
+    valueLabel: `trio de entrada`,
+    action: "Usar com clientes novos",
+    approach: APPROACH.hick,
+    items,
+    products: trio,
+  };
+}
+
 /** Produto mais comprado de cada cliente (para o "pedido de sempre"). */
 export function favoriteProducts(products: CustomerProduct[]) {
   const best = new Map<string, CustomerProduct>();
@@ -323,7 +530,7 @@ export function favoriteProducts(products: CustomerProduct[]) {
 }
 
 /** Junta todas as lentes. `ownerKey` filtra a carteira de um vendedor (ou "direct"). */
-export function findOpportunities({ customers, products, today }: OpportunityInput, ownerKey?: string | null) {
+export function findOpportunities({ customers, products, today, prospects = [], productStats = [], catalogSize = 0 }: OpportunityInput, ownerKey?: string | null) {
   const mine = ownerKey ? customers.filter((c) => c.ownerKey === ownerKey) : customers;
   const ids = new Set(mine.map((c) => c.customerId));
   const myProducts = products.filter((p) => ids.has(p.customerId));
@@ -341,10 +548,14 @@ export function findOpportunities({ customers, products, today }: OpportunityInp
     secondOrder(mine, myProducts, today),
     crossMine && crossMine.items.length ? crossMine : null,
     shrinkingCustomers(mine, today),
+    territory(mine, prospects, today),
+    bcgOpportunity(mine, myProducts, productStats, today),
   ].filter((o): o is Opportunity => Boolean(o));
   list.sort((a, b) => b.value - a.value);
+  const hick = hickOpportunity(mine, productStats, today, catalogSize || productStats.length);
+  if (hick) list.push(hick);
   if (pareto.opportunity) list.push(pareto.opportunity);
-  const sales = list.filter((o) => o.kind !== "pareto");
+  const sales = list.filter((o) => o.kind !== "pareto" && o.kind !== "hick");
   const callIds = new Set(sales.filter((o) => o.kind === "overdue" || o.kind === "second").flatMap((o) => o.items.map((i) => i.customerId)));
   return {
     opportunities: list,
@@ -353,6 +564,7 @@ export function findOpportunities({ customers, products, today }: OpportunityInp
       protect: pareto.opportunity?.value ?? 0,
       customersToCall: callIds.size,
       crossOffers: crossMine?.items.length ?? 0,
+      prospectsNearby: list.find((o) => o.kind === "territory")?.items.length ?? 0,
       repeatRate: mine.length ? mine.filter((c) => c.orders >= 2).length / mine.length : 0,
       customers: mine.length,
       biggestShare: pareto.biggestShare,
