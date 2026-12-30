@@ -342,6 +342,27 @@ export function listingStockAlerts(listings: MlListingStock[], threshold = 3): O
   return alerts;
 }
 
+export type ListingCheck = { listings: MlListingStock[]; expected: number; failure: string | null; checkedAt: string };
+
+/** Quando não deu para ler o estoque do ML, avisa em vez de dizer "tudo em dia". */
+export function listingReadAlert(check: ListingCheck): OperationAlert[] {
+  if (!check.failure) return [];
+  return [{
+    id: "ml-stock-unread",
+    tone: "info",
+    title: "Não consegui conferir o estoque dos anúncios do Mercado Livre agora",
+    why: `A leitura falhou (${check.failure}). Por isso não dá para garantir que os anúncios têm estoque.`,
+    solution: "Confira os anúncios direto no Mercado Livre. O BBOS tenta de novo sozinho a cada 5 minutos.",
+    steps: [
+      "Abra a lista de anúncios no Mercado Livre (botão ao lado).",
+      "Veja se algum está \"Inativo · Não há mais unidades à venda\".",
+      "Se estiver, toque em ⋮ › Modificar › Estoque e coloque, por exemplo, 50.",
+      "Se este aviso continuar por mais de 1 hora, a conexão do ML pode ter caído: reconecte em Marketplaces.",
+    ],
+    action: { label: "Abrir no Mercado Livre", href: "https://www.mercadolivre.com.br/anuncios/lista" },
+  }];
+}
+
 /** Ordena: crítico primeiro. */
 export function sortAlerts(alerts: OperationAlert[]) {
   const weight: Record<AlertTone, number> = { critical: 0, warning: 1, info: 2 };
