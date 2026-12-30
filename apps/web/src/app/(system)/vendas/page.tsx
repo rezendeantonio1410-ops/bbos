@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import type { SalesSummaryData } from "@bbos/shared";
 import { AnalyticsHero, Band, ExportButton, HeroTabs, KpiCards, Panel, PanelLink, PERIOD_OPTIONS, Skeleton, downloadCsv, periodNoun, periodTag, type PanelPeriod } from "@/components/analytics-ui";
@@ -49,6 +50,7 @@ export default function VendasPage() {
       <AnalyticsHero title="Desempenho de vendas" question="Onde e para quem vendemos?" photo="/brand/story/bispo-parana-mundo.jpeg" position="center 45%">
         <HeroTabs label="Período" options={PERIOD_OPTIONS} value={period} onChange={setPeriod} />
         <ExportButton onClick={exportRows} />
+        <Link href="/vendas/relatorio" className="inline-flex min-h-10 items-center gap-1.5 whitespace-nowrap rounded-[12px] bg-white px-4 text-[14px] font-semibold text-[#1d2d3e] shadow-sm hover:bg-white/90">Por vendedor e metas →</Link>
       </AnalyticsHero>
 
       {error && <p role="alert" className="mt-3 rounded-[14px] bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}

@@ -26,6 +26,7 @@ import { BankStatementImportController } from "./bank-statement-import.controlle
 import { RecurringExpenseController } from "./recurring-expense.controller";
 import { DirectShipmentController } from "./direct-shipment.controller";
 import { CommandCenterController } from "./command-center.controller";
+import { SalesReportController } from "./sales-report.controller";
 import { OperationsAlertsController } from "./operations-alerts.controller";
 import { SellerPortfolioController } from "./seller-portfolio.controller";
 import { FieldController } from "./field.controller";
@@ -160,6 +161,7 @@ import { BillingEmailService } from "./billing-email.service";
     DirectShipmentController,
     CommandCenterController,
     OperationsAlertsController,
+    SalesReportController,
     SellerPortfolioController,
     FieldController,
     BusinessIntelligenceController,

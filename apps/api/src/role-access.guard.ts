@@ -98,6 +98,8 @@ export const CONTROLLER_ROLE_POLICY: Readonly<
   DirectShipmentController: CORE,
   // Central de comando v6: leitura para a equipe; meta do mês só liderança.
   CommandCenterController: CORE,
+  // Relatório de vendas por vendedor e canal (liderança).
+  SalesReportController: LEADERSHIP,
   // Avisos com solução (Central) e Envios de hoje do Mercado Livre.
   OperationsAlertsController: ["ADMIN", "EXECUTIVE", "INDUSTRIAL", "FINANCE", "MARKETPLACE_OPERATOR"],
   BusinessIntelligenceController: LEADERSHIP,
@@ -293,6 +295,9 @@ const HANDLER_ROLE_POLICY: Readonly<
     portfolio: ["ADMIN", "EXECUTIVE", "SALES"],
     goals: LEADERSHIP,
     saveGoal: LEADERSHIP,
+  },
+  SalesReportController: {
+    report: LEADERSHIP,
   },
   OperationsAlertsController: {
     alerts: CORE_WITHOUT_SALES,
