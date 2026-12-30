@@ -278,14 +278,6 @@ export const bbosNavigation: BbosNavGroup[] = [
         keywords: ["mercado livre", "marketplace", "anuncio", "repasse"],
       },
       {
-        href: "/commerce/marketplaces/envios-de-hoje",
-        label: "Envios de hoje",
-        description: "Etiquetas e lista de separação do Mercado Livre",
-        icon: PackageCheck,
-        roles: MARKETPLACE,
-        keywords: ["etiqueta", "envio", "despachar", "separacao", "agencia", "termica"],
-      },
-      {
         href: "/commerce/midia",
         label: "Biblioteca da marca",
         description: "Fundadores, provas, origem e vitrines",

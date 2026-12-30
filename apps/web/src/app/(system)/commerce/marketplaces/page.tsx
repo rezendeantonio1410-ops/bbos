@@ -241,6 +241,12 @@ export default function MarketplacesPage() {
           </p>
         </div>
         <div className="flex flex-wrap gap-3">
+          <Link
+            href="/commerce/marketplaces/envios-de-hoje"
+            className="inline-flex items-center gap-2 rounded-xl bg-[#0a6ed1] px-4 py-3 text-xs font-bold text-white"
+          >
+            <Boxes size={14} /> Envios de hoje
+          </Link>
           {connected ? (
             <button
               onClick={() => void sync()}
