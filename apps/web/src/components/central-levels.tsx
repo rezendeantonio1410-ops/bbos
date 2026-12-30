@@ -1,5 +1,6 @@
 "use client";
 
+import { SolutionAlerts } from "./solution-alerts";
 import { PlanCard } from "@/components/plan-chart";
 import * as React from "react";
 import Link from "next/link";
@@ -137,6 +138,7 @@ export function CentralLevels(props: {
       </header>
 
       <CashStrip cash={props.cash} />
+      <SolutionAlerts />
 
       {canSeeBi && show("E") && (
         <Band icon="E" color="#2d7a4c" name="Estratégico" question="Como está a empresa no mês?" when="mês e ano" live>

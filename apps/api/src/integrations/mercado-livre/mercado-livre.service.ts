@@ -290,6 +290,19 @@ export class MercadoLivreService {
     throw new Error("Mercado Livre indisponível após novas tentativas.");
   }
 
+  /** GET que devolve arquivo (etiquetas em PDF ou ZPL). */
+  async requestBinary(companyId: string, path: string) {
+    const token = await this.accessToken(companyId);
+    const response = await fetch(`${API_BASE}${path}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!response.ok) {
+      const detail = await response.text().catch(() => "");
+      throw new Error(`Mercado Livre API ${response.status}: ${detail.slice(0, 300)}`);
+    }
+    return Buffer.from(await response.arrayBuffer());
+  }
+
   async ensureChannel(companyId: string, externalAccountId?: string | null) {
     const channel = await this.database.salesChannel.upsert({
       where: { companyId_code: { companyId, code: "MERCADO_LIVRE" } },
