@@ -68,7 +68,46 @@ export function validHouseNumber(number: string) {
   return /^\d{1,6}[A-Z]?(?:[-\s]?[A-Z0-9]{1,4})?$/.test(value);
 }
 
-export function checkoutErrors(fields: CheckoutFields): CheckoutErrors {
+/** Numbers a CEP covers, read from the Correios note ("de 1001/1002 ao fim", "até 999 - lado ímpar"). */
+export type CepNumberRange = { min: number; max: number | null; parity: "odd" | "even" | null };
+
+export function parseCepRange(note: string | null | undefined): CepNumberRange | null {
+  const text = String(note ?? "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  if (!text) return null;
+  const parity = /lado impar/.test(text) ? "odd" : /lado par/.test(text) ? "even" : null;
+  const pair = (raw: string) => raw.split("/").map(Number).filter(Number.isFinite);
+  const from = text.match(/\bde\s+(\d+(?:\/\d+)?)/);
+  const to = text.match(/\b(?:a|ate)\s+(\d+(?:\/\d+)?)/);
+  if (!from && !to) return parity ? { min: 0, max: null, parity } : null;
+  const min = from ? Math.min(...pair(from[1]!)) : 0;
+  const max = to && !/ao fim/.test(text) ? Math.max(...pair(to[1]!)) : null;
+  return { min, max, parity };
+}
+
+/** Message when the house number is outside what the CEP covers; null when fine. */
+export function numberOutsideCep(number: string, range: CepNumberRange | null | undefined): string | null {
+  const value = Number(number.trim().match(/^\d+/)?.[0]);
+  if (!range || !Number.isFinite(value) || number.trim().toUpperCase() === NO_NUMBER) return null;
+  const span = range.max === null ? `a partir do ${range.min}` : range.min > 0 ? `do ${range.min} ao ${range.max}` : `até o ${range.max}`;
+  const side = range.parity === "odd" ? " (lado ímpar)" : range.parity === "even" ? " (lado par)" : "";
+  const outside =
+    value < range.min ||
+    (range.max !== null && value > range.max) ||
+    (range.parity === "odd" && value % 2 === 0) ||
+    (range.parity === "even" && value % 2 === 1);
+  return outside ? `Este CEP vale para os números ${span}${side} desta rua. Confira o número ou o CEP.` : null;
+}
+
+/** Five-digit house numbers are rare in cities: ask the customer to confirm. */
+export function unusualHouseNumber(number: string) {
+  const value = Number(number.trim().match(/^\d+/)?.[0]);
+  return Number.isFinite(value) && value >= 10000;
+}
+
+export function checkoutErrors(
+  fields: CheckoutFields,
+  context: { range?: CepNumberRange | null; numberConfirmed?: boolean } = {},
+): CheckoutErrors {
   const errors: CheckoutErrors = {};
   if (!validFullName(fields.name)) errors.name = "Escreva nome e sobrenome de quem recebe.";
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(fields.email.trim())) errors.email = "Confira o e-mail.";
@@ -78,6 +117,12 @@ export function checkoutErrors(fields: CheckoutFields): CheckoutErrors {
   if (fields.street.trim().length < 3) errors.street = "Informe a rua.";
   if (!fields.number.trim()) errors.number = "Informe o número ou marque “Sem número”.";
   else if (!validHouseNumber(fields.number)) errors.number = "Use só o número da casa (ex.: 120 ou 120A). Apartamento vai no complemento.";
+  else {
+    const outside = numberOutsideCep(fields.number, context.range);
+    if (outside) errors.number = outside;
+    else if (unusualHouseNumber(fields.number) && !context.numberConfirmed)
+      errors.number = `O número ${fields.number.trim()} é incomum. Confira e marque “Confirmo o número” se estiver certo.`;
+  }
   if (fields.district.trim().length < 2) errors.district = "Informe o bairro.";
   if (fields.city.trim().length < 2) errors.city = "Informe a cidade.";
   if (!UF.has(fields.state.trim().toUpperCase())) errors.state = "UF inválida.";
