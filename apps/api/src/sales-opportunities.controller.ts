@@ -2,7 +2,8 @@ import { Controller, Get, Header, Query, Req, UnauthorizedException } from "@nes
 import { prisma } from "@bbos/database";
 import type { Request } from "express";
 import { AuthService } from "./auth.service";
-import { NOT_INTERNAL } from "./bi-data";
+import { NOT_INTERNAL, loadCostContext, loadSaleItems } from "./bi-data";
+import { marginBreakdown } from "./business-intelligence";
 import { salesPortfolioPartnerId } from "./sales-portfolio";
 import { OWNER_SQL } from "./sales-report.controller";
 import { OWNER_DIRECT } from "./sales-report";
@@ -36,7 +37,8 @@ export class SalesOpportunitiesController {
     const owner = own ?? (String(ownerRaw ?? "").trim() || null);
     const companyId = actor.companyId;
 
-    const [customers, products, partners, prospects, productStats, catalog] = await Promise.all([
+    const yearAgo = new Date(Date.now() - 365 * 86_400_000);
+    const [customers, products, partners, prospects, productStats, catalog, margins] = await Promise.all([
       this.database.$queryRawUnsafe<Array<OpportunityCustomer>>(
         `SELECT o."customerId",MIN(c.name) AS name,MIN(c.city) AS city,MIN(COALESCE(c.phone,'')) AS phone,MIN(${OWNER_SQL}) AS "ownerKey",
                 COUNT(*)::int AS orders,MIN(${spDay('o."orderedAt"')}) AS "firstOrder",MAX(${spDay('o."orderedAt"')}) AS "lastOrder",
@@ -52,9 +54,10 @@ export class SalesOpportunitiesController {
       this.database.$queryRawUnsafe<Array<CustomerProduct>>(
         `SELECT o."customerId",COALESCE(p.name,i."productName") AS product,COUNT(DISTINCT o.id)::int AS orders,
                 SUM(i."totalAmount")::float AS revenue,MAX(${spDay('o."orderedAt"')}) AS "lastOrder",
-                BOOL_AND(${OFFERABLE}) AS offerable
+                BOOL_AND(${OFFERABLE}) AS offerable,MIN(COALESCE(bp.name,p.name,i."productName")) AS coffee
            FROM "SalesOrder" o JOIN "SalesOrderItem" i ON i."salesOrderId"=o.id
            LEFT JOIN "ProductVariant" v ON v.id=i."productVariantId" LEFT JOIN "Product" p ON p.id=v."productId"
+           LEFT JOIN "Product" bp ON bp.id=COALESCE(p."baseCoffeeProductId",p.id)
           WHERE ${ORDER_FILTER} AND o."orderedAt">NOW()-INTERVAL '365 days'
           GROUP BY 1,2`,
         companyId,
@@ -74,11 +77,13 @@ export class SalesOpportunitiesController {
       // BCG e Hick: venda de cada café em 90 dias, 90 dias anteriores, clientes e clientes que voltaram.
       this.database.$queryRawUnsafe<Array<ProductStat>>(
         `WITH lines AS (
-           SELECT COALESCE(p.name,i."productName") AS product,o."customerId",o.id AS "orderId",o."orderedAt",i."totalAmount"
+           SELECT COALESCE(p.name,i."productName") AS product,COALESCE(bp.name,p.name,i."productName") AS coffee,
+                  o."customerId",o.id AS "orderId",o."orderedAt",i."totalAmount"
              FROM "SalesOrder" o JOIN "SalesOrderItem" i ON i."salesOrderId"=o.id
              LEFT JOIN "ProductVariant" v ON v.id=i."productVariantId" LEFT JOIN "Product" p ON p.id=v."productId"
+             LEFT JOIN "Product" bp ON bp.id=COALESCE(p."baseCoffeeProductId",p.id)
             WHERE ${ORDER_FILTER} AND o."orderedAt">NOW()-INTERVAL '365 days' AND ${OFFERABLE})
-         SELECT product,
+         SELECT product,MIN(coffee) AS coffee,
                 COALESCE(SUM("totalAmount") FILTER (WHERE "orderedAt">NOW()-INTERVAL '90 days'),0)::float AS "revenue90",
                 COALESCE(SUM("totalAmount") FILTER (WHERE "orderedAt"<=NOW()-INTERVAL '90 days' AND "orderedAt">NOW()-INTERVAL '180 days'),0)::float AS "revenuePrev90",
                 COUNT(DISTINCT "customerId")::int AS buyers,
@@ -91,6 +96,17 @@ export class SalesOpportunitiesController {
           WHERE l."companyId"=$1 AND v.active AND p.active`,
         companyId,
       ).catch(() => [{ n: 0 }]),
+      // Margem de cada café nos últimos 180 dias: mesma regra de custo da aba Margem.
+      Promise.all([
+        loadCostContext(this.database, companyId, yearAgo),
+        loadSaleItems(this.database, companyId, new Date(Date.now() - 180 * 86_400_000), new Date()),
+      ])
+        .then(([ctx, items]) => {
+          const result: Record<string, number> = {};
+          for (const c of marginBreakdown(items, ctx.costs, ctx.packagingPerUnit).byCoffee) if (c.marginPercent !== null) result[c.name] = c.marginPercent;
+          return result;
+        })
+        .catch(() => ({}) as Record<string, number>),
     ]);
 
     const clean = customers.map((c) => ({
@@ -110,6 +126,7 @@ export class SalesOpportunitiesController {
         prospects: prospects.map((p) => ({ ...p, lat: Number(p.lat), lng: Number(p.lng) })),
         productStats: productStats.map((p) => ({ ...p, revenue90: Number(p.revenue90), revenuePrev90: Number(p.revenuePrev90) })),
         catalogSize: Number(catalog[0]?.n ?? 0),
+        margins,
       },
       owner,
     );
