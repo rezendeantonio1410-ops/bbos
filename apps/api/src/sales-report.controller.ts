@@ -24,7 +24,7 @@ const spDay = (column: string) => `to_char((${column} AT TIME ZONE 'UTC') AT TIM
 const todaySp = () => new Date(Date.now() - 3 * 3_600_000).toISOString().slice(0, 10);
 
 /** Dono da venda: loja online, vendedor/distribuidor (criou o pedido ou tem o cliente na carteira) ou venda direta. */
-const OWNER_SQL = `CASE
+export const OWNER_SQL = `CASE
   WHEN COALESCE(o."orderNumber",'') LIKE 'WEB-%' THEN '${OWNER_WEB}'
   ELSE COALESCE(
     (SELECT p.id FROM "StorefrontPartner" p WHERE p.id=o."createdByStorefrontPartnerId" AND p."isSalesPartner"=true),

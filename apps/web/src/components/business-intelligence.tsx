@@ -5,6 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { AnalyticsHero, HeroTabs, card, cardLabel } from "@/components/analytics-ui";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { AlertTriangle, CheckCircle2, Flame, MessageCircle, Pencil, RefreshCw, Users, Wheat } from "lucide-react";
+import { SalesOpportunities } from "@/components/sales-opportunities";
 import { BiPerformance } from "./bi-performance";
 import { BiPlan } from "@/components/bi-plan";
 import { PlanningAssistant } from "@/components/planning-assistant";
@@ -164,12 +165,13 @@ function CostEditor({ material, onSaved }: { material: Material; onSaved: () => 
   );
 }
 
-type Tab = "performance" | "resultado" | "plano" | "assistente" | "leitura" | "margem" | "clientes" | "materia" | "vendas" | "caixa" | "operacao";
-const TABS: Array<[Tab, string]> = [["performance", "Performance"], ["resultado", "Resultado projetado"], ["plano", "Plano e metas"], ["assistente", "Assistente de planejamento"], ["leitura", "Leitura"], ["margem", "Margem"], ["clientes", "Clientes"], ["materia", "Matéria-prima"], ["vendas", "Vendas"], ["caixa", "Caixa"], ["operacao", "Operação"]];
+type Tab = "oportunidades" | "performance" | "resultado" | "plano" | "assistente" | "leitura" | "margem" | "clientes" | "materia" | "vendas" | "caixa" | "operacao";
+const TABS: Array<[Tab, string]> = [["oportunidades", "Oportunidades"], ["performance", "Performance"], ["resultado", "Resultado projetado"], ["plano", "Plano e metas"], ["assistente", "Assistente de planejamento"], ["leitura", "Leitura"], ["margem", "Margem"], ["clientes", "Clientes"], ["materia", "Matéria-prima"], ["vendas", "Vendas"], ["caixa", "Caixa"], ["operacao", "Operação"]];
 const OVERVIEW_TABS: Tab[] = ["margem", "clientes", "materia"];
 const TAB_LABEL = Object.fromEntries(TABS.map(([key, label]) => [key, key === "assistente" ? "Assistente" : label])) as Record<Tab, string>;
-/** As 11 abas em 4 grupos (padrão SAP: no máximo uma linha de navegação). */
+/** As 12 abas em 5 grupos (padrão SAP: no máximo uma linha de navegação). */
 const TAB_GROUPS: Array<[string, Tab[]]> = [
+  ["Vender", ["oportunidades"]],
   ["Resultado", ["performance", "resultado", "margem"]],
   ["Planejamento", ["plano", "assistente"]],
   ["Mercado", ["clientes", "vendas", "leitura"]],
@@ -178,7 +180,7 @@ const TAB_GROUPS: Array<[string, Tab[]]> = [
 
 export function BusinessIntelligence() {
   const [days, setDays] = useState(90);
-  const [tab, setTab] = useState<Tab>("performance");
+  const [tab, setTab] = useState<Tab>("oportunidades");
   // Segue o ?aba= também quando o link é aberto com a página já aberta (menu ou botões internos).
   const wanted = useSearchParams()?.get("aba") ?? null;
   useEffect(() => {
@@ -215,7 +217,7 @@ export function BusinessIntelligence() {
   return (
     <div className="mx-auto max-w-[1280px]">
       <AnalyticsHero title="Inteligência" question="O que deu resultado, o que segurou e o que vem pela frente?" photo="/brand/story/parana-solo-basalto.webp" position="center 70%">
-        {!(tab === "leitura" || tab === "performance" || tab === "plano" || tab === "assistente" || tab === "resultado") && (
+        {!(tab === "oportunidades" || tab === "leitura" || tab === "performance" || tab === "plano" || tab === "assistente" || tab === "resultado") && (
           <HeroTabs label="Período" options={[{ value: 30, label: "30 dias" }, { value: 90, label: "90 dias" }, { value: 365, label: "Ano" }]} value={days} onChange={setDays} />
         )}
       </AnalyticsHero>
@@ -231,6 +233,7 @@ export function BusinessIntelligence() {
         ))}
       </nav>
 
+      {tab === "oportunidades" && <SalesOpportunities />}
       {tab === "performance" && <BiPerformance />}
       {tab === "plano" && <BiPlan />}
       {tab === "resultado" && <PlanningAssistant focus="result" />}

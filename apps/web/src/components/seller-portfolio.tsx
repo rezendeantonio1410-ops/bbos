@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
+import { SalesOpportunities } from "@/components/sales-opportunities";
 import { ChevronDown, ClipboardCheck, MessageCircle, Plus, Sparkles, Target, UsersRound } from "lucide-react";
 import { getApiBaseUrl } from "@/lib/api-url";
 
@@ -175,6 +176,12 @@ export function SellerHome({ greeting, firstName }: { greeting: string; firstNam
           {tasks[1] && <p className="mt-3 text-[13px] text-stone-500">Depois: {tasks[1].title}</p>}
         </section>
       )}
+
+      <section id="oportunidades" aria-labelledby="oportunidades-title" className={card}>
+        <h2 id="oportunidades-title" className="text-[19px] font-bold">Oportunidades com método</h2>
+        <p className="text-sm text-stone-500">O BBOS estudou sua carteira: quem chamar, o que oferecer e como abordar.</p>
+        <SalesOpportunities compact />
+      </section>
 
       <section id="carteira" aria-labelledby="carteira-title" className="space-y-2">
         <div className="flex flex-wrap items-end justify-between gap-2 px-1">

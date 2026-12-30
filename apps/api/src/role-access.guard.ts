@@ -100,6 +100,8 @@ export const CONTROLLER_ROLE_POLICY: Readonly<
   CommandCenterController: CORE,
   // Relatório de vendas por vendedor e canal (liderança).
   SalesReportController: LEADERSHIP,
+  // Oportunidades de venda: a liderança vê tudo; o vendedor vê só a carteira dele.
+  SalesOpportunitiesController: ["ADMIN", "EXECUTIVE", "SALES"],
   // Avisos com solução (Central) e Envios de hoje do Mercado Livre.
   OperationsAlertsController: ["ADMIN", "EXECUTIVE", "INDUSTRIAL", "FINANCE", "MARKETPLACE_OPERATOR"],
   BusinessIntelligenceController: LEADERSHIP,
@@ -298,6 +300,9 @@ const HANDLER_ROLE_POLICY: Readonly<
   },
   SalesReportController: {
     report: LEADERSHIP,
+  },
+  SalesOpportunitiesController: {
+    list: ["ADMIN", "EXECUTIVE", "SALES"],
   },
   OperationsAlertsController: {
     alerts: CORE_WITHOUT_SALES,
