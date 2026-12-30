@@ -26,6 +26,7 @@ const TONE: Record<Alert["tone"], { bar: string; label: string; pill: string }> 
  */
 export function SolutionAlerts() {
   const [alerts, setAlerts] = React.useState<Alert[] | null>(null);
+  const [shipping, setShipping] = React.useState<{ due: number; later: number } | null>(null);
   const [open, setOpen] = React.useState<string | null>(null);
 
   React.useEffect(() => {
@@ -33,14 +34,26 @@ export function SolutionAlerts() {
     const load = () =>
       fetch(`${getApiBaseUrl()}/operations/alerts`, { credentials: "include", cache: "no-store", signal: controller.signal })
         .then((response) => (response.ok ? response.json() : null))
-        .then((data) => setAlerts(Array.isArray(data?.alerts) ? data.alerts : []))
+        .then((data) => {
+          if (!data) return;
+          setAlerts(Array.isArray(data.alerts) ? data.alerts : []);
+          setShipping(data.shipping ?? null);
+        })
         .catch(() => undefined);
     void load();
     const timer = window.setInterval(load, 5 * 60_000);
     return () => { controller.abort(); window.clearInterval(timer); };
   }, []);
 
-  if (!alerts?.length) return null;
+  if (!alerts) return null;
+  if (!alerts.length) {
+    return (
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-[#cfe3d5] bg-[#f1f8f3] px-4 py-2.5 text-[13px] text-[#1d2d3e]">
+        <span><b className="text-[#256f3a]">✓ Tudo em dia</b> · nenhuma nota travada e nenhum envio do Mercado Livre vencendo hoje{shipping?.later ? ` · ${shipping.later} envio(s) para os próximos dias` : ""}.</span>
+        <Link href="/commerce/marketplaces/envios-de-hoje" className="text-[12.5px] font-semibold text-[#0a6ed1] hover:underline">Envios de hoje →</Link>
+      </div>
+    );
+  }
   const counts = alerts.reduce<Record<string, number>>((acc, a) => ({ ...acc, [a.tone]: (acc[a.tone] ?? 0) + 1 }), {});
 
   return (
