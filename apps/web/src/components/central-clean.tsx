@@ -26,7 +26,7 @@ import type { CenterTask } from "./command-center-v4";
 import type { TodayTask } from "./command-center-today";
 
 export type CleanSale = { id: string; code: string; at: string; amount: number; channel: string; item?: string | null; ship?: ShipState | null };
-export type CleanToday = { total: number; orders: number; feed: CleanSale[]; byChannel?: Array<{ channel: string; amount: number; orders: number }>; shipping?: { toShip: number; late: number } };
+export type CleanToday = { total: number; orders: number; feed: CleanSale[]; byChannel?: Array<{ channel: string; amount: number; orders: number }>; shipping?: { toShip: number; late: number; bbos?: number } };
 type GroupsResponse = { since: string; days: DayGroups[]; month: { key: string; total: number; orders: number; previousTotal: number; groups: Array<{ name: string; revenue: number; orders: number }> } };
 
 const brl = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });

@@ -106,7 +106,12 @@ export function CentralLevels(props: {
       .catch(() => setGroups(null));
   }, [canSeeBi]);
   const show = (l: Level) => level === "all" || level === l;
-  const stations = journeyStations({ ...props.journey, toShip: props.today?.shipping?.toShip ?? 0 });
+  // Fila online (Mercado Livre e loja) vem do mesmo cartão "Vendas online · para despachar".
+  const [onlineShip, setOnlineShip] = React.useState<{ count: number; late: number } | null>(null);
+  const shipping = props.today?.shipping;
+  const stations = journeyStations(onlineShip && shipping?.bbos !== undefined
+    ? { ...props.journey, toShip: shipping.bbos, online: onlineShip.count, onlineLate: onlineShip.late }
+    : { ...props.journey, toShip: shipping?.toShip ?? 0 });
   const levels: Array<[Level, string]> = canSeeBi ? [["all", "Tudo"], ["E", "Estratégico"], ["T", "Tático"], ["O", "Operacional"]] : [["all", "Tudo"], ["T", "Tático"], ["O", "Operacional"]];
 
   return (
@@ -167,7 +172,7 @@ export function CentralLevels(props: {
             <TodaySales today={props.today} partner={photos.partner} reference={groups ? dayReference(groups.days, todayIsoSp()) : null} />
           </div>
           <CashToday cash={props.cash} />
-          <OnlineShip />
+          <OnlineShip onCount={setOnlineShip} />
           <Journey stations={stations} />
         </Band>
       )}
@@ -182,7 +187,7 @@ type ShipItem = { id: string; channel: string; number: string; hours: number; it
  * Vendas online (Mercado Livre e loja do site): cartão exclusivo com o que
  * falta despachar, aviso piscando e atualização a cada minuto.
  */
-function OnlineShip() {
+function OnlineShip({ onCount }: { onCount?: (value: { count: number; late: number }) => void }) {
   const [queue, setQueue] = React.useState<ShipItem[] | null>(null);
   const [month, setMonth] = React.useState<{ orders: number; gross: number } | null>(null);
   React.useEffect(() => {
@@ -199,9 +204,10 @@ function OnlineShip() {
     const timer = window.setInterval(() => { if (document.visibilityState === "visible") void load(); }, 60_000);
     return () => { controller.abort(); window.clearInterval(timer); };
   }, []);
-  if (!queue) return null;
-  const ship = queue.filter((q) => q.level !== "check");
+  const ship = (queue ?? []).filter((q) => q.level !== "check");
   const late = ship.filter((q) => q.level === "late").length;
+  React.useEffect(() => { if (queue) onCount?.({ count: ship.length, late }); }, [queue, ship.length, late, onCount]);
+  if (!queue) return null;
   const ml = ship.filter((q) => q.channel === "Mercado Livre").length;
   const age = (h: number) => (h < 24 ? `há ${h} h` : `há ${Math.floor(h / 24)} d`);
   return (
