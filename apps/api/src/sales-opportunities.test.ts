@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { bcgMatrix, bcgOpportunity, crossSell, findOpportunities, hickOpportunity, overdueCustomers, paretoCustomers, secondOrder, shrinkingCustomers, territory, type CustomerProduct, type OpportunityCustomer, type ProductStat } from "./sales-opportunities";
+import { bcgMatrix, bcgOpportunity, crossSell, findOpportunities, hickOpportunity, marginMix, overdueCustomers, paretoCustomers, secondOrder, shrinkingCustomers, territory, type CustomerProduct, type OpportunityCustomer, type ProductStat } from "./sales-opportunities";
 
 const today = "2026-06-30";
 const customer = (id: string, over: Partial<OpportunityCustomer>): OpportunityCustomer => ({
@@ -103,4 +103,21 @@ test("afinidade ignora white label (offerable=false)", () => {
     if (id !== "4") rows.push({ customerId: id, product: "Marca do Cliente", orders: 2, revenue: 300, lastOrder: today, offerable: false });
   }
   assert.equal(crossSell(["1", "2", "3", "4"].map((id) => customer(id, {})), rows), null);
+});
+
+test("trio de entrada puxa a maior margem e a troca por mais margem calcula o lucro a mais", () => {
+  const stats: ProductStat[] = [
+    { product: "Café Recompra", revenue90: 5000, revenuePrev90: 4000, buyers: 6, repeatBuyers: 5 },
+    { product: "Café Margem", revenue90: 2000, revenuePrev90: 1000, buyers: 4, repeatBuyers: 2 },
+    { product: "Café Médio", revenue90: 3000, revenuePrev90: 2000, buyers: 5, repeatBuyers: 2 },
+  ];
+  const margins = { "Café Recompra": 40, "Café Margem": 65, "Café Médio": 55 };
+  const customers = [customer("a", { lastOrder: "2026-06-20", orders: 4 })];
+  const hick = hickOpportunity(customers, stats, today, 34, margins)!;
+  assert.deepEqual(hick.products!.map((p) => p.name), ["Café Margem", "Café Médio", "Café Recompra"]);
+  const products: CustomerProduct[] = [{ customerId: "a", product: "Café Recompra", orders: 2, revenue: 1000, lastOrder: today }];
+  const mix = marginMix(customers, products, stats, today, margins)!;
+  assert.equal(mix.items.length, 1);
+  assert.equal(mix.items[0]!.value, 125); // R$ 500 por pedido × (65% − 40%)
+  assert.match(mix.items[0]!.suggestion, /Café Margem/);
 });

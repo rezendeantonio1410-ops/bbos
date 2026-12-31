@@ -8,9 +8,9 @@ import { downloadCsv } from "@/components/analytics-ui";
 
 type Item = { customerId: string; name: string; city: string | null; phone: string | null; ownerKey: string; detail: string; suggestion: string; value: number; href?: string };
 type Quadrant = "estrela" | "vaca" | "interrogacao" | "abacaxi";
-type ProductInsight = { name: string; quadrant?: Quadrant; share: number; growth: number | null; repeat: number; buyers: number; note: string };
+type ProductInsight = { name: string; quadrant?: Quadrant; share: number; growth: number | null; repeat: number; buyers: number; margin: number | null; note: string };
 type Opportunity = {
-  kind: "overdue" | "second" | "cross" | "shrinking" | "pareto" | "territory" | "bcg" | "hick";
+  kind: "overdue" | "second" | "cross" | "shrinking" | "pareto" | "territory" | "bcg" | "hick" | "margin";
   title: string;
   why: string;
   method: { name: string; idea: string };
@@ -29,7 +29,7 @@ type Payload = {
   owners: Array<{ key: string; name: string }>;
   ownerNames: Record<string, string>;
   opportunities: Opportunity[];
-  totals: { value: number; protect: number; customersToCall: number; crossOffers: number; prospectsNearby?: number; repeatRate: number; customers: number; biggestShare: number };
+  totals: { value: number; protect: number; marginGain?: number; customersToCall: number; crossOffers: number; prospectsNearby?: number; repeatRate: number; customers: number; biggestShare: number };
 };
 
 const brl = (v: number) => `R$ ${Math.round(v).toLocaleString("pt-BR")}`;
@@ -46,6 +46,7 @@ const WA_TEXT: Record<Opportunity["kind"], (first: string) => string> = {
   shrinking: (n) => `Oi ${n}, tudo bem? Aqui é da Bispo Coffees. Notei que os pedidos diminuíram e queria entender como posso ajudar. Tem um minutinho?`,
   territory: (n) => `Oi ${n}, tudo bem? Aqui é da Bispo Coffees, torrefação de cafés especiais. Vou estar aí perto atendendo um cliente e queria passar para vocês provarem nossos cafés. Qual o melhor horário?`,
   bcg: (n) => `Oi ${n}, tudo bem? Aqui é da Bispo Coffees. Tem um café nosso que está saindo muito com os nossos clientes e acho que combina com vocês. Posso mandar um pacote junto do próximo pedido?`,
+  margin: (n) => `Oi ${n}, tudo bem? Aqui é da Bispo Coffees. Separei um café nosso que tem feito muito sucesso e acho que os seus clientes vão gostar. Posso mandar uma amostra junto do próximo pedido?`,
   hick: (n) => `Oi ${n}, tudo bem? Aqui é da Bispo Coffees. Separei os 3 cafés que os nossos clientes mais repetem. Posso te mandar uma sugestão rápida para a próxima reposição?`,
   pareto: (n) => `Oi ${n}, tudo bem? Aqui é da Bispo Coffees. Queria marcar uma visita rápida para ver como está tudo aí. Qual o melhor dia?`,
 };
@@ -75,7 +76,7 @@ function plan5w2h(o: Opportunity, ownerName: string) {
 
 const LENSES: Array<[string, string, boolean]> = [
   ["Clientes", "Ciclo de recompra (RFM) · Coorte · Participação na compra", true],
-  ["Produtos", "Afinidade (cesta de compras) · Matriz BCG · Lei de Hick", true],
+  ["Produtos", "Afinidade (cesta de compras) · Matriz BCG · Lei de Hick + margem · Mix de margem", true],
   ["Território", "Raio de visita · Espaço em branco (cidades sem cliente)", true],
   ["Priorizar", "Lei de Pareto 80/20", true],
   ["Execução", "5W2H · roteiros de abordagem (SPIN, Challenger)", true],
@@ -183,7 +184,7 @@ export function SalesOpportunities({ compact = false }: { compact?: boolean }) {
           <div className="sm:col-span-1 sm:border-r sm:border-[#d9e1e8] sm:pr-4">
             <p className="text-[12px] text-[#556b82]">Vendas possíveis agora</p>
             <p className="text-[28px] font-bold leading-tight">≈ {short(data.totals.value)}</p>
-            <p className="text-[12px] text-[#556b82]">{data.totals.protect > 0 ? `+ ${short(data.totals.protect)}/ano a proteger` : "estimativa"}</p>
+            <p className="text-[12px] text-[#556b82]">{[data.totals.marginGain ? `+ ${short(data.totals.marginGain)} de lucro trocando o mix` : null, data.totals.protect > 0 ? `${short(data.totals.protect)}/ano a proteger` : null].filter(Boolean).join(" · ") || "estimativa"}</p>
           </div>
           <div className="sm:border-r sm:border-[#d9e1e8] sm:pr-4"><p className="text-[12px] text-[#556b82]">Clientes para chamar</p><p className="text-[28px] font-bold leading-tight">{data.totals.customersToCall}</p><p className="text-[12px] text-[#556b82]">atrasados + 1ª compra</p></div>
           <div className="sm:border-r sm:border-[#d9e1e8] sm:pr-4"><p className="text-[12px] text-[#556b82]">Ofertas certeiras</p><p className="text-[28px] font-bold leading-tight">{data.totals.crossOffers}</p><p className="text-[12px] text-[#556b82]">venda cruzada</p></div>

@@ -29,14 +29,17 @@ export type OpportunityCustomer = {
 };
 
 export type ProspectPoint = { id: string; name: string; city: string | null; segment: string | null; stage: string; phone: string | null; lat: number; lng: number };
-export type ProductStat = { product: string; revenue90: number; revenuePrev90: number; buyers: number; repeatBuyers: number };
+/** coffee = café base (mesmo nome da aba Margem), para achar a margem. */
+export type ProductStat = { product: string; coffee?: string | null; revenue90: number; revenuePrev90: number; buyers: number; repeatBuyers: number };
+/** Margem bruta (%) de cada café base, regra da aba Margem. */
+export type Margins = Record<string, number>;
 export type BcgQuadrant = "estrela" | "vaca" | "interrogacao" | "abacaxi";
-export type ProductInsight = { name: string; quadrant?: BcgQuadrant; share: number; growth: number | null; repeat: number; buyers: number; note: string };
+export type ProductInsight = { name: string; quadrant?: BcgQuadrant; share: number; growth: number | null; repeat: number; buyers: number; margin: number | null; note: string };
 
 /** offerable=false: white label ou café feito para um cliente (não se oferece a outros). */
-export type CustomerProduct = { customerId: string; product: string; orders: number; revenue: number; lastOrder: string; offerable?: boolean };
+export type CustomerProduct = { customerId: string; product: string; orders: number; revenue: number; lastOrder: string; offerable?: boolean; coffee?: string | null };
 
-export type OpportunityKind = "overdue" | "second" | "cross" | "shrinking" | "pareto" | "territory" | "bcg" | "hick";
+export type OpportunityKind = "overdue" | "second" | "cross" | "shrinking" | "pareto" | "territory" | "bcg" | "hick" | "margin";
 
 export type OpportunityItem = {
   customerId: string;
@@ -108,6 +111,12 @@ const APPROACH: Record<OpportunityKind, string[]> = {
     "Vaca leiteira sustenta o caixa: não deixe faltar e mantenha o preço.",
     "Interrogação precisa de prova (degustação); abacaxi, de decisão: rever preço, embalagem ou tirar do catálogo.",
   ],
+  margin: [
+    "Não troque o café que o cliente ama: ofereça o de maior margem como alternativa ou como segundo café.",
+    "Venda pelo sabor e pela história, não pelo preço: \"Este tem mais doçura e o seu cliente vai notar.\"",
+    "Mande uma amostra junto do próximo pedido. Se agradar, ele mesmo pede a troca.",
+    "Margem maior para a Bispo é o que paga a visita, a entrega e o crescimento.",
+  ],
   hick: [
     "Lei de Hick: quanto mais opções, mais demora e mais indecisão. Para cliente novo, mostre 3 cafés, não o catálogo inteiro.",
     "Apresente o trio de entrada com uma frase de sabor cada (ex.: doce, frutado, intenso).",
@@ -129,7 +138,14 @@ export type OpportunityInput = {
   prospects?: ProspectPoint[];
   productStats?: ProductStat[];
   catalogSize?: number;
+  margins?: Margins;
 };
+
+const marginOf = (margins: Margins, ...names: Array<string | null | undefined>) => {
+  for (const name of names) if (name && Number.isFinite(margins[name])) return margins[name]!;
+  return null;
+};
+const pct = (value: number | null) => (value === null ? "margem a calcular" : `margem ${Math.round(value)}%`);
 
 /** Ciclo de recompra: passou de 1,5× o intervalo médio dele, mas ainda não está perdido (até 150 dias). */
 export function overdueCustomers(customers: OpportunityCustomer[], products: CustomerProduct[], today: string): Opportunity | null {
@@ -415,7 +431,7 @@ function haversine(lat1: number, lng1: number, lat2: number, lng2: number) {
 }
 
 /** Matriz BCG dos cafés: participação (últimos 90 dias) × crescimento (vs. 90 dias anteriores). */
-export function bcgMatrix(stats: ProductStat[]): ProductInsight[] {
+export function bcgMatrix(stats: ProductStat[], margins: Margins = {}): ProductInsight[] {
   const live = stats.filter((s) => s.revenue90 > 0);
   const total = live.reduce((s, p) => s + p.revenue90, 0);
   if (!total) return [];
@@ -429,15 +445,16 @@ export function bcgMatrix(stats: ProductStat[]): ProductInsight[] {
       const big = share >= median;
       const quadrant: BcgQuadrant = big ? (growing ? "estrela" : "vaca") : growing ? "interrogacao" : "abacaxi";
       const repeat = p.buyers ? p.repeatBuyers / p.buyers : 0;
-      const note = `${Math.round(share * 100)}% da venda · ${growth === null ? "novo" : `${growth >= 0 ? "+" : ""}${Math.round(growth * 100)}%`} · ${p.buyers} cliente(s)`;
-      return { name: p.product, quadrant, share, growth, repeat, buyers: p.buyers, note };
+      const margin = marginOf(margins, p.product, p.coffee);
+      const note = `${Math.round(share * 100)}% da venda · ${growth === null ? "novo" : `${growth >= 0 ? "+" : ""}${Math.round(growth * 100)}%`} · ${pct(margin)} · ${p.buyers} cliente(s)`;
+      return { name: p.product, quadrant, share, growth, repeat, buyers: p.buyers, margin, note };
     })
     .sort((a, b) => b.share - a.share);
 }
 
 /** BCG → venda: oferecer as Estrelas para os clientes ativos que ainda não compram nenhuma. */
-export function bcgOpportunity(customers: OpportunityCustomer[], products: CustomerProduct[], stats: ProductStat[], today: string): Opportunity | null {
-  const matrix = bcgMatrix(stats);
+export function bcgOpportunity(customers: OpportunityCustomer[], products: CustomerProduct[], stats: ProductStat[], today: string, margins: Margins = {}): Opportunity | null {
+  const matrix = bcgMatrix(stats, margins);
   // Só indica Estrela que já provou com vários clientes (3 ou mais).
   const stars = matrix.filter((p) => p.quadrant === "estrela" && p.buyers >= 3).slice(0, 2);
   if (!matrix.length || !stars.length) return null;
@@ -483,14 +500,22 @@ export function bcgOpportunity(customers: OpportunityCustomer[], products: Custo
 }
 
 /** Lei de Hick: o trio de entrada (cafés com mais recompra) para clientes novos (até 2 pedidos, ativos). */
-export function hickOpportunity(customers: OpportunityCustomer[], stats: ProductStat[], today: string, catalogSize: number): Opportunity | null {
-  const ranked = stats
+export function hickOpportunity(customers: OpportunityCustomer[], stats: ProductStat[], today: string, catalogSize: number, margins: Margins = {}): Opportunity | null {
+  // Trio de entrada: cafés que já provaram recompra (3+ clientes e ao menos 1 em cada 4 volta),
+  // ordenados pela MARGEM para a Bispo; sem margem calculada, pela recompra.
+  const proven = stats
     .filter((p) => p.buyers >= 3)
-    .map((p) => ({ p, repeat: p.repeatBuyers / p.buyers }))
-    .sort((a, b) => b.repeat - a.repeat || b.p.revenue90 - a.p.revenue90)
+    .map((p) => ({ p, repeat: p.repeatBuyers / p.buyers, margin: marginOf(margins, p.product, p.coffee) }))
+    .filter((r) => r.repeat >= 0.25);
+  const ranked = proven
+    .sort((a, b) => (b.margin ?? -1) - (a.margin ?? -1) || b.repeat - a.repeat || b.p.revenue90 - a.p.revenue90)
     .slice(0, 3);
   if (ranked.length < 2) return null;
-  const trio = ranked.map(({ p, repeat }) => ({ name: p.product, share: 0, growth: null, repeat, buyers: p.buyers, note: `${Math.round(repeat * 100)}% de quem prova volta a comprar · ${p.buyers} cliente(s)` }));
+  const byMargin = ranked.some((r) => r.margin !== null);
+  const trio: ProductInsight[] = ranked.map(({ p, repeat, margin }) => ({
+    name: p.product, share: 0, growth: null, repeat, buyers: p.buyers, margin,
+    note: `${pct(margin)} · ${Math.round(repeat * 100)}% de quem prova volta a comprar · ${p.buyers} cliente(s)`,
+  }));
   const names = trio.map((t) => t.name).join(", ");
   const items = customers
     .filter((c) => c.orders <= 2 && daysBetween(c.lastOrder, today) <= 120)
@@ -507,15 +532,69 @@ export function hickOpportunity(customers: OpportunityCustomer[], stats: Product
   return {
     kind: "hick",
     title: `Ofereça ${trio.length} cafés, não ${catalogSize}`,
-    why: `O trio de entrada são os cafés com mais recompra: ${names}. Menos opções, decisão mais rápida e cliente que volta.`,
-    method: { name: "Lei de Hick", idea: "o tempo de decisão cresce com o número de opções: escolha guiada vende mais" },
+    why: byMargin
+      ? `Trio de entrada: ${names}. São os cafés de maior margem para a Bispo entre os que os clientes já compram de novo. Menos opções, decisão mais rápida, mais lucro por pedido.`
+      : `Trio de entrada: ${names}, os cafés com mais recompra. Menos opções, decisão mais rápida e cliente que volta.`,
+    method: { name: "Lei de Hick + margem", idea: "o tempo de decisão cresce com o número de opções: escolha guiada, puxando os cafés que mais rendem" },
     chance: "média",
     value: 0,
-    valueLabel: `trio de entrada`,
+    valueLabel: "trio de entrada",
     action: "Usar com clientes novos",
     approach: APPROACH.hick,
     items,
     products: trio,
+  };
+}
+
+/**
+ * Troca por mais margem: cliente ativo que compra um café com margem bem abaixo dos cafés do trio.
+ * Valor = lucro a mais por pedido se a mesma venda fosse no café de maior margem.
+ */
+export function marginMix(customers: OpportunityCustomer[], products: CustomerProduct[], stats: ProductStat[], today: string, margins: Margins): Opportunity | null {
+  const trio = hickOpportunity(customers, stats, today, 0, margins)?.products?.filter((t) => t.margin !== null) ?? [];
+  if (!trio.length) return null;
+  const best = trio[0]!;
+  const info = new Map(customers.map((c) => [c.customerId, c]));
+  const items: OpportunityItem[] = [];
+  for (const row of products) {
+    if (row.offerable === false || row.orders <= 0) continue;
+    const customer = info.get(row.customerId);
+    if (!customer || daysBetween(customer.lastOrder, today) > 120) continue;
+    const margin = marginOf(margins, row.product, row.coffee);
+    if (margin === null) continue;
+    const target = trio.find((t) => t.name !== row.product && (t.margin ?? 0) >= margin + 8);
+    if (!target) continue;
+    const perOrder = row.revenue / row.orders;
+    const gain = (perOrder * ((target.margin ?? 0) - margin)) / 100;
+    if (gain < 15) continue;
+    const existing = items.find((i) => i.customerId === row.customerId);
+    if (existing && existing.value >= gain) continue;
+    if (existing) items.splice(items.indexOf(existing), 1);
+    items.push({
+      customerId: row.customerId,
+      name: customer.name,
+      city: customer.city,
+      phone: customer.phone,
+      ownerKey: customer.ownerKey,
+      detail: `compra ${row.product} (margem ${Math.round(margin)}%) · ${brl(perOrder)} por pedido`,
+      suggestion: `Apresentar ${target.name} (margem ${Math.round(target.margin ?? 0)}%) como alternativa ou 2º café`,
+      value: round(gain),
+    });
+  }
+  if (!items.length) return null;
+  items.sort((a, b) => b.value - a.value);
+  const value = items.reduce((s, i) => s + i.value, 0);
+  return {
+    kind: "margin",
+    title: `${items.length} cliente(s) podem comprar cafés de maior margem`,
+    why: `Hoje eles compram cafés com margem bem menor que a do trio (${best.name}: ${Math.round(best.margin ?? 0)}%). Mesmo pedido, mais lucro para a Bispo.`,
+    method: { name: "Mix de margem", idea: "vender o mesmo valor com mais lucro: o jeito mais barato de crescer" },
+    chance: "média",
+    value,
+    valueLabel: `${brl(value)} de lucro a mais por rodada`,
+    action: "Apresentar a alternativa",
+    approach: APPROACH.margin,
+    items,
   };
 }
 
@@ -530,7 +609,7 @@ export function favoriteProducts(products: CustomerProduct[]) {
 }
 
 /** Junta todas as lentes. `ownerKey` filtra a carteira de um vendedor (ou "direct"). */
-export function findOpportunities({ customers, products, today, prospects = [], productStats = [], catalogSize = 0 }: OpportunityInput, ownerKey?: string | null) {
+export function findOpportunities({ customers, products, today, prospects = [], productStats = [], catalogSize = 0, margins = {} }: OpportunityInput, ownerKey?: string | null) {
   const mine = ownerKey ? customers.filter((c) => c.ownerKey === ownerKey) : customers;
   const ids = new Set(mine.map((c) => c.customerId));
   const myProducts = products.filter((p) => ids.has(p.customerId));
@@ -549,13 +628,14 @@ export function findOpportunities({ customers, products, today, prospects = [], 
     crossMine && crossMine.items.length ? crossMine : null,
     shrinkingCustomers(mine, today),
     territory(mine, prospects, today),
-    bcgOpportunity(mine, myProducts, productStats, today),
+    bcgOpportunity(mine, myProducts, productStats, today, margins),
+    marginMix(mine, myProducts, productStats, today, margins),
   ].filter((o): o is Opportunity => Boolean(o));
   list.sort((a, b) => b.value - a.value);
-  const hick = hickOpportunity(mine, productStats, today, catalogSize || productStats.length);
+  const hick = hickOpportunity(mine, productStats, today, catalogSize || productStats.length, margins);
   if (hick) list.push(hick);
   if (pareto.opportunity) list.push(pareto.opportunity);
-  const sales = list.filter((o) => o.kind !== "pareto" && o.kind !== "hick");
+  const sales = list.filter((o) => o.kind !== "pareto" && o.kind !== "hick" && o.kind !== "margin");
   const callIds = new Set(sales.filter((o) => o.kind === "overdue" || o.kind === "second").flatMap((o) => o.items.map((i) => i.customerId)));
   return {
     opportunities: list,
@@ -564,6 +644,7 @@ export function findOpportunities({ customers, products, today, prospects = [], 
       protect: pareto.opportunity?.value ?? 0,
       customersToCall: callIds.size,
       crossOffers: crossMine?.items.length ?? 0,
+      marginGain: list.find((o) => o.kind === "margin")?.value ?? 0,
       prospectsNearby: list.find((o) => o.kind === "territory")?.items.length ?? 0,
       repeatRate: mine.length ? mine.filter((c) => c.orders >= 2).length / mine.length : 0,
       customers: mine.length,
