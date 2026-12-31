@@ -23,7 +23,7 @@ export type Station = { key: "green" | "roast" | "ship" | "client"; label: strin
  * A jornada do café em quatro paradas. Só diz o estado; o número de cada
  * decisão fica no cartão da fila (não se repete aqui).
  */
-export function journeyStations(input: { greenDays: number | null | undefined; roastBehindKg: number; toShip: number; late: number }): Station[] {
+export function journeyStations(input: { greenDays: number | null | undefined; roastBehindKg: number; toShip: number; late: number; online?: number; onlineLate?: number }): Station[] {
   const g = input.greenDays;
   const green: Station = g === null || g === undefined
     ? { key: "green", label: "Café verde", status: "sem leitura", tone: "ok", href: "/estoque" }
@@ -36,8 +36,13 @@ export function journeyStations(input: { greenDays: number | null | undefined; r
   const roast: Station = input.roastBehindKg >= 10
     ? { key: "roast", label: "Torra", status: "atrasada", tone: "warn", href: "/producao" }
     : { key: "roast", label: "Torra", status: "em dia", tone: "ok", href: "/producao" };
-  const ship: Station = input.toShip > 0
-    ? { key: "ship", label: "Expedição", status: `${input.toShip} ${input.toShip === 1 ? "pedido para sair" : "pedidos para sair"}`, tone: input.late > 0 ? "bad" : "warn", href: "/pedidos" }
+  // Expedição soma os pedidos do BBOS (tela Pedidos) e a fila de vendas online
+  // (Mercado Livre e loja, tela Vendas online). O clique leva para onde está o pedido.
+  const online = input.online ?? 0;
+  const total = input.toShip + online;
+  const shipHref = input.toShip > 0 ? "/pedidos" : online > 0 ? "/vendas/online" : "/pedidos";
+  const ship: Station = total > 0
+    ? { key: "ship", label: "Expedição", status: `${total} ${total === 1 ? "pedido para sair" : "pedidos para sair"}`, tone: input.late > 0 || (input.onlineLate ?? 0) > 0 ? "bad" : "warn", href: shipHref }
     : { key: "ship", label: "Expedição", status: "nada parado", tone: "ok", href: "/pedidos" };
   const client: Station = input.late > 0
     ? { key: "client", label: "Cliente", status: `${input.late} ${input.late === 1 ? "entrega atrasada" : "entregas atrasadas"}`, tone: "bad", href: "/pedidos" }

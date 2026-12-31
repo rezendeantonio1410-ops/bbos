@@ -9,6 +9,16 @@ test("foto do produto pelo nome; sem foto quando não reconhece", () => {
   assert.equal(productPhoto(null), null);
 });
 
+test("jornada: expedição soma a fila online e leva para onde o pedido está", () => {
+  const online = journeyStations({ greenDays: 60, roastBehindKg: 0, toShip: 0, late: 0, online: 13 });
+  assert.equal(online[2]!.status, "13 pedidos para sair");
+  assert.equal(online[2]!.href, "/vendas/online");
+  const both = journeyStations({ greenDays: 60, roastBehindKg: 0, toShip: 2, late: 0, online: 13, onlineLate: 1 });
+  assert.equal(both[2]!.status, "15 pedidos para sair");
+  assert.equal(both[2]!.href, "/pedidos");
+  assert.equal(both[2]!.tone, "bad");
+});
+
 test("jornada: só o estado; vermelho onde o café parou", () => {
   const ok = journeyStations({ greenDays: 60, roastBehindKg: 0, toShip: 0, late: 0 });
   assert.deepEqual(ok.map((s) => s.tone), ["ok", "ok", "ok", "ok"]);

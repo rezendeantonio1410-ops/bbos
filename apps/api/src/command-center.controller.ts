@@ -274,6 +274,8 @@ export class CommandCenterController {
       shipping: {
         toShip: Number(bbosOpen.open) + inbox.filter((o) => marketplaceShipState(o.tags) === "TO_SHIP").length,
         late: Number(bbosOpen.late),
+        // Só os pedidos do BBOS (os que aparecem na tela Pedidos).
+        bbos: Number(bbosOpen.open),
       },
       marketplaceMonth: {
         amount: inboxMonth.reduce((sum, row) => sum + Number(row.amount), 0),
